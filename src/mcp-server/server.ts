@@ -79,7 +79,7 @@ export function createMCPServer(deps: {
 }) {
   const server = new McpServer({
     name: "CloudinaryAssetMgmt",
-    version: "0.11.9",
+    version: "0.11.10",
   });
 
   const getClient = deps.getSDK || (() =>
