@@ -1,18 +1,18 @@
-speakeasyVersion: 1.811.0
+speakeasyVersion: 1.813.4
 sources:
     CloudinaryAssetMgmt-MCP-OAS:
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:141ad03af667a27997110a0885a13f913f02f4bbf4e466c0ffc19cae4077a6cc
-        sourceBlobDigest: sha256:d5c7875943af89c7a0e192379f871abe3098e582b82ccefd60a841bb28e5bcc8
+        sourceRevisionDigest: sha256:196e454d6488a13c06fdf4b04dd07431b0b03501a02409c1266354cca9596465
+        sourceBlobDigest: sha256:f916528c92b9714407f195114413a40847dc4bcac4bd98df45d518842f3743d7
         tags:
             - latest
-            - 0.7.11
+            - 0.7.12
 targets:
     cloudinary-asset-mgmt-mcp:
         source: CloudinaryAssetMgmt-MCP-OAS
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:141ad03af667a27997110a0885a13f913f02f4bbf4e466c0ffc19cae4077a6cc
-        sourceBlobDigest: sha256:d5c7875943af89c7a0e192379f871abe3098e582b82ccefd60a841bb28e5bcc8
+        sourceRevisionDigest: sha256:196e454d6488a13c06fdf4b04dd07431b0b03501a02409c1266354cca9596465
+        sourceBlobDigest: sha256:f916528c92b9714407f195114413a40847dc4bcac4bd98df45d518842f3743d7
 workflow:
     workflowVersion: 1.0.0
     speakeasyVersion: latest
@@ -40,6 +40,3 @@ workflow:
             publish:
                 npm:
                     token: $npm_token
-                mcpRegistry:
-                    auth: http
-                    token: $mcp_registry_token

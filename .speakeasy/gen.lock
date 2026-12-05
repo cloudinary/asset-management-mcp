@@ -1,26 +1,26 @@
 lockVersion: 2.0.0
 id: 437fb5bb-e4d2-4704-81fb-2d3392148ebc
 management:
-  docChecksum: b33f4f3c73fc6b811ba8138968f4694b
-  docVersion: 0.7.11
-  speakeasyVersion: 1.811.0
-  generationVersion: 2.968.1
-  releaseVersion: 0.11.9
-  configChecksum: 338d791f137297ade8a4821ec065f997
+  docChecksum: 4c7efd08e4177b4446e1d23266d4b4fb
+  docVersion: 0.7.12
+  speakeasyVersion: 1.813.4
+  generationVersion: 2.969.7
+  releaseVersion: 0.11.10
+  configChecksum: d9d0e49d5e200f2f7b79882632f44fd3
   repoURL: https://github.com/cloudinary/asset-management-mcp.git
   installationURL: https://github.com/cloudinary/asset-management-mcp
   published: true
 persistentEdits:
-  generation_id: 646d9c2a-e293-405b-96fb-ba19c33bd103
-  pristine_commit_hash: ee0e1e65c41a85757b324b747db7a2b8fbacef4c
-  pristine_tree_hash: f7d951749fcabc93f30b4904d7843f6bf5846c1b
+  generation_id: bddc881a-71fa-4726-acc9-12f484049da6
+  pristine_commit_hash: 27587555abea8f0f0881c3534456ae288b0310db
+  pristine_tree_hash: 40f2915217dbd2a2f753d6cdc053d2ee01107584
 features:
   mcp-typescript:
     acceptHeaders: 0.1.0
     additionalDependencies: 0.1.0
     additionalProperties: 0.1.1
     constsAndDefaults: 0.1.2
-    core: 2.0.8
+    core: 2.0.9
     customSecuritySchemes: 0.1.1
     deepObjectParams: 0.1.0
     defaultEnabledRetries: 0.1.0
@@ -57,12 +57,12 @@ trackedFiles:
     pristine_git_object: 4f9e60a9462fc4def738d60c3aaadf8232ef185f
   manifest.json:
     id: ca642a226869
-    last_write_checksum: sha1:a396205389ddbc95c38d7061712b92f821580b01
-    pristine_git_object: bf15972f3c46e12b38b348c498ac6e4d2ad9c456
+    last_write_checksum: sha1:23bf87ad978f8d78d5cf1a523ae49a0c63fbfc9e
+    pristine_git_object: 2f3844792500e769a1d00407e225fd5796e4d026
   package.json:
     id: 7030d0b2f71b
-    last_write_checksum: sha1:72ba5bfdb8ce9c644d5f839c1a78c9d3e82172ec
-    pristine_git_object: 22352890f9efd1c85ecf112f7221a59fbca1cc3b
+    last_write_checksum: sha1:0a21df6ea65d0841fd83130abc72c09413364efe
+    pristine_git_object: 95ff19b999275b24aa5d9921a5e1b27e2285e586
   src/core.ts:
     id: f431fdbcd144
     last_write_checksum: sha1:a0af99e35ac87b878538b564c9a0a104c76c50a7
@@ -457,16 +457,16 @@ trackedFiles:
     pristine_git_object: ccd5e5d812cb4d21a1013c89f04daad9d2f72190
   src/landing-page.ts:
     id: ef64a6ee46d7
-    last_write_checksum: sha1:0802ecde8719007abce758d48aba13f8867bae72
-    pristine_git_object: f04f5b706879f9d996b6f08b8a0f12bcc06f6269
+    last_write_checksum: sha1:8201bb10306b2e9902471bdb333041f6ee32b88a
+    pristine_git_object: e3532255c4a249275c8c51e0c01316e20154d62e
   src/lib/base64.ts:
     id: "598522066688"
     last_write_checksum: sha1:716fa8938b85035068c8bc0586e92aa17f8e21a2
     pristine_git_object: b45f432798e2151eee7f6eb4df628b7310942c01
   src/lib/config.ts:
     id: 320761608fb3
-    last_write_checksum: sha1:0a142ec124b7e28c32cbc2a1e2c9b5385c1fb60b
-    pristine_git_object: 6060ff09580e12a0e0f7db7de1c299e5015e38c4
+    last_write_checksum: sha1:72b2d10d182d81a14670c2954315ef79c4cf29c1
+    pristine_git_object: 04bde1aaf5677837fbe1000d5149f037fb3bf791
   src/lib/encodings.ts:
     id: 3bd8ead98afd
     last_write_checksum: sha1:73dbff8f71fbbc62b58fb98d03fc0dee847fe96b
@@ -553,8 +553,8 @@ trackedFiles:
     pristine_git_object: 6cb5d7873664b8cd569d107ee3f15d1ffbf52bee
   src/mcp-server/mcp-server.ts:
     id: aabbc4ab07c1
-    last_write_checksum: sha1:b7a705c00fe28165b8490aee906da2861c9d5fe1
-    pristine_git_object: ab4f186f11a72eda80d90b2147199f87e935385e
+    last_write_checksum: sha1:8f2c3d68051ace8cd14d3e4883ae347c55a13c60
+    pristine_git_object: 7b09be12d25a69c4811cefa7aa4251e18ce2365f
   src/mcp-server/prompts.ts:
     id: 26f3d73cbf31
     last_write_checksum: sha1:b0d1819592561fdc2c4287da2144e12005b1a67e
@@ -569,8 +569,8 @@ trackedFiles:
     pristine_git_object: 712d4089898dc7444db0359410225f085a95850a
   src/mcp-server/server.ts:
     id: 2784dd48e82a
-    last_write_checksum: sha1:b4410a007197d88debfd3d40f2dc24d849bd08a3
-    pristine_git_object: 14a9b4eb4317492854f49e475b46e6a15e364b8c
+    last_write_checksum: sha1:f5d57970d321fdf32e68fc608011e5c68e24c8fc
+    pristine_git_object: fd3dde387b81c4daa8f25ea72a02ccf3de4ac1b5
   src/mcp-server/shared.ts:
     id: 074e80d4be1e
     last_write_checksum: sha1:84222f4deea46fec7c7897f0ef6a66712fc7dff7
@@ -1529,12 +1529,12 @@ trackedFiles:
     pristine_git_object: 8fe80b558201dfd1998384af4bd6933471d11498
   src/models/modelbyfamily.ts:
     id: 6af9ea6fe52b
-    last_write_checksum: sha1:446610083027081af3f08a2626a844d07814e5cc
-    pristine_git_object: 20e44ff6d85d3c6d59d1f48a6e9417e2290fd6ce
+    last_write_checksum: sha1:66f4d3e89e3e7b1734e4970c12b51b13076acfce
+    pristine_git_object: e28a4156b15c78cf243e2217be4d40f1102b2383
   src/models/modelbyid.ts:
     id: 55f0cd308347
-    last_write_checksum: sha1:00fefcbeea5643c4222ea7dc68c26a8bedae404d
-    pristine_git_object: 8346685fee55761108ac82b844e4952eaf86a734
+    last_write_checksum: sha1:4da1cdc95c42c65b0a503198f8e0c69a1716972d
+    pristine_git_object: bd32ae2ba18411f5923363683ff41b363470bbd4
   src/models/modelselection.ts:
     id: dc910f56e90b
     last_write_checksum: sha1:e465b7cd8b517fe340d7503ad0641db1af3eed8d
@@ -4004,7 +4004,7 @@ examples:
         "401":
           application/json: {"error": {"message": "<value>"}}
 examplesVersion: 1.0.2
-releaseNotes: "## Mcp-typescript SDK Changes:\n* `CloudinaryAssetMgmt.upload.upload()`:  `request.upload_request` **Changed**\n* `CloudinaryAssetMgmt.assets.renameAsset()`: \n  *  `request.RequestBody.batch_id` **Added**\n* `CloudinaryAssetMgmt.assets.generateArchive()`: \n  *  `request.RequestBody.batch_id` **Added**\n* `CloudinaryAssetMgmt.assets.destroyByAssetId()`: \n  *  `request.batch_id` **Added**\n* `CloudinaryAssetMgmt.assets.listImages()`: \n  *  `request.public_ids` **Changed**\n  *  `response.resources[]` **Changed**\n* `CloudinaryAssetMgmt.assets.listVideos()`: \n  *  `request.public_ids` **Changed**\n  *  `response.resources[]` **Changed**\n* `CloudinaryAssetMgmt.assets.listRawFiles()`: \n  *  `request.public_ids` **Changed**\n  *  `response.resources[]` **Changed**\n* `CloudinaryAssetMgmt.assets.getResourceByAssetId()`:  `response` **Changed**\n* `CloudinaryAssetMgmt.assets.updateResourceByAssetId()`:  `response` **Changed**\n* `CloudinaryAssetMgmt.search.searchAssets()`: \n  *  `request.with_field[].enum(provenance)` **Added**\n  *  `response.resources[]` **Changed**\n* `CloudinaryAssetMgmt.search.visualSearchAssets()`:  `response.resources[]` **Changed**\n"
+releaseNotes: "## Mcp-typescript SDK Changes:\n* `CloudinaryAssetMgmt.Generation.generate_image()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n* `CloudinaryAssetMgmt.Generation.generate_image_from_images()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n"
 generatedFiles:
   - .dxtignore
   - .gitattributes
