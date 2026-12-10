@@ -5,10 +5,6 @@
 
 import * as z from "zod";
 import { ErrorResponse, ErrorResponse$zodSchema } from "./errorresponse.js";
-import {
-  RateLimitedResponse,
-  RateLimitedResponse$zodSchema,
-} from "./ratelimitedresponse.js";
 import { TaskResponse, TaskResponse$zodSchema } from "./taskresponse.js";
 
 export type GetGenerationTaskStatusGlobals = {
@@ -30,15 +26,11 @@ export const GetGenerationTaskStatusRequest$zodSchema: z.ZodType<
   task_id: z.string().describe("The ID of the generation task."),
 });
 
-export type GetGenerationTaskStatusResponse =
-  | ErrorResponse
-  | RateLimitedResponse
-  | TaskResponse;
+export type GetGenerationTaskStatusResponse = ErrorResponse | TaskResponse;
 
 export const GetGenerationTaskStatusResponse$zodSchema: z.ZodType<
   GetGenerationTaskStatusResponse
 > = z.union([
   ErrorResponse$zodSchema,
-  RateLimitedResponse$zodSchema,
   TaskResponse$zodSchema,
 ]);
