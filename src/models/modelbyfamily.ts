@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { ClosedEnum } from "../types/enums.js";
+import { ModelOptions, ModelOptions$zodSchema } from "./modeloptions.js";
 
 /**
  * Model family:
@@ -15,7 +16,7 @@ import { ClosedEnum } from "../types/enums.js";
  * * `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /
  *   GPT Image 2.6 Sunburst).
  * * `nano-banana`: General purpose generation (Nano Banana 1 / Nano
- *   Banana 2).
+ *   Banana 2.1).
  * * `ideogram`: Realism, text rendering, and artistic generation
  *   (Ideogram V4).
  * * `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI
@@ -38,7 +39,7 @@ export const Family = {
  * * `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /
  *   GPT Image 2.6 Sunburst).
  * * `nano-banana`: General purpose generation (Nano Banana 1 / Nano
- *   Banana 2).
+ *   Banana 2.1).
  * * `ideogram`: Realism, text rendering, and artistic generation
  *   (Ideogram V4).
  * * `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI
@@ -54,7 +55,7 @@ export const Family$zodSchema = z.enum([
   "ideogram",
   "mai-image",
 ]).describe(
-  "Model family:\n* `flux`: Photorealistic images (FLUX.2 Klein 9B / FLUX.2 Pro).\n* `recraft`: Vector and illustration (Recraft V3 / Recraft V4).\n* `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /\n  GPT Image 2.6 Sunburst).\n* `nano-banana`: General purpose generation (Nano Banana 1 / Nano\n  Banana 2).\n* `ideogram`: Realism, text rendering, and artistic generation\n  (Ideogram V4).\n* `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI\n  Image 2.7).\n",
+  "Model family:\n* `flux`: Photorealistic images (FLUX.2 Klein 9B / FLUX.2 Pro).\n* `recraft`: Vector and illustration (Recraft V3 / Recraft V4).\n* `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /\n  GPT Image 2.6 Sunburst).\n* `nano-banana`: General purpose generation (Nano Banana 1 / Nano\n  Banana 2.1).\n* `ideogram`: Realism, text rendering, and artistic generation\n  (Ideogram V4).\n* `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI\n  Image 2.7).\n",
 );
 
 /**
@@ -82,11 +83,18 @@ export const Tier$zodSchema = z.enum([
  * @remarks
  * `standard`.
  */
-export type ModelByFamily = { family: Family; tier?: Tier | undefined };
+export type ModelByFamily = {
+  family: Family;
+  tier?: Tier | undefined;
+  options?: ModelOptions | undefined;
+};
 
 export const ModelByFamily$zodSchema: z.ZodType<ModelByFamily> = z.object({
   family: Family$zodSchema.describe(
-    "Model family:\n* `flux`: Photorealistic images (FLUX.2 Klein 9B / FLUX.2 Pro).\n* `recraft`: Vector and illustration (Recraft V3 / Recraft V4).\n* `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /\n  GPT Image 2.6 Sunburst).\n* `nano-banana`: General purpose generation (Nano Banana 1 / Nano\n  Banana 2).\n* `ideogram`: Realism, text rendering, and artistic generation\n  (Ideogram V4).\n* `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI\n  Image 2.7).\n",
+    "Model family:\n* `flux`: Photorealistic images (FLUX.2 Klein 9B / FLUX.2 Pro).\n* `recraft`: Vector and illustration (Recraft V3 / Recraft V4).\n* `gpt-image`: Campaign and marketing images (GPT Image 2.6 Flare /\n  GPT Image 2.6 Sunburst).\n* `nano-banana`: General purpose generation (Nano Banana 1 / Nano\n  Banana 2.1).\n* `ideogram`: Realism, text rendering, and artistic generation\n  (Ideogram V4).\n* `mai-image`: Microsoft's image model (MAI Image 2.7 Flash / MAI\n  Image 2.7).\n",
+  ),
+  options: ModelOptions$zodSchema.optional().describe(
+    "Options that change what the selected model produces. A model acts\nonly on the options it supports and ignores the others.\n",
   ),
   tier: Tier$zodSchema.optional().describe(
     "Quality tier within the family. Defaults to `standard` when omitted.",

@@ -37,7 +37,7 @@ export type Task = {
 
 export const Task$zodSchema: z.ZodType<Task> = z.object({
   limits: Limits$zodSchema.optional().describe(
-    "Rate limit information for the account's add-on quotas.",
+    "Credit usage for the account's add-on quotas.",
   ),
   result: z.lazy(() => TaskResult$zodSchema).nullable().optional().describe(
     "The generated assets. Populated once `status` is `completed`.\n",

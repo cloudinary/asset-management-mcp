@@ -1,19 +1,19 @@
 lockVersion: 2.0.0
 id: 437fb5bb-e4d2-4704-81fb-2d3392148ebc
 management:
-  docChecksum: fdc9031c08cb7084ef35fc853f4596bb
-  docVersion: 0.7.12
-  speakeasyVersion: 1.813.4
-  generationVersion: 2.969.7
-  releaseVersion: 0.11.11
-  configChecksum: cb3db98ea54af6561da8e50b9d8f8788
+  docChecksum: 4b8c295f1f5ded1fba2d64464e96ff42
+  docVersion: 0.7.14
+  speakeasyVersion: 1.814.2
+  generationVersion: 2.970.2
+  releaseVersion: 0.11.12
+  configChecksum: c045155a236eee6080c7ca3d2a57b4ec
   repoURL: https://github.com/cloudinary/asset-management-mcp.git
   installationURL: https://github.com/cloudinary/asset-management-mcp
   published: true
 persistentEdits:
-  generation_id: f03c7dde-225b-458f-9b88-279dc3981921
-  pristine_commit_hash: 7af5d72d438476f10631f78b9e423d8cd65aef21
-  pristine_tree_hash: 2c3cae92e4d70cab2b493b9cf4943a63f6e706dc
+  generation_id: 12b91e4d-e5da-45fd-be05-26c9f82829cd
+  pristine_commit_hash: 495b0b4dfbb878f86ed68c2c590719c805f45bbd
+  pristine_tree_hash: 2b825006c0d97ad8c8691196979cfbc651877b0e
 features:
   mcp-typescript:
     acceptHeaders: 0.1.0
@@ -57,12 +57,12 @@ trackedFiles:
     pristine_git_object: 4f9e60a9462fc4def738d60c3aaadf8232ef185f
   manifest.json:
     id: ca642a226869
-    last_write_checksum: sha1:03f46fbd68f722476b69c137a73d7f4b0862441f
-    pristine_git_object: c1cbade1e5a3458e4074b5cf440efadceba39f36
+    last_write_checksum: sha1:ec39517fd3dbe605ca377a862a2d5711c0bca66c
+    pristine_git_object: 0fdcadbd2040aa4d400c1deefca3f135d947a7df
   package.json:
     id: 7030d0b2f71b
-    last_write_checksum: sha1:19d9b49dd8af9ddfbd01521c6a73194c3271bb40
-    pristine_git_object: 1b3f5b04fce3d32f54df5c44a9567891c075ecf9
+    last_write_checksum: sha1:7bfe43fa64bfe9dbbda0b8a7398c51578d257bc1
+    pristine_git_object: 79433b23eb89a5b695652f719ed91e6f70d57457
   src/core.ts:
     id: f431fdbcd144
     last_write_checksum: sha1:a0af99e35ac87b878538b564c9a0a104c76c50a7
@@ -457,16 +457,16 @@ trackedFiles:
     pristine_git_object: ccd5e5d812cb4d21a1013c89f04daad9d2f72190
   src/landing-page.ts:
     id: ef64a6ee46d7
-    last_write_checksum: sha1:bea339aa81af8636fbb21ce16d95be7d4e629a4a
-    pristine_git_object: 0a1f20279456b96c14843e4d24d8b08af5c929f1
+    last_write_checksum: sha1:32c7ed9c209ca379450fd242ee1352fb2178c488
+    pristine_git_object: f84c74c588347909b645c73a63f35e5cf144bea3
   src/lib/base64.ts:
     id: "598522066688"
     last_write_checksum: sha1:716fa8938b85035068c8bc0586e92aa17f8e21a2
     pristine_git_object: b45f432798e2151eee7f6eb4df628b7310942c01
   src/lib/config.ts:
     id: 320761608fb3
-    last_write_checksum: sha1:928cbf519261bfa6592772a3f29057d742fa1c54
-    pristine_git_object: a1730e1b2baf98e9eebd91bc5fe9a0a3c851c017
+    last_write_checksum: sha1:304e7319a5fe6ead137d08c876d7c1fac800dfef
+    pristine_git_object: 9e2118165d7452f23eabe48c435dd4d98eb422a9
   src/lib/encodings.ts:
     id: 3bd8ead98afd
     last_write_checksum: sha1:73dbff8f71fbbc62b58fb98d03fc0dee847fe96b
@@ -553,8 +553,8 @@ trackedFiles:
     pristine_git_object: 6cb5d7873664b8cd569d107ee3f15d1ffbf52bee
   src/mcp-server/mcp-server.ts:
     id: aabbc4ab07c1
-    last_write_checksum: sha1:b083f43456f10124a1caf4c9d614abf464d83c77
-    pristine_git_object: a065d91770ca699daa3546fc423e690932ce98e3
+    last_write_checksum: sha1:58ced88178e85e14389947a1911e82b9732780f4
+    pristine_git_object: 5bc4a4e7b300a6788306ce2f43e02b7514103626
   src/mcp-server/prompts.ts:
     id: 26f3d73cbf31
     last_write_checksum: sha1:b0d1819592561fdc2c4287da2144e12005b1a67e
@@ -569,8 +569,8 @@ trackedFiles:
     pristine_git_object: 712d4089898dc7444db0359410225f085a95850a
   src/mcp-server/server.ts:
     id: 2784dd48e82a
-    last_write_checksum: sha1:86328323dcee629a6e11efac376e6f5f7d23f5ac
-    pristine_git_object: c8e2d6e3cc1cae1afc403d8b836c651f2550959d
+    last_write_checksum: sha1:a14930cc6f5f914ab283171eb38935477193f9f1
+    pristine_git_object: 9354e85208d6a22cf4bec8178547e5128ba63e4b
   src/mcp-server/shared.ts:
     id: 074e80d4be1e
     last_write_checksum: sha1:84222f4deea46fec7c7897f0ef6a66712fc7dff7
@@ -1101,12 +1101,12 @@ trackedFiles:
     pristine_git_object: 2fd48067e8c6ed6414e646dc517cf0398444f734
   src/models/error.ts:
     id: d53a586acbe6
-    last_write_checksum: sha1:485e7c1392944fb8b64bd03db8900e2406df1a0d
-    pristine_git_object: 9510f147d01bef6d6cba5c98c0abefdbf09f0273
+    last_write_checksum: sha1:f772c3add0d572fbbf4409469121fadca94148db
+    pristine_git_object: b471c03c04aafc70bedc9592f2108ad917156010
   src/models/errorcategory.ts:
     id: 369096a8494a
-    last_write_checksum: sha1:f19c914862b6ef887f456383b1085261351758ba
-    pristine_git_object: 31357cf3c53a8cb0ab3a22aa9a66d807fc061603
+    last_write_checksum: sha1:9f8ea31cbf5070c8c2e7c4b5906c5c1b50aebe73
+    pristine_git_object: e5a25c94ec598dfa2b5e249cd186ff1d917cf331
   src/models/errorresponse.ts:
     id: 55a21b891851
     last_write_checksum: sha1:c524ecc3ede3b2208f399d626c670c9928de7779
@@ -1249,20 +1249,20 @@ trackedFiles:
     pristine_git_object: 7e492dd48ed27ad8d869df79678cbda9caa81b13
   src/models/generateimagefromimagesop.ts:
     id: caa21e7ab7ee
-    last_write_checksum: sha1:3e8e2139872e20332f362ba165e334a651a99cbc
-    pristine_git_object: f5418a496769b8e9cca8122dfae68dd23a3c4645
+    last_write_checksum: sha1:149d22680b865b2708fdc8fc8ba34ef6f859fc6c
+    pristine_git_object: 3881c976b77cb2e63fa8c5b260ee72a04c843ff9
   src/models/generateimageop.ts:
     id: e4931b83a9fa
-    last_write_checksum: sha1:52ce78f15ef617f8a90c009e74c826dd95e308c6
-    pristine_git_object: ca39c00a131b9e244ac9e82e46df5743a72cd129
+    last_write_checksum: sha1:d34f9a2bc2ba74bed81aea29ae3a3911554aaf27
+    pristine_git_object: 39aed99e8474c8d3c07802b2b9ec6f73b626022d
   src/models/generateimagerequest.ts:
     id: 958825c984f2
-    last_write_checksum: sha1:667539935ba1fb6a567961c6a5db16265053dda7
-    pristine_git_object: 75b8735cc157c17b374025a0522c992ac295e1a6
+    last_write_checksum: sha1:39693c7e51e0d7dd702d586bf82882ffc65dc074
+    pristine_git_object: 7bbffa20bed0d343e1ce9f2ebe0fde1b5e56d256
   src/models/generateimageresult.ts:
     id: de0aa67fae25
-    last_write_checksum: sha1:6857061eb429322f508d4e7fc561eed7e7862a0c
-    pristine_git_object: 3eed9847fc9da11ae80b0d79789dd5cfd68ab57e
+    last_write_checksum: sha1:931daf369e6e393ff11e70a5546cdf89fe148f3c
+    pristine_git_object: 07aee74c77ed5862717d2a033b59349e5a39a528
   src/models/getcollectionop.ts:
     id: f9ace6a4a130
     last_write_checksum: sha1:a93d3799f1655f16d268dfa08c81599560126fb3
@@ -1289,8 +1289,8 @@ trackedFiles:
     pristine_git_object: 0274475476d0e982c25390cf70fd62c0a57135ca
   src/models/getgenerationtaskstatusop.ts:
     id: 9a160012644e
-    last_write_checksum: sha1:f7c8efe5337b09ace4cc94337db5e4810e49dffc
-    pristine_git_object: 13bdde908bcf5b41a385abe0d35382d4de352fba
+    last_write_checksum: sha1:25d3eea81109061d3a75dd56c0104faef47768ae
+    pristine_git_object: 0dba5257bc9d19176c2f7e30b3d3347d4064dbfc
   src/models/getimagetovideopromptop.ts:
     id: ea0f5fea50d5
     last_write_checksum: sha1:7e743a7e24f1952d1f8ae1f46e7efc49805254d2
@@ -1337,8 +1337,8 @@ trackedFiles:
     pristine_git_object: 4032d51daf13c3db32aa3ebadf66df6e1482e9c8
   src/models/imagetoimagerequest.ts:
     id: 42757ef53307
-    last_write_checksum: sha1:123e5037c05497316e3148d950119fff0268053c
-    pristine_git_object: d1dec9829700cc6ff6c14db2b15f8d643886c889
+    last_write_checksum: sha1:06ad8f85c1df6d5820601886825419a169fcd2b4
+    pristine_git_object: 0a1d1d79a9598b9f360858235476f3214be65365
   src/models/imagetovideogeneratepayload.ts:
     id: 44788d9153ea
     last_write_checksum: sha1:3e9ddefcbbf8ebe4088dedd40852d7182ce768f5
@@ -1417,8 +1417,8 @@ trackedFiles:
     pristine_git_object: cfe7c69a4c07eb12fbf02726e7021edbd6646375
   src/models/limits.ts:
     id: eb60dcc8c8ce
-    last_write_checksum: sha1:317937a8616b25dc31377294e39a9ebe23d6748e
-    pristine_git_object: 7ec9a0461eb60237e7f88b99c7d406124ed9f0c5
+    last_write_checksum: sha1:0f39a3323b42a0a1da026df63f98f72dbf939809
+    pristine_git_object: e8fcacf7483119e9ca127cca9a1c3040006d7a5a
   src/models/listcollectionassetsop.ts:
     id: cfbd5c0d2f04
     last_write_checksum: sha1:1f677054ba671aa01219de19800e688e7e0d2602
@@ -1525,20 +1525,24 @@ trackedFiles:
     pristine_git_object: 42601de52f0360c308667f52ff2d4953f947c16c
   src/models/modelauto.ts:
     id: 9b549af31aae
-    last_write_checksum: sha1:bdf419c92337dd7685fd007eae54afacdcde865a
-    pristine_git_object: 8fe80b558201dfd1998384af4bd6933471d11498
+    last_write_checksum: sha1:9ce1fb7ded997f60ea04ac0b76e4795ac67ce1b2
+    pristine_git_object: 464b16a4b3e4647ab5b7d16a3d0e70f89dccdf0c
   src/models/modelbyfamily.ts:
     id: 6af9ea6fe52b
-    last_write_checksum: sha1:66f4d3e89e3e7b1734e4970c12b51b13076acfce
-    pristine_git_object: e28a4156b15c78cf243e2217be4d40f1102b2383
+    last_write_checksum: sha1:cef39e4d977cad7a8506c85f6529b564c9a62973
+    pristine_git_object: b9adeb0eccf4aeb2bef080ef05129570489af92c
   src/models/modelbyid.ts:
     id: 55f0cd308347
-    last_write_checksum: sha1:4da1cdc95c42c65b0a503198f8e0c69a1716972d
-    pristine_git_object: bd32ae2ba18411f5923363683ff41b363470bbd4
+    last_write_checksum: sha1:d5ab7db46d8275d4189c63247153f55fd98aff1a
+    pristine_git_object: 9e446901ecde1f3e672313e2ee819aae76343060
+  src/models/modeloptions.ts:
+    id: 1858c58f1275
+    last_write_checksum: sha1:cabeaae863f8c501f8a0852c8639188478b20554
+    pristine_git_object: 3d072034acdb66a29585d159da097ef0ea9daa08
   src/models/modelselection.ts:
     id: dc910f56e90b
-    last_write_checksum: sha1:e465b7cd8b517fe340d7503ad0641db1af3eed8d
-    pristine_git_object: 9b79fe20bce370d91ad7e882f2df663a9f81ccf5
+    last_write_checksum: sha1:7d3260b36b4d8d039a95682db0817d5ba64c0f8f
+    pristine_git_object: c082fb96ac252bfb9a91280d44499c30f7ca0899
   src/models/moderationkind.ts:
     id: dd69aeb34a50
     last_write_checksum: sha1:c3b727cebfa121d88c14d33e011f231e38a293a0
@@ -1619,10 +1623,10 @@ trackedFiles:
     id: 2759e068da34
     last_write_checksum: sha1:3745cb7d22c8364ed541aa2e104a82e1ceebb19d
     pristine_git_object: 24b96f6402a24568fa069020818dc04f701bac12
-  src/models/ratelimitedresponse.ts:
-    id: d632a065f0ef
-    last_write_checksum: sha1:dcd23eaac26476a02a97b702bb5c7b6b3e99b075
-    pristine_git_object: e4850e566392cb77fc4eadb9a0539b1a8e843693
+  src/models/quotaexceedederrorresponse.ts:
+    id: 8020dbd93081
+    last_write_checksum: sha1:b04fd4723944eeeb27485eaf102ccd753b537afd
+    pristine_git_object: 84c3ba82bce8841b261de102adae7435d7e9b213
   src/models/referenceimage.ts:
     id: 25cf64688b41
     last_write_checksum: sha1:a85a6e171c6a8797675d47c08443f61014ad4e97
@@ -1765,8 +1769,8 @@ trackedFiles:
     pristine_git_object: a53d7379dcfeb9b06947be31bb131786ecadcc77
   src/models/task.ts:
     id: 9609f5f4adcb
-    last_write_checksum: sha1:9c220e7d96811092d8103bc0b40814b9a0d8b361
-    pristine_git_object: bbb8c5e45fa5a6e6c8699393d843725c1f6faf0d
+    last_write_checksum: sha1:3674583932ecb8e1c32edbda2cb3668d31becbe1
+    pristine_git_object: f4ee75746750552d4ff9a9c49931497d010ac266
   src/models/taskresponse.ts:
     id: b5ae8dfddaea
     last_write_checksum: sha1:ac98578034995f4768bc64d046a7a91a7e71d219
@@ -3049,6 +3053,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     DeclarativeSizeExample:
       parameters:
         path:
@@ -3066,6 +3072,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     DimensionsSizeExample:
       parameters:
         path:
@@ -3083,6 +3091,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     AsyncExample:
       parameters:
         path:
@@ -3100,6 +3110,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     speakeasy-default-generate-image:
       parameters:
         path:
@@ -3117,6 +3129,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     Success:
       parameters:
         path:
@@ -3161,6 +3175,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     Accepted:
       parameters:
         path:
@@ -3181,6 +3197,15 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+    PaymentRequired:
+      parameters:
+        path:
+          cloud_name: "my_cloud"
+      requestBody:
+        application/json: {"prompt": "A photorealistic sunset over a mountain lake", "image_size": {"aspect_ratio": "16:9"}, "target": {"target_type": "temporary"}, "async": false}
+      responses:
+        "402":
+          application/json: {"error": {"category": "quota_error", "code": "MG_00602", "message": "Generation limit exceeded. Upgrade your plan at https://console.cloudinary.com/app/image/generation/plans"}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 0, "remaining": 0, "limit": 50}]}, "notices": [{"severity": "blocking", "text": "Your Image Generation credits are used up (50 of 50). This request did not generate an image. This is not a rate limit: retrying now returns this same response, and it changes only once credits are added, or the quota renews on plans that renew. Stop and tell the user their credits are finished, show them this link to add credits or review the plan: https://console.cloudinary.com/app/image/generation/plans, and once the balance changes re-run this same request unchanged."}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
   generate_image_from_images:
     speakeasy-default-generate-image-from-images:
       parameters:
@@ -3199,6 +3224,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     RateLimited:
       parameters:
         path:
@@ -3225,6 +3252,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     FamilyModelExample:
       parameters:
         path:
@@ -3242,6 +3271,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     ExplicitModelExample:
       parameters:
         path:
@@ -3259,6 +3290,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     AutoModelExample:
       parameters:
         path:
@@ -3276,6 +3309,8 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+        "402":
+          application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["param1", "param2"]}}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "notices": [{"severity": "warning", "text": "You've used 40 of your 50 Image Generation credits. 10 remain. Tell the user the balance is nearly spent, do not estimate how many images it covers, and show them: https://console.cloudinary.com/app/image/generation/plans"}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
     Success:
       parameters:
         path:
@@ -3284,7 +3319,7 @@ examples:
         application/json: {"prompt": "Place the shoes from [1] on a marble kitchen counter, soft morning light", "reference_images": [{"source_type": "url", "url": "https://res.cloudinary.com/demo/image/upload/docs/shoes.jpg"}], "async": false}
       responses:
         "200":
-          application/json: {"data": {"assets": [{"storage": {"storage_type": "temporary", "secure_url": "https://upload-global.cloudinary.com/v2/demo/uploads/a78a2e043c2da0b50a98961d60a8b05a/image.png", "expires_at": "2026-06-25T12:50:26Z"}, "format": "png", "width": 1024, "height": 768, "bytes": 2048576, "model": {"family": "nano-banana", "tier": "premium", "id": "nano-banana-2-edit"}, "seed": 42, "created_at": "2026-04-21T14:30:00Z"}]}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+          application/json: {"data": {"assets": [{"storage": {"storage_type": "temporary", "secure_url": "https://upload-global.cloudinary.com/v2/demo/uploads/a78a2e043c2da0b50a98961d60a8b05a/image.png", "expires_at": "2026-06-25T12:50:26Z"}, "format": "png", "width": 1024, "height": 768, "bytes": 2048576, "model": {"family": "nano-banana", "tier": "premium", "id": "nano-banana-2.1-edit"}, "seed": 42, "created_at": "2026-04-21T14:30:00Z"}]}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 1, "remaining": 48, "limit": 50}]}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
     Accepted:
       parameters:
         path:
@@ -3305,6 +3340,15 @@ examples:
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
         "500":
           application/json: {"error": {"category": "user_error", "code": "MG_00001", "message": "missing parameters", "details": {"parameters": ["prompt"]}}, "request_id": "17c3b70c5096df0e77e838323abb7029"}
+    PaymentRequired:
+      parameters:
+        path:
+          cloud_name: "my_cloud"
+      requestBody:
+        application/json: {"prompt": "Place the shoes from [1] on a marble kitchen counter, soft morning light", "reference_images": [{"source_type": "url", "url": "https://res.cloudinary.com/demo/image/upload/docs/shoes.jpg"}], "async": false}
+      responses:
+        "402":
+          application/json: {"error": {"category": "quota_error", "code": "MG_00602", "message": "Generation limit exceeded. Upgrade your plan at https://console.cloudinary.com/app/image/generation/plans"}, "limits": {"addons_quota": [{"type": "image_generation", "used_by_request": 0, "remaining": 0, "limit": 50}]}, "notices": [{"severity": "blocking", "text": "Your Image Generation credits are used up (50 of 50). This request did not generate an image. This is not a rate limit: retrying now returns this same response, and it changes only once credits are added, or the quota renews on plans that renew. Stop and tell the user their credits are finished, show them this link to add credits or review the plan: https://console.cloudinary.com/app/image/generation/plans, and once the balance changes re-run this same request unchanged."}], "request_id": "17c3b70c5096df0e77e838323abb7029"}
   get_generation_task_status:
     default:
       parameters:
@@ -4004,6 +4048,7 @@ examples:
         "401":
           application/json: {"error": {"message": "<value>"}}
 examplesVersion: 1.0.2
+releaseNotes: "## Mcp-typescript SDK Changes:\n* `CloudinaryAssetMgmt.Generation.generate_image()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n* `CloudinaryAssetMgmt.Generation.generate_image_from_images()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n* `CloudinaryAssetMgmt.Tasks.get_generation_task_status()`:  `response` **Changed** (Breaking ⚠️)\n"
 generatedFiles:
   - .dxtignore
   - .gitattributes
