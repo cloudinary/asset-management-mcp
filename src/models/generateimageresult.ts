@@ -27,7 +27,7 @@ export const GenerateImageResult$zodSchema: z.ZodType<GenerateImageResult> = z
       "Wrapper holding the array of generated assets.",
     ),
     limits: Limits$zodSchema.optional().describe(
-      "Rate limit information for the account's add-on quotas.",
+      "Credit usage for the account's add-on quotas.",
     ),
     notices: z.array(Notice$zodSchema).optional().describe(
       "Tips and guidance attached to the response to help you get the most\nout of the generation. Each entry is plain text you can show to a\nuser or act on as-is. Omitted when there is nothing to add.\n",

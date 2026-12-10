@@ -10,9 +10,9 @@ import {
   GenerateImageResult$zodSchema,
 } from "./generateimageresult.js";
 import {
-  RateLimitedResponse,
-  RateLimitedResponse$zodSchema,
-} from "./ratelimitedresponse.js";
+  QuotaExceededErrorResponse,
+  QuotaExceededErrorResponse$zodSchema,
+} from "./quotaexceedederrorresponse.js";
 import { TaskResponse, TaskResponse$zodSchema } from "./taskresponse.js";
 
 export type GenerateImageGlobals = { cloud_name?: string | undefined };
@@ -26,14 +26,14 @@ export const GenerateImageGlobals$zodSchema: z.ZodType<GenerateImageGlobals> = z
 
 export type GenerateImageResponse =
   | ErrorResponse
-  | RateLimitedResponse
+  | QuotaExceededErrorResponse
   | GenerateImageResult
   | TaskResponse;
 
 export const GenerateImageResponse$zodSchema: z.ZodType<GenerateImageResponse> =
   z.union([
     ErrorResponse$zodSchema,
-    RateLimitedResponse$zodSchema,
+    QuotaExceededErrorResponse$zodSchema,
     GenerateImageResult$zodSchema,
     TaskResponse$zodSchema,
   ]);

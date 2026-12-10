@@ -14,13 +14,18 @@ import { ClosedEnum } from "../types/enums.js";
  * * `user_error`: the request was invalid; do not retry without changes.
  * * `auth_error`: authentication or authorization failed.
  * * `server_error`: an unexpected server-side error; retrying may succeed.
- * * `rate_limit_error`: quota or rate limit exceeded; retry later.
+ * * `rate_limit_error`: too many requests in a short time; slow down
+ *   and retry after a short pause.
+ * * `quota_error`: the account's credits are used up; payment is
+ *   required to continue. Do not retry until credits are added or the
+ *   quota renews.
  */
 export const ErrorCategory = {
   UserError: "user_error",
   AuthError: "auth_error",
   ServerError: "server_error",
   RateLimitError: "rate_limit_error",
+  QuotaError: "quota_error",
 } as const;
 /**
  * Coarse classification of an error, primarily used by clients to decide
@@ -30,7 +35,11 @@ export const ErrorCategory = {
  * * `user_error`: the request was invalid; do not retry without changes.
  * * `auth_error`: authentication or authorization failed.
  * * `server_error`: an unexpected server-side error; retrying may succeed.
- * * `rate_limit_error`: quota or rate limit exceeded; retry later.
+ * * `rate_limit_error`: too many requests in a short time; slow down
+ *   and retry after a short pause.
+ * * `quota_error`: the account's credits are used up; payment is
+ *   required to continue. Do not retry until credits are added or the
+ *   quota renews.
  */
 export type ErrorCategory = ClosedEnum<typeof ErrorCategory>;
 
@@ -39,6 +48,7 @@ export const ErrorCategory$zodSchema = z.enum([
   "auth_error",
   "server_error",
   "rate_limit_error",
+  "quota_error",
 ]).describe(
-  "Coarse classification of an error, primarily used by clients to decide\nwhether to retry.\n* `user_error`: the request was invalid; do not retry without changes.\n* `auth_error`: authentication or authorization failed.\n* `server_error`: an unexpected server-side error; retrying may succeed.\n* `rate_limit_error`: quota or rate limit exceeded; retry later.\n",
+  "Coarse classification of an error, primarily used by clients to decide\nwhether to retry.\n* `user_error`: the request was invalid; do not retry without changes.\n* `auth_error`: authentication or authorization failed.\n* `server_error`: an unexpected server-side error; retrying may succeed.\n* `rate_limit_error`: too many requests in a short time; slow down\n  and retry after a short pause.\n* `quota_error`: the account's credits are used up; payment is\n  required to continue. Do not retry until credits are added or the\n  quota renews.\n",
 );
