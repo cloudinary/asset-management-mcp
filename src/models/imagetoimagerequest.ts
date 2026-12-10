@@ -41,7 +41,7 @@ export const ImageToImageRequest$zodSchema: z.ZodType<ImageToImageRequest> = z
       "Desired output size, given in **one** of two mutually exclusive forms:\n\n  * `DimensionsImageSize`: `width` and `height` in pixels, for precise\n    control.\n  * `DeclarativeImageSize`: `aspect_ratio` (and an optional `resolution`\n    tier), resolved server-side to the closest size the chosen model\n    supports. This is the portable form: most providers natively accept\n    an aspect ratio plus a resolution tier rather than raw pixels.\n\nOmit `image_size` entirely to use the model's default size.\n",
     ),
     model: ModelSelection$zodSchema.optional().describe(
-      "Selects the model, in one of three mutually exclusive forms (omit to use\nthe default: `nano-banana-2`, or `nano-banana-2-edit` for\nimage-to-image):\n  * `ModelByFamily`: `family` (+ optional `tier`); the stable-over-time\n    selector.\n  * `ModelById`: an explicit `id`, pinning one exact model.\n  * `ModelAuto`: `mode: auto`, letting the service choose the model for\n    the request (+ optional `preference`).\n",
+      "Selects the model, in one of three mutually exclusive forms (omit to use\nthe default: `nano-banana-2.1`, or `nano-banana-2.1-edit` for\nimage-to-image):\n  * `ModelByFamily`: `family` (+ optional `tier`); the stable-over-time\n    selector.\n  * `ModelById`: an explicit `id`, pinning one exact model.\n  * `ModelAuto`: `mode: auto`, letting the service choose the model for\n    the request (+ optional `preference`).\n",
     ),
     notification_url: z.string().optional().describe(
       "The webhook URL to notify when the generation is complete. Only relevant when `async` is set to true.",
@@ -50,7 +50,7 @@ export const ImageToImageRequest$zodSchema: z.ZodType<ImageToImageRequest> = z
       "The text instruction describing the desired edit / output.",
     ),
     reference_images: z.array(ReferenceImage$zodSchema).describe(
-      "Reference images that steer the generation, in order (1-indexed; the\nprompt may address them positionally as `[1]`, `[2]`, …). Each entry\nis either a managed asset (by `asset_id`) or an external `url`. The\nplatform accepts up to 4; a specific model may accept fewer — the\n`recraft-v3-edit` and `mai-image` edit models accept 1, and the\n`grok-imagine` and `qwen-image` edit models accept 3. Exceeding the\nselected model's capacity returns 400.\n",
+      "Reference images that steer the generation, in order (1-indexed; the\nprompt may address them positionally as `[1]`, `[2]`, …). Each entry\nis either a managed asset (by `asset_id`) or an external `url`. The\nplatform accepts up to 4; a specific model may accept fewer:\n`recraft-v3-edit`, `mai-image-2.5-edit`, and\n`mai-image-2.5-pro-edit` accept 1, and `grok-imagine-image-edit`,\n`grok-imagine-image-2.0-low-edit`, and `qwen-image-3-edit` accept 3.\nAll other edit models accept up to 4. Exceeding the selected\nmodel's capacity returns 400.\n",
     ),
     seed: z.int().nullable().optional().describe(
       "Seed for reproducible generation. Supported by the `flux`, `nano-banana`\nand `ideogram` models and by `qwen-image-3`; silently ignored by the\nmodels that don't support it, which report `seed` as null in the\nresponse.\n",

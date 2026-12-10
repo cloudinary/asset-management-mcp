@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { ClosedEnum } from "../types/enums.js";
+import { ModelOptions, ModelOptions$zodSchema } from "./modeloptions.js";
 
 /**
  * Exact model identifier; overrides family/tier when provided. The
@@ -12,6 +13,11 @@ import { ClosedEnum } from "../types/enums.js";
  * @remarks
  * `-edit` models accept reference images and are selectable only on
  * `image_to_image`; the others only on `text_to_image`.
+ *
+ * Deprecated since 2026-12-01: `gpt-image-1-mini` and
+ * `gpt-image-1-mini-edit`. A request naming one is served by
+ * `gpt-image-2.6-flare` or `gpt-image-2.6-flare-edit`, and the
+ * response carries a `warning` notice.
  */
 export const Id = {
   NanoBanana1: "nano-banana-1",
@@ -76,6 +82,11 @@ export const Id = {
  * @remarks
  * `-edit` models accept reference images and are selectable only on
  * `image_to_image`; the others only on `text_to_image`.
+ *
+ * Deprecated since 2026-12-01: `gpt-image-1-mini` and
+ * `gpt-image-1-mini-edit`. A request naming one is served by
+ * `gpt-image-2.6-flare` or `gpt-image-2.6-flare-edit`, and the
+ * response carries a `warning` notice.
  */
 export type Id = ClosedEnum<typeof Id>;
 
@@ -136,16 +147,19 @@ export const Id$zodSchema = z.enum([
   "mai-image-2.7-edit",
   "mai-image-2.7-flash-edit",
 ]).describe(
-  "Exact model identifier; overrides family/tier when provided. The\n`-edit` models accept reference images and are selectable only on\n`image_to_image`; the others only on `text_to_image`.\n",
+  "Exact model identifier; overrides family/tier when provided. The\n`-edit` models accept reference images and are selectable only on\n`image_to_image`; the others only on `text_to_image`.\n\nDeprecated since 2026-12-01: `gpt-image-1-mini` and\n`gpt-image-1-mini-edit`. A request naming one is served by\n`gpt-image-2.6-flare` or `gpt-image-2.6-flare-edit`, and the\nresponse carries a `warning` notice.\n",
 );
 
 /**
  * Pin an exact model by ID, bypassing family/tier.
  */
-export type ModelById = { id: Id };
+export type ModelById = { id: Id; options?: ModelOptions | undefined };
 
 export const ModelById$zodSchema: z.ZodType<ModelById> = z.object({
   id: Id$zodSchema.describe(
-    "Exact model identifier; overrides family/tier when provided. The\n`-edit` models accept reference images and are selectable only on\n`image_to_image`; the others only on `text_to_image`.\n",
+    "Exact model identifier; overrides family/tier when provided. The\n`-edit` models accept reference images and are selectable only on\n`image_to_image`; the others only on `text_to_image`.\n\nDeprecated since 2026-12-01: `gpt-image-1-mini` and\n`gpt-image-1-mini-edit`. A request naming one is served by\n`gpt-image-2.6-flare` or `gpt-image-2.6-flare-edit`, and the\nresponse carries a `warning` notice.\n",
+  ),
+  options: ModelOptions$zodSchema.optional().describe(
+    "Options that change what the selected model produces. A model acts\nonly on the options it supports and ignores the others.\n",
   ),
 }).describe("Pin an exact model by ID, bypassing family/tier.");

@@ -18,7 +18,7 @@ export type ErrorT = {
 
 export const ErrorT$zodSchema: z.ZodType<ErrorT> = z.object({
   category: ErrorCategory$zodSchema.optional().describe(
-    "Coarse classification of an error, primarily used by clients to decide\nwhether to retry.\n* `user_error`: the request was invalid; do not retry without changes.\n* `auth_error`: authentication or authorization failed.\n* `server_error`: an unexpected server-side error; retrying may succeed.\n* `rate_limit_error`: quota or rate limit exceeded; retry later.\n",
+    "Coarse classification of an error, primarily used by clients to decide\nwhether to retry.\n* `user_error`: the request was invalid; do not retry without changes.\n* `auth_error`: authentication or authorization failed.\n* `server_error`: an unexpected server-side error; retrying may succeed.\n* `rate_limit_error`: too many requests in a short time; slow down\n  and retry after a short pause.\n* `quota_error`: the account's credits are used up; payment is\n  required to continue. Do not retry until credits are added or the\n  quota renews.\n",
   ),
   code: z.string().optional().describe(
     "Stable, machine-readable error code for programmatic handling.",
