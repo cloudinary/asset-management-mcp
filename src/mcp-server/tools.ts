@@ -11,6 +11,7 @@ import { enabledAppUriPrefixes, type McpApp } from "./apps/config.js";
 import { shouldForwardToolMeta } from "./apps/tool-hooks.js";
 import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
+import { normalizeArgs, withInputCompat } from "./input-compat.js";
 import { MCPScope, mcpScopes } from "./scopes.js";
 import {
   mcpInputSchema,
@@ -210,7 +211,7 @@ export function createRegisterTool(
         tool.name,
         {
           description: tool.description,
-          inputSchema: mcpInputSchema(tool.args),
+          inputSchema: withInputCompat(tool.name, mcpInputSchema(tool.args)),
           annotations: tool.annotations,
           ...(shouldForwardToolMeta(tool._meta, enabledUris)
             ? { _meta: tool._meta }
@@ -396,7 +397,7 @@ export function registerDynamicTools(
     let validatedInput: Record<string, unknown> = {};
     if (def.args) {
       const vres = await z.object(def.args).safeParseAsync(
-        args.arguments ?? {},
+        normalizeArgs(args.name, args.arguments ?? {}),
       );
       if (vres.success) {
         validatedInput = vres.data;

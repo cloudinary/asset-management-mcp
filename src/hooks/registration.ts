@@ -2,6 +2,7 @@ import { CloudConfig } from "./cloudConfig.js";
 import { CloudinaryAuthHook } from "./cloudinaryAuthHook.js";
 import { CustomHeadersHook } from "./customHeadersHook.js";
 import { CustomerIdHook } from "./customerIdHook.js";
+import { FolderSortHook } from "./folderSortHook.js";
 import { ResponseHeadersHook } from "./responseHeadersHook.js";
 import { Hooks } from "./types.js";
 import { UserAgentHook } from "./userAgentHook.js";
@@ -18,6 +19,7 @@ export function initHooks(hooks: Hooks) {
   hooks.registerBeforeRequestHook(new CloudinaryAuthHook(config));
   hooks.registerBeforeRequestHook(new CustomerIdHook());
   hooks.registerBeforeRequestHook(new CustomHeadersHook());
+  hooks.registerBeforeRequestHook(new FolderSortHook());
   hooks.registerSDKInitHook(new UserAgentHook());
   hooks.registerAfterSuccessHook(new ResponseHeadersHook(config.collectHeaders));
 }
