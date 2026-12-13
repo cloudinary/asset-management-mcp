@@ -1,9 +1,9 @@
-speakeasyVersion: 1.814.2
+speakeasyVersion: 1.814.3
 sources:
     CloudinaryAssetMgmt-MCP-OAS:
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:bb12cb92349c1987b3bb2ae7a86f70be1d61a2e10322e4011b67575aace14151
-        sourceBlobDigest: sha256:9d393d4dbd12a2e75fac201fd47e6f2a3b1b66fadf9d50d3cdcd6a1b706d8ee4
+        sourceRevisionDigest: sha256:13f8b20abaf8548ccd5844314a71067be7b9be2dac3585757679dc6b5b45d0db
+        sourceBlobDigest: sha256:a25cb7c4454b9b3cd053d9152a8fe6b16807cf335c6278af89bcdb4c26a57e98
         tags:
             - latest
             - 0.7.14
@@ -11,8 +11,8 @@ targets:
     cloudinary-asset-mgmt-mcp:
         source: CloudinaryAssetMgmt-MCP-OAS
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:bb12cb92349c1987b3bb2ae7a86f70be1d61a2e10322e4011b67575aace14151
-        sourceBlobDigest: sha256:9d393d4dbd12a2e75fac201fd47e6f2a3b1b66fadf9d50d3cdcd6a1b706d8ee4
+        sourceRevisionDigest: sha256:13f8b20abaf8548ccd5844314a71067be7b9be2dac3585757679dc6b5b45d0db
+        sourceBlobDigest: sha256:a25cb7c4454b9b3cd053d9152a8fe6b16807cf335c6278af89bcdb4c26a57e98
 workflow:
     workflowVersion: 1.0.0
     speakeasyVersion: latest
@@ -31,6 +31,7 @@ workflow:
                 - location: https://cloudinary.github.io/api-schemas/asset-management/overlays/search-llm-guidance-overlay.yml
                 - location: https://cloudinary.github.io/api-schemas/asset-management/overlays/remove-callback-param-overlay.yml
                 - location: https://cloudinary.github.io/api-schemas/asset-management/overlays/image-to-video-mcp-allowlist-overlay.yml
+                - location: https://cloudinary.github.io/api-schemas/asset-management/overlays/mcp-tool-annotations-overlay.yml
             registry:
                 location: registry.speakeasyapi.dev/cloudinary/cloudinary/cloudinary-asset-mgmt-mcp-oas
     targets:

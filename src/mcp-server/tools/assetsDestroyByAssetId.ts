@@ -24,7 +24,7 @@ Deletes an asset using its immutable asset ID.
     "title": "Delete Asset",
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,

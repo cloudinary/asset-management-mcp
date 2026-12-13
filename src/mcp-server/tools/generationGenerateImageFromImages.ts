@@ -42,7 +42,7 @@ uses Image Generation credits.
     "title": "Generate an Image from Reference Images",
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,
