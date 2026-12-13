@@ -20,6 +20,7 @@
   * [Progressive Discovery](#progressive-discovery)
 * [Development](#development)
   * [Building from Source](#building-from-source)
+  * [ChatGPT Plugin](#chatgpt-plugin)
   * [Contributions](#contributions)
 
 <!-- End Table of Contents [toc] -->
@@ -474,6 +475,22 @@ asset-management-mcp/
 │   └── workflows/          # CI/CD workflows
 └── .speakeasy/             # Speakeasy configuration
 ```
+
+## ChatGPT Plugin
+
+The ChatGPT plugin package lives in `plugins/cloudinary`:
+
+- `.codex-plugin/plugin.json`: listing text, starter prompts, review test cases and release notes
+- `.mcp.json`: the hosted MCP server and its OAuth settings
+- `assets/`: the plugin icon
+
+Build the ZIP to upload to the [ChatGPT plugin portal](https://platform.openai.com/plugins):
+
+```bash
+bash scripts/build-chatgpt-plugin.sh
+```
+
+The ZIP is written to `dist/cloudinary-chatgpt-plugin-<version>.zip`, where the version comes from `plugin.json`. Bump that version and its release notes before building a new submission.
 
 ## Contributions
 

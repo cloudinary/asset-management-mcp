@@ -1,0 +1,103 @@
+{
+  "name": "cloudinary",
+  "version": "1.1.0",
+  "description": "The media layer for your app",
+  "author": {
+    "name": "Cloudinary",
+    "url": "https://cloudinary.com"
+  },
+  "homepage": "https://cloudinary.com/documentation/cloudinary_llm_mcp",
+  "repository": "https://github.com/cloudinary/asset-management-mcp",
+  "license": "MIT",
+  "keywords": [
+    "cloudinary",
+    "images",
+    "videos",
+    "media",
+    "dam",
+    "mcp"
+  ],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Cloudinary",
+    "shortDescription": "The media layer for your app",
+    "longDescription": "Your whole media library, one conversation away.\n\nCloudinary is where thousands of brands store, manage and deliver their images and videos. Connect your account and run all of it by asking: find the right asset in seconds, get it in any size or format, and share it with a link that loads fast everywhere.\n\nThings to ask for\n\n\"Find the hero shots from our summer campaign.\" Search by tag, folder or date, or just describe what is in the picture.\n\"Make this banner fit Instagram, a product page and an email header.\" One original, every version you need, each with its own ready-to-share link.\n\"Add this image from a link and tag it for the spring launch.\" New files land organized: in the right folder, named, tagged and easy to find later.\n\"Put the approved shots in a collection for the agency.\" Group assets and share them through a public page.\n\"Show this product photo on a marble counter.\" Create new images with AI, from a description or from images you already have, saved straight to your library.\n\"Turn this still into a short clip.\" Bring an image to life as video.\n\"How much storage are we using?\" Check your usage at any time.\n\nResults appear in a visual gallery right in the chat, so you can browse and open an asset's details without switching tabs.\n\nBuilt for marketers, designers and developers who would rather ask than click. Sign in with your Cloudinary account to get started.",
+    "developerName": "Cloudinary",
+    "category": "Creativity",
+    "capabilities": [
+      "Search and browse your media library",
+      "Upload, tag and organize images and videos",
+      "Resize, crop, convert and optimize for delivery",
+      "Group assets into shareable collections",
+      "Create images and videos with AI"
+    ],
+    "websiteURL": "https://cloudinary.com/",
+    "supportURL": "https://support.cloudinary.com/",
+    "privacyPolicyURL": "https://cloudinary.com/privacy",
+    "termsOfServiceURL": "https://cloudinary.com/tou",
+    "defaultPrompt": [
+      "Find the 10 images I uploaded most recently",
+      "Resize my newest image to 1080 by 1080 and give me the link",
+      "Create an image of a red sneaker on a white background"
+    ],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find recent images",
+              "prompt": "Find the 10 images I uploaded most recently",
+              "tools_triggered": "search-assets",
+              "expected_behavior": "Return up to 10 images from the connected account, newest first, each with a link."
+            },
+            {
+              "description": "Upload from a link and tag",
+              "prompt": "Add this image from a link and tag it for the spring launch: https://res.cloudinary.com/demo/image/upload/sample.jpg",
+              "tools_triggered": "upload-asset",
+              "expected_behavior": "Upload the image to the connected account with the tag spring-launch and return a link to it."
+            },
+            {
+              "description": "Resize an image",
+              "prompt": "Resize my newest image to 1080 by 1080 and give me the link",
+              "tools_triggered": "search-assets, get-tx-reference, transform-asset",
+              "expected_behavior": "Find the most recently uploaded image, create a 1080 by 1080 version and return its link."
+            },
+            {
+              "description": "Create and share a collection",
+              "prompt": "Put the images tagged spring-launch in a collection for the agency and give me a link I can share.",
+              "tools_triggered": "search-assets, create-collection, add-collection-assets, publish-collection",
+              "expected_behavior": "Create a collection containing the images tagged spring-launch, publish it and return the public page link."
+            },
+            {
+              "description": "Check storage and usage",
+              "prompt": "How much storage are we using?",
+              "tools_triggered": "get-usage-details",
+              "expected_behavior": "Report the account's plan, storage used and credit usage."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated request",
+              "prompt": "What is the weather in Paris tomorrow?"
+            },
+            {
+              "description": "Access outside the connected account",
+              "prompt": "Show me the images in another company's Cloudinary account."
+            },
+            {
+              "description": "Unsupported action in another service",
+              "prompt": "Delete all the files in my Google Drive."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Version 1.1.0. New listing text and category. Adds AI image generation, image-to-video, collections with shareable public pages, and an in-chat gallery for search results."
+      }
+    }
+  }
+}
