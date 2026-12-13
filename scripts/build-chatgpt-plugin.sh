@@ -13,7 +13,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PLUGIN_DIR="$ROOT/plugins/cloudinary"
 MANIFEST="$PLUGIN_DIR/.codex-plugin/plugin.json"
 SKILLS_REPO="cloudinary-devs/skills"
-SKILLS="cloudinary-docs cloudinary-transformations"
+SKILLS="cloudinary-docs cloudinary-transformations cloudinary-upload cloudinary-video cloudinary-storefront cloudinary-next cloudinary-react"
 
 # Read the plugin version from its manifest.
 VERSION="$(node -p "require('$MANIFEST').version")"

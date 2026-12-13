@@ -484,7 +484,7 @@ The ChatGPT plugin package lives in `plugins/cloudinary`:
 - `.mcp.json`: the hosted MCP server and its OAuth settings
 - `assets/`: the plugin icon
 
-The build also adds the `cloudinary-docs` and `cloudinary-transformations` skills. They are not kept in this repo: the script downloads the latest version from [cloudinary-devs/skills](https://github.com/cloudinary-devs/skills) on every build and prints the commit it used.
+The build also adds the seven Cloudinary skills (`cloudinary-docs`, `cloudinary-transformations`, `cloudinary-upload`, `cloudinary-video`, `cloudinary-storefront`, `cloudinary-next` and `cloudinary-react`). They are not kept in this repo: the script downloads the latest version from [cloudinary-devs/skills](https://github.com/cloudinary-devs/skills) on every build and prints the commit it used.
 
 Build the ZIP to upload to the [ChatGPT plugin portal](https://platform.openai.com/plugins):
 
