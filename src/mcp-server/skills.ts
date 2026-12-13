@@ -1,5 +1,6 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, Resource } from "@modelcontextprotocol/server";
 import {
+  DIRECTORY_MIME_TYPE,
   type Skill,
   type SkillSource,
   SkillsExtension,
@@ -55,7 +56,42 @@ export async function loadBundledSkills(): Promise<SkillFiles> {
   }
 }
 
-type Loaded = { entries: Skill[]; files: Map<string, string> };
+type Loaded = {
+  entries: Skill[];
+  files: Map<string, string>;
+  dirs: Map<string, Resource[]>;
+};
+
+// Maps every directory URI to its direct children.
+function buildDirs(entries: Skill[]): Map<string, Resource[]> {
+  const dirs = new Map<string, Resource[]>();
+  const add = (dir: string, child: Resource) => {
+    const children = dirs.get(dir) ?? [];
+    if (!children.some((c) => c.uri === child.uri)) {
+      children.push(child);
+    }
+    dirs.set(dir, children);
+  };
+  for (const entry of entries) {
+    for (const file of entry.resources ?? []) {
+      if (typeof file === "string") {
+        continue;
+      }
+      const parts = file.uri.slice(BASE_URI.length).split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const dir = BASE_URI + parts.slice(0, i).join("/");
+        const name = parts[i]!;
+        add(
+          dir,
+          i === parts.length - 1
+            ? { uri: file.uri, name, size: file.size }
+            : { uri: `${dir}/${name}`, name, mimeType: DIRECTORY_MIME_TYPE },
+        );
+      }
+    }
+  }
+  return dirs;
+}
 
 // Builds the skill entries and a URI -> content map from the skill files.
 async function loadSkills(all: SkillFiles): Promise<Loaded> {
@@ -71,7 +107,7 @@ async function loadSkills(all: SkillFiles): Promise<Loaded> {
     }
     entries.push(await skillEntry(name, normalized, { baseUri: BASE_URI }));
   }
-  return { entries, files };
+  return { entries, files, dirs: buildDirs(entries) };
 }
 
 // Serves the skills from the MCP server through the skills extension.
@@ -88,6 +124,10 @@ export function attachSkills(
     read: async (uri) => {
       const text = (await load()).files.get(uri);
       return text === undefined ? undefined : { text };
+    },
+    readDirectory: async (uri) => {
+      const resources = (await load()).dirs.get(uri.replace(/\/+$/, ""));
+      return resources && { resources };
     },
   };
 
