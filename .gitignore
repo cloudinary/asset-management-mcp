@@ -11,6 +11,7 @@ bun.lock
 /.eslintcache
 /.tsbuildinfo
 /bin
+/dist
 /esm
 /node_modules
 .DS_Store
