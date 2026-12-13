@@ -40,9 +40,9 @@ Transform media files using transformation syntax in delivery URLs, which create
   scopes: ["librarian", "builder"],
   annotations: {
     "title": "Upload Asset",
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,

@@ -28,7 +28,7 @@ Creates a downloadable ZIP or other archive format containing the specified reso
     "title": "Generate Archive",
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,

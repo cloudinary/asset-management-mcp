@@ -28,9 +28,9 @@ Updates the settings of a collection's public page and returns the updated page.
   scopes: ["librarian"],
   annotations: {
     "title": "Update Collection Public Page",
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,

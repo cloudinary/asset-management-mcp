@@ -71,7 +71,7 @@
       "type": "string"
     }
   },
-  "version": "0.11.12",
+  "version": "0.11.13",
   "tools": [
     {
       "name": "upload-asset",
@@ -171,7 +171,7 @@
     },
     {
       "name": "generate-image",
-      "description": "Generate an image from a text prompt\n\nCreate any image from a text description with AI: photos, illustrations,\nlogos, icons, product shots, banners, ads, social posts, concept art,\nmockups, and images with readable text. One call gives you the best\nimage models — Nano Banana, GPT Image, FLUX, Ideogram, Recraft and more.\nLeave out `model` and a strong default is used.\n\n**Storage is optional.** Get the image at a temporary link without\nsaving anything to your account, or keep it in your Media Library, ready\nto deliver, transform and optimize.\n\n**What you get back.** Each image comes with its URL, size, format and\nthe model that made it, either in the response or, for longer jobs, from\na background task you can check or be notified about. Each generation\nuses Image Generation credits.\n\nTo edit, restyle or combine existing images, use image-to-image\n(`generate-image-from-images`) instead.\n"
+      "description": "Generate an image from a text prompt\n\nCreate any image from a text description with AI: photos, illustrations,\nlogos, icons, product shots, banners, ads, social posts, concept art,\nmockups, and images with readable text. Several image models are\navailable. Leave out `model` and a default is used.\n\n**Storage is optional.** Get the image at a temporary link without\nsaving anything to your account, or keep it in your Media Library, ready\nto deliver, transform and optimize.\n\n**What you get back.** Each image comes with its URL, size, format and\nthe model that made it, either in the response or, for longer jobs, from\na background task you can check or be notified about. Each generation\nuses Image Generation credits.\n\nTo edit, restyle or combine existing images, use image-to-image\n(`generate-image-from-images`) instead.\n"
     },
     {
       "name": "generate-image-from-images",

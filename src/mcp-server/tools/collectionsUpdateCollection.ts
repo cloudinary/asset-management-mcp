@@ -25,7 +25,7 @@ Updates a collection's name, description, and (for dynamic collections) configur
   scopes: ["librarian"],
   annotations: {
     "title": "Update Collection",
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": true,
     "openWorldHint": false,
     "readOnlyHint": false,
