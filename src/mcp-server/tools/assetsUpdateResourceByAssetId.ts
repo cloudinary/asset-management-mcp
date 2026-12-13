@@ -27,7 +27,7 @@ Updates one or more attributes of a specified resource (asset) by its asset ID. 
   scopes: ["librarian"],
   annotations: {
     "title": "Asset Update",
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": true,
     "openWorldHint": false,
     "readOnlyHint": false,

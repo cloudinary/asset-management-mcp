@@ -207,3 +207,11 @@ Based on:
 - Speakeasy CLI 1.814.2 (2.970.2) https://github.com/speakeasy-api/speakeasy
 ### Generated
 - [mcp-typescript v0.11.12] .
+
+## 2026-12-13 17:04:36
+### Changes
+Based on:
+- OpenAPI Doc  
+- Speakeasy CLI 1.814.3 (2.973.1) https://github.com/speakeasy-api/speakeasy
+### Generated
+- [mcp-typescript v0.11.13] .

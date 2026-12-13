@@ -1,19 +1,19 @@
 lockVersion: 2.0.0
 id: 437fb5bb-e4d2-4704-81fb-2d3392148ebc
 management:
-  docChecksum: 4b8c295f1f5ded1fba2d64464e96ff42
+  docChecksum: 878359a8b945afd1b7e6c1d0ce8b7908
   docVersion: 0.7.14
-  speakeasyVersion: 1.814.2
-  generationVersion: 2.970.2
-  releaseVersion: 0.11.12
-  configChecksum: c045155a236eee6080c7ca3d2a57b4ec
+  speakeasyVersion: 1.814.3
+  generationVersion: 2.973.1
+  releaseVersion: 0.11.13
+  configChecksum: 362cc4aeed1326328f595c500f402f63
   repoURL: https://github.com/cloudinary/asset-management-mcp.git
   installationURL: https://github.com/cloudinary/asset-management-mcp
   published: true
 persistentEdits:
-  generation_id: 12b91e4d-e5da-45fd-be05-26c9f82829cd
-  pristine_commit_hash: 495b0b4dfbb878f86ed68c2c590719c805f45bbd
-  pristine_tree_hash: 2b825006c0d97ad8c8691196979cfbc651877b0e
+  generation_id: a126f720-1afe-4b6c-bbc0-f9a906b5b623
+  pristine_commit_hash: acc7de10c30b7e11ae68bcb208350e36d58e679a
+  pristine_tree_hash: 229f5c09040f1210adf1c1125a5e79cb164cad57
 features:
   mcp-typescript:
     acceptHeaders: 0.1.0
@@ -57,12 +57,12 @@ trackedFiles:
     pristine_git_object: 4f9e60a9462fc4def738d60c3aaadf8232ef185f
   manifest.json:
     id: ca642a226869
-    last_write_checksum: sha1:ec39517fd3dbe605ca377a862a2d5711c0bca66c
-    pristine_git_object: 0fdcadbd2040aa4d400c1deefca3f135d947a7df
+    last_write_checksum: sha1:f480c952c964c6ad5b6708d6ddd896b5e5124f06
+    pristine_git_object: ca5d8e3e0865ce0f84028d015a440ab09fd80d42
   package.json:
     id: 7030d0b2f71b
-    last_write_checksum: sha1:7bfe43fa64bfe9dbbda0b8a7398c51578d257bc1
-    pristine_git_object: 79433b23eb89a5b695652f719ed91e6f70d57457
+    last_write_checksum: sha1:0a43221716351754e2fb025c196e012e60ec368d
+    pristine_git_object: 2430a83f955de6a10b25b48564b898505f791bde
   src/core.ts:
     id: f431fdbcd144
     last_write_checksum: sha1:a0af99e35ac87b878538b564c9a0a104c76c50a7
@@ -321,8 +321,8 @@ trackedFiles:
     pristine_git_object: 1a63d7c6e7e3306cb599712d130a91b62a2307aa
   src/funcs/generationGenerateImage.ts:
     id: cc8760c8f69b
-    last_write_checksum: sha1:96a184a1467ab90f536af46b6ab66fcf4db0d6d3
-    pristine_git_object: 1b51b999770e8a8eef1d64b5280ef8f9a2651138
+    last_write_checksum: sha1:94728264e77114b194da234c62e407ea5e74778b
+    pristine_git_object: 520c1083c86a08635faea2fb119a5d5147f6e88b
   src/funcs/generationGenerateImageFromImages.ts:
     id: 0453acfec59b
     last_write_checksum: sha1:1bee6212aba8beab68faa4812fd81a446ae414cd
@@ -457,16 +457,16 @@ trackedFiles:
     pristine_git_object: ccd5e5d812cb4d21a1013c89f04daad9d2f72190
   src/landing-page.ts:
     id: ef64a6ee46d7
-    last_write_checksum: sha1:32c7ed9c209ca379450fd242ee1352fb2178c488
-    pristine_git_object: f84c74c588347909b645c73a63f35e5cf144bea3
+    last_write_checksum: sha1:578fc25366686460a309b71523b4f55b115ae1b9
+    pristine_git_object: 6ea0fa7d4389c3356bce985716bfeaa463264a59
   src/lib/base64.ts:
     id: "598522066688"
     last_write_checksum: sha1:716fa8938b85035068c8bc0586e92aa17f8e21a2
     pristine_git_object: b45f432798e2151eee7f6eb4df628b7310942c01
   src/lib/config.ts:
     id: 320761608fb3
-    last_write_checksum: sha1:304e7319a5fe6ead137d08c876d7c1fac800dfef
-    pristine_git_object: 9e2118165d7452f23eabe48c435dd4d98eb422a9
+    last_write_checksum: sha1:032fda3711ee34e2f16ce03fd3a3098c5ed1906e
+    pristine_git_object: 07af5bdc6c9fe34a6e93090ae483f29cefdd031b
   src/lib/encodings.ts:
     id: 3bd8ead98afd
     last_write_checksum: sha1:73dbff8f71fbbc62b58fb98d03fc0dee847fe96b
@@ -553,8 +553,8 @@ trackedFiles:
     pristine_git_object: 6cb5d7873664b8cd569d107ee3f15d1ffbf52bee
   src/mcp-server/mcp-server.ts:
     id: aabbc4ab07c1
-    last_write_checksum: sha1:58ced88178e85e14389947a1911e82b9732780f4
-    pristine_git_object: 5bc4a4e7b300a6788306ce2f43e02b7514103626
+    last_write_checksum: sha1:2b6cd8a00ab50d689e32886df8c965c12f0c6000
+    pristine_git_object: a89eed110c14205590cb2354e394caa82998343c
   src/mcp-server/prompts.ts:
     id: 26f3d73cbf31
     last_write_checksum: sha1:b0d1819592561fdc2c4287da2144e12005b1a67e
@@ -569,15 +569,15 @@ trackedFiles:
     pristine_git_object: 712d4089898dc7444db0359410225f085a95850a
   src/mcp-server/server.ts:
     id: 2784dd48e82a
-    last_write_checksum: sha1:a14930cc6f5f914ab283171eb38935477193f9f1
-    pristine_git_object: 9354e85208d6a22cf4bec8178547e5128ba63e4b
+    last_write_checksum: sha1:7ec01da26557a7f211dd1adcbaedba897a881be0
+    pristine_git_object: 45bf9a3bda971dacb170c6aa320df0a7241efa5a
   src/mcp-server/shared.ts:
     id: 074e80d4be1e
     last_write_checksum: sha1:84222f4deea46fec7c7897f0ef6a66712fc7dff7
     pristine_git_object: 478d64e33621e1feb873edf6ad96cf449c180fae
   src/mcp-server/tools.ts:
     id: 654d5d1f2062
-    last_write_checksum: sha1:d0277b2a82345c130aba52bf88cfa739344edea1
+    last_write_checksum: sha1:3b99c3d4e4bee0ea0ad08109912d420f95ddea8b
     pristine_git_object: d00d2043732aa6d73df27f0dbdd7ec615847f590
   src/mcp-server/tools/assetMetadataUpdateAssetsContext.ts:
     id: 652dfa488326
@@ -605,16 +605,16 @@ trackedFiles:
     pristine_git_object: f907c357929f21406c6ebd087c9118b92acdbe44
   src/mcp-server/tools/assetsDestroyByAssetId.ts:
     id: 85f56534b2f4
-    last_write_checksum: sha1:094af820565d5db914bc041e8187cbcf7c0848e6
-    pristine_git_object: 7352090d865b1a3e7c6faacf1eb4679c4365d980
+    last_write_checksum: sha1:f36d4d3a1bb85aa224aaf93c4e0211f4bfd2f670
+    pristine_git_object: 46c90e13b8ee01bb43f2574cc65f16a2614a8f9c
   src/mcp-server/tools/assetsDownloadBackupAsset.ts:
     id: 1a145ee6808c
     last_write_checksum: sha1:ace03707373549c1e5b86da13ee0e1aa861d18ce
     pristine_git_object: 8e87ac75cea3fd0236c72ffaf38bf6e93eaf71d6
   src/mcp-server/tools/assetsGenerateArchive.ts:
     id: 4410baf67905
-    last_write_checksum: sha1:ba21f6af7edbd53dbe5c8ba552315464c409d09f
-    pristine_git_object: 9a7686e48f2be8175e0a2d3ae6b0c12f658ad993
+    last_write_checksum: sha1:5a023cffe863eabe7cd4d38dce7548a33676e64b
+    pristine_git_object: da2cbf3c5196009069debc10b27720afcf8a3744
   src/mcp-server/tools/assetsGetResourceByAssetId.ts:
     id: ed1937d792b3
     last_write_checksum: sha1:009dc46e9ed74fe943e67bda08fd395c6ef9116c
@@ -637,12 +637,12 @@ trackedFiles:
     pristine_git_object: 1855df5601d2624c086b9da1a3203f8a51ba9f7c
   src/mcp-server/tools/assetsRenameAsset.ts:
     id: 7820dd7568d4
-    last_write_checksum: sha1:2c511613671fea82f67b0c0c880e284655ab4997
-    pristine_git_object: 2e18503241ffca19c5aa33f2200271e3d7807866
+    last_write_checksum: sha1:b25735a05fab6dceaa5e96554952980ec69333d5
+    pristine_git_object: 0ad926fbaf807fef9371b28823b03f8d179e3d31
   src/mcp-server/tools/assetsUpdateResourceByAssetId.ts:
     id: 2721ef2e5585
-    last_write_checksum: sha1:752723269c42fa6b32ed40d59cea6da7b458f3a5
-    pristine_git_object: 430256184619d735c2195f9b758821193ccc7db1
+    last_write_checksum: sha1:0a5cc11c23c1e692d530c31f1297418ee20ca776
+    pristine_git_object: 5e7d0296c09b0c057c9d66222e27b0e507e74dbd
   src/mcp-server/tools/collectionsAddCollectionAssets.ts:
     id: 56cae0a16ec0
     last_write_checksum: sha1:7dc84d3200054d3a0ad36652f11e3a12b76cae0e
@@ -653,8 +653,8 @@ trackedFiles:
     pristine_git_object: 6da61475f77ad69eee62875d5f3055138d104e25
   src/mcp-server/tools/collectionsCreateCollectionPublicPage.ts:
     id: 8ab81b4a15b8
-    last_write_checksum: sha1:4ceb0ca008ffc3ade3d399ff6911d7ba722e3765
-    pristine_git_object: 4b92738cdfaa229e6c59f618099587d783491824
+    last_write_checksum: sha1:bf10c946294855c36901abe0c69a1908d0545c18
+    pristine_git_object: 757f4108fb15d3947ad5244b1cf9807f6ac23352
   src/mcp-server/tools/collectionsDeleteCollection.ts:
     id: df08a44f8a75
     last_write_checksum: sha1:3df7f485f0948e80fec559b606f8eb9d99f3326d
@@ -689,12 +689,12 @@ trackedFiles:
     pristine_git_object: 851697f46f7de3d53625aa495cd7e4ebf0163581
   src/mcp-server/tools/collectionsUpdateCollection.ts:
     id: 015826658f10
-    last_write_checksum: sha1:f1da047cd20a3d08ca65951cad59badeaf1193de
-    pristine_git_object: 959175345be5fb046f8822ce8f7e602e7f42cf42
+    last_write_checksum: sha1:d9888aca38c2c5a84f6e9ad87cda3b98db79bd37
+    pristine_git_object: 96faf0b723297fd5d412163689d74eafd4fd6a7c
   src/mcp-server/tools/collectionsUpdateCollectionPublicPage.ts:
     id: e832f39f8425
-    last_write_checksum: sha1:8b0a6579ca781a361147033841a33924002e06a7
-    pristine_git_object: 1dd82cb947cd1a2a7f866f5c18d62d84026ff214
+    last_write_checksum: sha1:6436e117c8bbe379adc07ad98a3628c5b01c556d
+    pristine_git_object: 7c59ae62e02da16a8617faf5f624e1eede3dde97
   src/mcp-server/tools/foldersCreateFolder.ts:
     id: c8f166fa9b87
     last_write_checksum: sha1:94348e748282c084412e11d1a24295cb4004daaf
@@ -713,28 +713,28 @@ trackedFiles:
     pristine_git_object: 3e2f010d99fe7c135b5666dcaf67b96fcc8e73d4
   src/mcp-server/tools/generationGenerateImage.ts:
     id: 358095938b5f
-    last_write_checksum: sha1:be82fabff8369ecb02d535dbe4f118f0b67f3b84
-    pristine_git_object: 12c93f6d35d100ee04dbaa8281d5325bda13e917
+    last_write_checksum: sha1:f8b65a23aa66aa69c836b71f17ba49c4697270dc
+    pristine_git_object: 5a3e162e0596881ce6588f2dc14e6606b891ed69
   src/mcp-server/tools/generationGenerateImageFromImages.ts:
     id: 326fa47baec5
-    last_write_checksum: sha1:986bf87a8af77b7809eb52a22ff3fcd29f94c3fc
-    pristine_git_object: c0fa504247834d894b53e43027f121f530c8cab6
+    last_write_checksum: sha1:b30872eca709c55dc68ea80abbf4bb90e42cd3d7
+    pristine_git_object: ad02cbc01e89b94e66998e9a709633603b76fd62
   src/mcp-server/tools/searchSearchAssets.ts:
     id: af8d0e1dda1d
     last_write_checksum: sha1:b5641839e3c722513865cc632b5ec3a7461cff11
     pristine_git_object: 758ec911fe51322018833f928780556fd33b33af
   src/mcp-server/tools/searchVisualSearchAssets.ts:
     id: 0f7022b64923
-    last_write_checksum: sha1:9c84582639d0dddc281f66e3d7d32dcabaa5d5c6
-    pristine_git_object: 47c98b106eb48b0dc9b7c2f5744acfffba0f9ecd
+    last_write_checksum: sha1:e7aa27f0ad71ea3edfcaa5e9c30329a213af2080
+    pristine_git_object: 7dd512424ef49528578dfc965a2e82133c056244
   src/mcp-server/tools/tasksGetGenerationTaskStatus.ts:
     id: d4dcec03e501
     last_write_checksum: sha1:cbef3d2eec2c8723fa418985cabb0ececaa6b9a2
     pristine_git_object: 97e4413635d7f15731a48601d80744fb4b83ff5f
   src/mcp-server/tools/uploadUpload.ts:
     id: 811aa635cedb
-    last_write_checksum: sha1:afb1553c3367f21f31d6dce1457f7a70a4667ad8
-    pristine_git_object: 15d5b3c0fde0671e3dde9338c0ecec5bfc4adadc
+    last_write_checksum: sha1:d3ff0a3ca2eb1efb74e99dfe926901dfa4487031
+    pristine_git_object: deacd3e126893b80ed673e8a58830e441b6c7603
   src/mcp-server/tools/usageGetUsage.ts:
     id: 7e648dd5786c
     last_write_checksum: sha1:3657cc9141c4a4e8ecab37cc53c7819edd3bd12c
@@ -1913,8 +1913,8 @@ trackedFiles:
     pristine_git_object: 95c223c617dd027381bae34c6fa52b984461bf7a
   src/tool-names.ts:
     id: a9977280f9eb
-    last_write_checksum: sha1:cda4276b1562645df999126c06ff8dd920c4adae
-    pristine_git_object: 7ab3000a89c9a017f3c2d573dc06192111fc0651
+    last_write_checksum: sha1:58213f13bc15da0499d1b6b9890c66dc20303dec
+    pristine_git_object: 06fe7ed977294500658c09c53cbfdbb410180821
   src/types/async.ts:
     id: fac8da972f86
     last_write_checksum: sha1:042571ad6be7fd5ce5a93b292b9c1aefc21ebff7
@@ -4048,7 +4048,6 @@ examples:
         "401":
           application/json: {"error": {"message": "<value>"}}
 examplesVersion: 1.0.2
-releaseNotes: "## Mcp-typescript SDK Changes:\n* `CloudinaryAssetMgmt.Generation.generate_image()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n* `CloudinaryAssetMgmt.Generation.generate_image_from_images()`: \n  *  `request.model` **Changed**\n  *  `response` **Changed** (Breaking ⚠️)\n* `CloudinaryAssetMgmt.Tasks.get_generation_task_status()`:  `response` **Changed** (Breaking ⚠️)\n"
 generatedFiles:
   - .dxtignore
   - .gitattributes

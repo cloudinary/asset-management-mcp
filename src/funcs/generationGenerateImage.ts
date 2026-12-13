@@ -31,9 +31,8 @@ import { Result } from "../types/fp.js";
  * @remarks
  * Create any image from a text description with AI: photos, illustrations,
  * logos, icons, product shots, banners, ads, social posts, concept art,
- * mockups, and images with readable text. One call gives you the best
- * image models — Nano Banana, GPT Image, FLUX, Ideogram, Recraft and more.
- * Leave out `model` and a strong default is used.
+ * mockups, and images with readable text. Several image models are
+ * available. Leave out `model` and a default is used.
  *
  * **Storage is optional.** Get the image at a temporary link without
  * saving anything to your account, or keep it in your Media Library, ready

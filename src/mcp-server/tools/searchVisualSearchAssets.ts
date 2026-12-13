@@ -28,7 +28,7 @@ Returns a list of resources that are visually similar to a specified image. You 
     "title": "Visual Search Assets",
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": true,
   },
   args,

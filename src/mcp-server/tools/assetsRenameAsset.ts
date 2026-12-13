@@ -24,9 +24,9 @@ export const tool$assetsRenameAsset: ToolDefinition<typeof args> = {
   scopes: ["librarian"],
   annotations: {
     "title": "Asset Rename",
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
+    "openWorldHint": true,
     "readOnlyHint": false,
   },
   args,
