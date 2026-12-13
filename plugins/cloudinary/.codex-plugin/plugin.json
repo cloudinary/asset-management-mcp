@@ -22,6 +22,7 @@
     "collections",
     "mcp"
   ],
+  "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Cloudinary",

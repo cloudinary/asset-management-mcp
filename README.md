@@ -483,6 +483,9 @@ The ChatGPT plugin package lives in `plugins/cloudinary`:
 - `.codex-plugin/plugin.json`: listing text, starter prompts, review test cases and release notes
 - `.mcp.json`: the hosted MCP server and its OAuth settings
 - `assets/`: the plugin icon
+- `skills/`: the `cloudinary-docs` and `cloudinary-transformations` skills
+
+The skills are unmodified copies from [cloudinary-devs/skills](https://github.com/cloudinary-devs/skills) at commit `510ad22`. To update them, copy the skill folders again from a newer commit and change the commit here.
 
 Build the ZIP to upload to the [ChatGPT plugin portal](https://platform.openai.com/plugins):
 
