@@ -13,7 +13,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PLUGIN_DIR="$ROOT/plugins/cloudinary"
 MANIFEST="$PLUGIN_DIR/.codex-plugin/plugin.json"
 SKILLS_REPO="cloudinary-devs/skills"
-SKILLS="cloudinary-docs cloudinary-transformations cloudinary-upload cloudinary-video cloudinary-storefront cloudinary-next cloudinary-react"
+SKILLS_LIST="$ROOT/src/mcp-server/skills.json"
 
 # Read the plugin version from its manifest.
 VERSION="$(node -p "require('$MANIFEST').version")"
@@ -36,7 +36,8 @@ mkdir "$WORK/skills-src"
 tar -xzf "$WORK/skills.tar.gz" -C "$WORK/skills-src" --strip-components=1
 SKILLS_COMMIT="$({ gunzip -c "$WORK/skills.tar.gz" 2>/dev/null || true; } | git get-tar-commit-id)"
 
-# Copy each skill into the staged package.
+# Copy each skill named in the skills list into the staged package.
+SKILLS="$(node -p "require('$SKILLS_LIST').join(' ')")"
 mkdir -p "$WORK/plugin/skills"
 for SKILL in $SKILLS; do
   SRC="$(find "$WORK/skills-src/skills" -type d -name "$SKILL" -print -quit)"
