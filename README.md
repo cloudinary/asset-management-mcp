@@ -249,6 +249,12 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 
 Precedence: CLI flag > environment variable > built-in default.
 
+### Skills
+
+The server serves the [Cloudinary skills](https://github.com/cloudinary-devs/skills) through the MCP skills extension (`io.modelcontextprotocol/skills`), so hosts that support it can discover and load them from the server.
+
+The skills are named in `src/mcp-server/skills.json`. The build downloads their latest version and bundles it into the server, so a release carries the skills as they were when it was built.
+
 <!-- Start Authentication [security] -->
 
 ## Authentication

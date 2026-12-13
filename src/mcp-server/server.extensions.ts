@@ -2,6 +2,7 @@
  * Custom MCP server extensions
  */
 
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Register } from "./extensions.js";
 import { formatResult } from "./tools.js";
@@ -9,14 +10,21 @@ import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
 import { registerAppResources } from "./apps/extensions.js";
+import { attachSkills, loadBundledSkills } from "./skills.js";
 
 const TX_RULES_URL = "https://cloudinary.com/documentation/cloudinary_transformation_rules.md";
 
 export function registerMCPExtensions(
   register: Register,
   mcpApps: McpApp[] = [],
+  server?: McpServer,
 ): void {
   registerAppResources(register, new Set(mcpApps));
+
+  // Serve the Cloudinary skills
+  if (server) {
+    attachSkills(server, loadBundledSkills);
+  }
 
   // Get transformation reference tool
   register.tool({
