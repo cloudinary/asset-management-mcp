@@ -3,8 +3,8 @@
  * gallery. Attached to list-images, list-videos, list-files, and
  * search-assets tools.
  *
- * Shares CLDS tokens, MCPApp client, helpers, and detail renderers
- * with the details app via app-shared.ts.
+ * Shares CLDS tokens, the MCPApp client and helpers with the other apps
+ * via app-shared.ts.
  */
 
 import {
@@ -13,9 +13,7 @@ import {
   SHARED_JS_ICONS,
   SHARED_JS_MCP_CLIENT,
   SHARED_JS_HELPERS,
-  SHARED_JS_TOOLTIPS,
   SHARED_JS_MODAL,
-  SHARED_JS_DETAIL_RENDERERS,
   SHARED_JS_HOST_CONTEXT,
 } from "./app-shared.js";
 import { injectToolName } from "./uri.js";
@@ -25,33 +23,50 @@ export function getAssetGalleryHtml(toolName?: string): string {
 }
 
 const GALLERY_CSS = /* css */ `
+/* ── Host colors ──
+ * The host's style variables win when it sends them, so the gallery sits on
+ * the conversation's own background. The Cloudinary tokens are the fallback.
+ * Host values may use light-dark(), which follows color-scheme. */
+:root {
+  color-scheme: light;
+  --app-bg: var(--color-background-primary, var(--cld-bg));
+  --app-surface: var(--color-background-secondary, var(--cld-bg2));
+  --app-sunken: var(--color-background-tertiary, var(--cld-bg3));
+  --app-text: var(--color-text-primary, var(--cld-text));
+  --app-text2: var(--color-text-secondary, var(--cld-text2));
+  --app-border: var(--color-border-primary, var(--cld-border));
+}
+[data-theme="dark"] { color-scheme: dark; }
+body {
+  background: var(--app-bg); color: var(--app-text);
+  font-family: var(--font-sans, var(--cld-font));
+  padding: 12px;
+}
+.icon-btn { border-color: var(--app-border); color: var(--app-text2); }
+.icon-btn:hover { background: var(--app-sunken); color: var(--app-text); }
+
 /* ── Header ── */
 .header {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: var(--cld-sp-sm);
+  margin-bottom: 16px;
 }
 .header-left { display: flex; align-items: center; gap: 10px; }
 .header h1 {
-  font-size: 13px; font-weight: 600; color: var(--cld-text);
+  font-size: 13px; font-weight: 600; color: var(--app-text);
 }
 .count-badge {
-  font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--cld-bg3);
+  font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--app-sunken);
   padding: 2px 8px; border-radius: 20px; font-weight: 500;
 }
-/* action-btn svg sizing */
-.action-btn svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-/* select bar svg */
-.bar-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-
 /* ── Grid ── */
 .grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--cld-sp-sm);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
 }
 
 /* ── Card ── */
 .card {
-  position: relative; background: var(--cld-bg2); border: 2px solid transparent;
+  position: relative; background: var(--app-surface); border: 2px solid transparent;
   border-radius: var(--cld-radius); overflow: hidden;
   transition: box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
   cursor: default; outline: none;
@@ -64,7 +79,7 @@ const GALLERY_CSS = /* css */ `
 
 /* Thumbnail */
 .thumb {
-  position: relative; width: 100%; aspect-ratio: 4/3; background: var(--cld-bg3);
+  position: relative; width: 100%; aspect-ratio: 4/3; background: var(--app-sunken);
   overflow: hidden; display: flex; align-items: center; justify-content: center;
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
@@ -72,8 +87,7 @@ const GALLERY_CSS = /* css */ `
 .thumb .badge {
   position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.65);
   color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
-  text-transform: uppercase; letter-spacing: 0.5px; backdrop-filter: blur(4px);
-  z-index: 2;
+  text-transform: uppercase; letter-spacing: 0.5px; z-index: 2;
 }
 .thumb .placeholder { color: var(--cld-text3); font-size: 28px; }
 .thumb .audio-placeholder { color: var(--cld-text3); font-size: 32px; font-weight: 700; }
@@ -93,72 +107,66 @@ const GALLERY_CSS = /* css */ `
 .card-check svg { width: 11px; height: 11px; opacity: 0; transition: opacity 0.18s; }
 .card.selected .card-check svg { opacity: 1; }
 
-/* Tags overlay on thumbnail */
-.tags-overlay {
-  position: absolute; top: 8px; right: 8px;
-  display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end;
-  opacity: 0; transition: opacity 0.18s; z-index: 4; pointer-events: none;
+/* Hover tools: "Send to chat" and the ⋮ menu */
+.card-tools {
+  position: absolute; top: 8px; right: 8px; display: flex; gap: 4px;
+  opacity: 0; transition: opacity 0.18s; z-index: 5;
 }
-.card:hover .tags-overlay { opacity: 1; }
-.tag-overlay {
-  font-size: 10px; color: white;
-  background: rgba(10, 12, 18, 0.55); padding: 2px 7px; border-radius: 20px;
-  backdrop-filter: blur(6px); font-weight: 600; letter-spacing: 0.02em;
+.card:hover .card-tools, .card:focus-within .card-tools, .card.menu-open .card-tools { opacity: 1; }
+.card:focus-within .card-check { opacity: 1; pointer-events: auto; cursor: pointer; }
+.card:focus-visible { border-color: var(--cld-accent); }
+.tool-btn {
+  width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.92); color: #111318;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.25); font-family: inherit;
 }
-/* Floating action buttons */
-.card-actions {
-  position: absolute; bottom: 10px; left: 0; right: 0;
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  opacity: 0; transform: translateY(6px);
-  transition: opacity 0.18s, transform 0.18s; z-index: 5;
+.tool-btn:hover { background: #fff; transform: scale(1.06); }
+[data-theme="dark"] .tool-btn { background: rgba(40,44,56,0.92); color: #e0e4ec; }
+.tool-btn svg, .bar-btn svg, .menu-item svg {
+  width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
 }
-.card:hover .card-actions { opacity: 1; transform: translateY(0); }
-.action-btn {
-  height: 28px; padding: 0 11px; border-radius: 20px; border: none;
-  font-size: 11px; font-weight: 600; cursor: pointer;
-  display: flex; align-items: center; gap: 4px;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
-  white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-  font-family: inherit;
-}
-.action-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
-.action-btn:active { transform: translateY(0); }
-.action-btn.act-original { background: rgba(255,255,255,0.92); color: #111318; backdrop-filter: blur(8px); }
-[data-theme="dark"] .action-btn.act-original { background: rgba(40,44,56,0.92); color: #e0e4ec; }
-.action-btn.act-optimized { background: var(--cld-accent); color: white; }
-.action-btn.act-download { background: rgba(10,12,18,0.7); color: white; backdrop-filter: blur(8px); padding: 0 9px; font-size: 13px; }
-[data-theme="dark"] .action-btn.act-download { background: rgba(255,255,255,0.2); }
 
-/* ── Info section ── */
-.info { padding: var(--cld-sp-xs) var(--cld-sp-sm) var(--cld-sp-sm); }
-.info .name {
-  font-size: 13px; font-weight: 600; color: var(--cld-text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px;
-}
-.info .name .link { color: inherit; text-decoration: none; }
-.info .name .link:hover { color: var(--cld-accent); text-decoration: underline; }
-.pills { display: flex; flex-wrap: wrap; gap: 4px; }
+/* ── Info section: the name only ── */
+.info { padding: 10px 12px 12px; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .pill {
-  font-size: 10px; color: var(--cld-text2); background: var(--cld-bg);
-  padding: 2px 7px; border-radius: 4px; border: 1px solid var(--cld-border); white-space: nowrap;
+  font-size: 10px; color: var(--app-text2); background: var(--app-bg);
+  padding: 2px 7px; border-radius: 4px; border: 1px solid var(--app-border); white-space: nowrap;
 }
-.tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tag {
   font-size: var(--cld-font-xxs); background: var(--cld-chip-tag-bg);
   color: var(--cld-chip-tag-fg); padding: 2px 7px; border-radius: var(--cld-radius-lg); font-weight: 500;
 }
-.tag-more { background: var(--cld-bg3); color: var(--cld-text3); }
-.card-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.date { font-size: 10px; color: var(--cld-text3); }
-.details-link {
-  font-size: 11px; color: var(--cld-accent); cursor: pointer;
-  font-weight: 500; margin-left: auto;
+.tag-more { background: var(--app-sunken); color: var(--app-text2); }
+.date { font-size: 10px; color: var(--app-text2); margin-top: 8px; }
+.info .name {
+  font-size: 12px; font-weight: 500; color: var(--app-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.details-link:hover { text-decoration: underline; }
+
+/* ── Action menu ── */
+.menu {
+  position: absolute; z-index: 1000; min-width: 190px; max-width: 240px;
+  max-height: 320px; overflow-y: auto;
+  background: var(--app-bg); border: 1px solid var(--app-border);
+  border-radius: var(--cld-radius); padding: 4px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 6px 10px; border: none; background: none; border-radius: var(--cld-radius-sm);
+  font-size: 12px; color: var(--app-text); text-align: left; cursor: pointer;
+  font-family: inherit; white-space: nowrap;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
+.menu-sep { height: 1px; background: var(--app-border); margin: 4px 0; }
 
 /* ── Skeleton loading ── */
 .skeleton {
-  background: linear-gradient(90deg, var(--cld-bg3) 25%, var(--cld-bg4) 50%, var(--cld-bg3) 75%);
+  background: linear-gradient(90deg, var(--app-sunken) 25%, var(--cld-bg4) 50%, var(--app-sunken) 75%);
   background-size: 200% 100%; animation: shimmer 1.4s infinite;
   border-radius: var(--cld-radius); aspect-ratio: 4/3;
 }
@@ -222,16 +230,53 @@ const GALLERY_CSS = /* css */ `
 const GALLERY_JS = /* js */ `
 var LOG_PREFIX = "[gallery]";
 var MIN_HEIGHT = 120;
+var BODY_PADDING = 12;         // px around the gallery; matches the CSS
+var PAGE_SIZE = 30;            // assets per "Load more"
+var MAX_MESSAGE_ASSETS = 50;   // assets listed in one chat message
+var MAX_MESSAGE_CHARS = 7800;  // hosts cap the length of an app message
 var allResources = [];
 var lastCursor = null;
+var totalCount = null;         // search results only; list tools return no total
+var displayMode = "inline";
 var pendingCall = {
   name: (typeof window.__MCP_TOOL_NAME__ === "string" && window.__MCP_TOOL_NAME__) || null,
   args: null,
 };
 var selected = new Set();
-var app = new MCPApp({ name: "Cloudinary Asset Gallery", version: "1.0.0" });
+var app = new MCPApp({
+  name: "Cloudinary Asset Gallery",
+  version: "1.0.0",
+  appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+});
+// The gallery has no theme switch: it follows the host's theme, or the
+// system's when the host sends none. Drop a choice saved by older versions.
+renderThemeToggle = function() {};
 setupHostContext(app);
+_themeOverride = null;
+applyTheme();
 
+var _sharedHostContextChanged = app.onhostcontextchanged;
+app.onhostcontextchanged = function(ctx) {
+  _sharedHostContextChanged(ctx);
+  // The shared handler sets the body padding to the safe-area insets alone,
+  // which is 0 on a desktop host. Keep the gallery's own padding on top.
+  if (ctx.safeAreaInsets) {
+    var s = ctx.safeAreaInsets;
+    document.body.style.padding = [s.top, s.right, s.bottom, s.left].map(function(v) {
+      return (BODY_PADDING + (v || 0)) + "px";
+    }).join(" ");
+  }
+  for (var k in ctx) app.hostContext[k] = ctx[k];
+  if (ctx.displayMode) applyDisplayMode(ctx.displayMode);
+};
+
+IC.more = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
+IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+
+function assetName(r) {
+  return r.display_name || r.filename || r.public_id || "unknown";
+}
 function optimizedUrl(url, resource) {
   if (!url) return "";
   if (resource && resource.resource_type === "raw") return url;
@@ -240,6 +285,17 @@ function optimizedUrl(url, resource) {
 function downloadUrl(url, resource) {
   if (!url) return "";
   return insertTransformation(url, "fl_attachment", resource) || url;
+}
+// Local mode has no product environment id. The link names the asset by its
+// asset ID and leaves the environment out, so the Console fills in the one the
+// user's session is on. Without an asset ID it falls back to a search for the
+// public ID.
+function consoleUrl(r) {
+  var base = "https://console.cloudinary.com/app/assets/media_library/search";
+  if (r.asset_id) {
+    return base + "/asset/" + encodeURIComponent(r.asset_id) + "/manage?view_mode=grid&context=manage";
+  }
+  return base + "?q=" + encodeURIComponent(r.public_id || "");
 }
 
 var _toastTimer;
@@ -252,55 +308,65 @@ function showToast(msg) {
   _toastTimer = setTimeout(function() { t.classList.remove("show"); }, 2000);
 }
 
+// ── Selection ──
+function selectedIndices() {
+  return Array.from(selected).sort(function(a, b) { return a - b; });
+}
+
+function assetNoun(indices) {
+  var rt = null, mixed = false;
+  indices.forEach(function(i) {
+    var r = allResources[i];
+    if (!r) return;
+    if (rt === null) rt = r.resource_type || "";
+    else if (rt !== (r.resource_type || "")) mixed = true;
+  });
+  var one = indices.length === 1;
+  if (mixed || !rt) return one ? "asset" : "assets";
+  if (rt === "image") return one ? "image" : "images";
+  if (rt === "video") return one ? "video" : "videos";
+  return one ? "file" : "files";
+}
+
+function allLoadedSelected() {
+  return allResources.length > 0 && selected.size === allResources.length;
+}
+
 function updateSelectBar() {
+  syncSelectionContext();
   var wrap = document.getElementById("select-bar-wrap");
   var countEl = document.getElementById("select-count");
   if (!wrap || !countEl) return;
-  var n = selected.size;
-  countEl.textContent = n + " selected";
+  var indices = selectedIndices();
+  var n = indices.length;
+  var label = n + " " + assetNoun(indices) + " selected";
+  if (allLoadedSelected() && totalCount != null && totalCount > n) {
+    label = n + " of " + totalCount + " " + assetNoun(indices) + " selected";
+  }
+  countEl.textContent = label;
   wrap.classList.toggle("visible", n > 0);
   var btn = document.getElementById("select-all-btn");
   if (btn) {
-    var visible = getVisibleIndices();
-    var allSelected = visible.length > 0 && visible.every(function(i) { return selected.has(i); });
-    btn.textContent = allSelected ? "Deselect all" : "Select all";
+    btn.textContent = allLoadedSelected()
+      ? "Deselect all"
+      : (lastCursor ? "Select " + allResources.length + " loaded" : "Select all");
   }
-  var optBtn = document.getElementById("bar-copy-optimized");
-  if (optBtn) {
-    var hasOptimizable = false;
-    selected.forEach(function(i) { var r = allResources[i]; if (r && r.resource_type !== "raw") hasOptimizable = true; });
-    optBtn.style.display = hasOptimizable ? "" : "none";
-  }
-}
-
-function getVisibleIndices() {
-  var visible = [];
-  for (var i = 0; i < allResources.length; i++) {
-    var card = document.getElementById("card-" + i);
-    if (card && card.style.display !== "none") visible.push(i);
-  }
-  return visible;
 }
 
 function toggleSelectAll() {
-  var visible = getVisibleIndices();
-  var allSelected = visible.length > 0 && visible.every(function(i) { return selected.has(i); });
-  if (allSelected) {
-    clearSelection();
-  } else {
-    for (var vi = 0; vi < visible.length; vi++) {
-      selected.add(visible[vi]);
-      var card = document.getElementById("card-" + visible[vi]);
-      if (card) card.classList.add("selected");
-    }
-    updateSelectBar();
+  if (allLoadedSelected()) { clearSelection(); return; }
+  for (var i = 0; i < allResources.length; i++) {
+    selected.add(i);
+    var card = document.getElementById("card-" + i);
+    if (card) { card.classList.add("selected"); card.setAttribute("aria-selected", "true"); }
   }
+  updateSelectBar();
 }
 
 function clearSelection() {
   selected.forEach(function(i) {
     var card = document.getElementById("card-" + i);
-    if (card) card.classList.remove("selected");
+    if (card) { card.classList.remove("selected"); card.setAttribute("aria-selected", "false"); }
   });
   selected.clear();
   updateSelectBar();
@@ -309,25 +375,35 @@ function clearSelection() {
 function toggleCard(idx) {
   var card = document.getElementById("card-" + idx);
   if (!card) return;
-  if (selected.has(idx)) {
-    selected.delete(idx);
-    card.classList.remove("selected");
-  } else {
-    selected.add(idx);
-    card.classList.add("selected");
-  }
+  var on = !selected.has(idx);
+  if (on) selected.add(idx); else selected.delete(idx);
+  card.classList.toggle("selected", on);
+  card.setAttribute("aria-selected", on ? "true" : "false");
   updateSelectBar();
 }
 
-function copyAssetUrl(type, idx) {
-  var r = allResources[idx];
-  if (!r) return;
-  var url = r.secure_url || r.url || "";
-  var copyUrl = type === "optimized" ? optimizedUrl(url, r) : url;
-  if (!copyUrl) return;
-  copyText(copyUrl).then(function() {
-    showToast(type === "optimized" ? "\\u2728 Optimized URL copied" : "URL copied");
+// ── Actions that run at once ──
+function copyUrls(indices, type) {
+  var urls = [];
+  indices.forEach(function(i) {
+    var r = allResources[i];
+    if (!r) return;
+    var url = r.secure_url || r.url || "";
+    if (url) urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
+  });
+  if (!urls.length) return;
+  copyText(urls.join("\\n")).then(function() {
+    var what = type === "optimized" ? "Optimized URL" : "URL";
+    showToast(urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied");
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
+}
+
+function openInConsole(idx) {
+  var r = allResources[idx];
+  if (!r || !r.public_id) return;
+  app._rpc("ui/open-link", { url: consoleUrl(r) }).catch(function(e) {
+    showError("Open in Console Failed", e && e.message ? e.message : String(e));
+  });
 }
 
 function downloadOne(idx) {
@@ -337,28 +413,12 @@ function downloadOne(idx) {
   var dl = downloadUrl(url, r);
   if (!dl) return;
   app._rpc("ui/open-link", { url: dl });
-  showToast("Downloading " + (r.display_name || r.filename || r.public_id || "asset"));
+  showToast("Downloading " + assetName(r));
 }
 
-function copySelectedUrls(type) {
-  var urls = [];
-  selected.forEach(function(i) {
-    var r = allResources[i];
-    if (!r) return;
-    var url = r.secure_url || r.url || "";
-    urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
-  });
-  if (!urls.length) return;
-  copyText(urls.join("\\n")).then(function() {
-    showToast(urls.length + " " + (type === "optimized" ? "optimized " : "") + "URLs copied");
-  }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
-}
-
-async function downloadSelected() {
-  if (selected.size === 0) return;
-
+async function downloadAssets(indices) {
   var picks = [];
-  selected.forEach(function(i) {
+  indices.forEach(function(i) {
     var r = allResources[i];
     if (r && r.public_id) picks.push(r);
   });
@@ -419,8 +479,292 @@ function unwrapApiError(raw) {
   return msg;
 }
 
+// ── Send to chat ──
+// The message is text only and visible to the user. It carries each asset's
+// own delivery URL and details, never a thumbnail URL.
+function assetEntry(r, n) {
+  var bits = [];
+  if (r.resource_type) bits.push(r.resource_type);
+  if (r.format) bits.push(r.format);
+  if (r.width && r.height) bits.push(r.width + "x" + r.height);
+  if (r.bytes) bits.push(fmtBytes(r.bytes));
+  var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
+  var url = r.secure_url || r.url || "";
+  if (url) s += "\\n   URL: " + url;
+  if (r.asset_id) s += "\\n   asset_id: " + r.asset_id;
+  if (r.public_id) s += "\\n   public_id: " + r.public_id;
+  return s;
+}
+
+function buildAssetMessage(indices, request) {
+  var n = indices.length;
+  var text = request || (n === 1 ? "Selected Cloudinary asset:" : "Selected Cloudinary assets (" + n + "):");
+  var listed = 0;
+  for (var k = 0; k < n && listed < MAX_MESSAGE_ASSETS; k++) {
+    var r = allResources[indices[k]];
+    if (!r) continue;
+    var entry = "\\n\\n" + assetEntry(r, listed + 1);
+    if (text.length + entry.length > MAX_MESSAGE_CHARS) break;
+    text += entry;
+    listed++;
+  }
+  if (listed < n) text += "\\n\\n" + (n - listed) + " more selected assets are not listed.";
+  return text;
+}
+
+// Rules from Claude's docs for app messages
+// (https://claude.com/docs/connectors/building/mcp-apps/send-messages):
+// - Text blocks only. A picture can get the whole message refused.
+// - The host may answer only after the user allows or sends the message, so
+//   the wait is 60 seconds, and a timeout does not mean it was not sent.
+// - No retry in code: the host can refuse messages sent one after another.
+var MESSAGE_TIMEOUT_MS = 60000;
+var _sending = false;
+
+function sendToChat(indices, request) {
+  if (!indices.length || _sending) return;
+  // A short pause between sends; the button stays usable after it.
+  _sending = true;
+  setTimeout(function() { _sending = false; }, 3000);
+  var text = buildAssetMessage(indices, request);
+  showToast("Check the message box to send it");
+  app._rpc("ui/message", { role: "user", content: [{ type: "text", text: text }] }, MESSAGE_TIMEOUT_MS).then(function(res) {
+    if (res && res.isError) {
+      showError("Send to Chat Failed", "The assistant did not take the message. If another message is waiting in the message box, send or clear it, wait a moment and try again.");
+    }
+  }).catch(function(e) {
+    var msg = e && e.message ? e.message : "";
+    // No answer in time: the host can still have the message.
+    if (msg.indexOf("timeout") !== -1) return;
+    showError("Send to Chat Failed", msg || "This host does not accept messages from the app.");
+  });
+}
+
+// ── Selection as model context ──
+// A host that supports ui/update-model-context keeps what the app sends and
+// adds it to the user's next message. The app sends the selected assets, with
+// a picture of the first few, each time the selection changes. The host keeps
+// only the latest update, so an empty selection is sent too.
+var MAX_CONTEXT_IMAGES = 4;
+var _contextTimer = null;
+var _contextSeq = 0;
+var _contextKey = "";
+
+function contextImage(r) {
+  return new Promise(function(resolve) {
+    var url = r.secure_url || r.url || "";
+    var src = "";
+    if (url && !isAudioResource(r)) {
+      if (r.resource_type === "image") src = insertTransformation(url, "c_limit,w_1024,h_1024,f_jpg,q_auto", r);
+      else if (r.resource_type === "video") src = thumbUrl(url, 800, 600, r);
+    }
+    if (!src) { resolve(null); return; }
+    // Drawn through a canvas: the app may load images from the delivery
+    // domain but not fetch them.
+    var img = new Image();
+    var timer = setTimeout(function() { resolve(null); }, 8000);
+    img.crossOrigin = "anonymous";
+    img.onload = function() {
+      clearTimeout(timer);
+      try {
+        var c = document.createElement("canvas");
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext("2d").drawImage(img, 0, 0);
+        var data = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+        resolve(data ? { type: "image", data: data, mimeType: "image/jpeg" } : null);
+      } catch (e) { resolve(null); }
+    };
+    img.onerror = function() { clearTimeout(timer); resolve(null); };
+    img.src = src;
+  });
+}
+
+function syncSelectionContext() {
+  var caps = (app.hostCapabilities || {}).updateModelContext;
+  if (!caps) return;
+  // Only a real change is sent; a fresh gallery with nothing selected is not.
+  var key = selectedIndices().map(function(i) { return (allResources[i] || {}).asset_id || i; }).join(",");
+  if (key === _contextKey) return;
+  _contextKey = key;
+  clearTimeout(_contextTimer);
+  _contextTimer = setTimeout(function() {
+    var seq = ++_contextSeq;
+    var indices = selectedIndices();
+    var text = indices.length
+      ? buildAssetMessage(indices, "The user selected " + (indices.length === 1 ? "this asset" : "these " + indices.length + " assets") + " in the Cloudinary gallery:")
+      : "No asset is selected in the Cloudinary gallery.";
+    var picks = caps.image ? indices.slice(0, MAX_CONTEXT_IMAGES).map(function(i) { return allResources[i]; }).filter(Boolean) : [];
+    Promise.all(picks.map(contextImage)).then(function(blocks) {
+      if (seq !== _contextSeq) return;
+      var images = blocks.filter(Boolean);
+      return app._rpc("ui/update-model-context", { content: [{ type: "text", text: text }].concat(images) });
+    }).catch(function(e) {
+      // The selection still works without it; "Send to chat" is the fallback.
+      console.warn("[gallery] model context update failed:", e && e.message ? e.message : e);
+    });
+  }, 400);
+}
+
+// ── Player ──
+// A video or audio asset plays in a dialog over the gallery.
+function playMedia(idx) {
+  var r = allResources[idx];
+  if (!r) return;
+  var url = r.secure_url || r.url || "";
+  var sub = (r.format || "").toUpperCase();
+  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
+  if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
+
+  var body = "";
+  if (isAudioResource(r)) {
+    var waveform = thumbUrl(url, 560, 100, r);
+    body += '<div class="media-modal-audio-wrap">';
+    if (waveform) body += '<img src="' + esc(waveform) + '" alt="">';
+    body += '<audio controls autoplay preload="metadata" src="' + esc(mediaUrl(url, r)) + '"></audio>';
+    body += "</div>";
+  } else {
+    var poster = thumbUrl(url, 600, 340, r);
+    body += '<video class="media-modal-video" controls autoplay preload="metadata"';
+    if (poster) body += ' poster="' + esc(poster) + '"';
+    body += '><source src="' + esc(mediaUrl(url, r)) + '"></video>';
+  }
+  openModal(modalHeader(assetName(r), url, sub, r), body);
+}
+
+// ── Action menu ──
+// Only actions that run right away and change nothing: open, download, copy.
+// Edits, organizing and delete are not here: the user asks for them in the
+// conversation, with "Send to chat" to hand over the asset.
+// copyOnly is the selection bar's "Copy" button: the two URL choices, for
+// one asset or many. The bar has its own Download, and Open in Console is on
+// the card.
+// The asset as the tool returned it: one object for one asset, a list for
+// several. It holds the fields of the list or search result, not the full
+// details.
+function copyJson(indices) {
+  var rows = indices.map(function(i) { return allResources[i]; }).filter(Boolean);
+  if (!rows.length) return;
+  copyText(JSON.stringify(rows.length === 1 ? rows[0] : rows, null, 2)).then(function() {
+    showToast(rows.length === 1 ? "JSON copied" : "JSON of " + rows.length + " assets copied");
+  }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
+}
+
+function menuGroups(indices, copyOnly) {
+  function item(id, label) { return { id: id, label: label }; }
+  var optimizable = indices.some(function(i) {
+    return allResources[i] && allResources[i].resource_type !== "raw";
+  });
+
+  if (copyOnly) {
+    var plural = indices.length > 1 ? "s" : "";
+    var copy = [item("copy-original", "Original URL" + plural)];
+    if (optimizable) copy.push(item("copy-optimized", "Optimized URL" + plural));
+    copy.push(item("copy-json", "JSON"));
+    return [copy];
+  }
+
+  var r = allResources[indices[0]] || {};
+  var groups = [];
+  if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
+  var one = [];
+  if (r.secure_url || r.url) {
+    one.push(item("download", "Download"), item("copy-original", "Copy URL"));
+    if (optimizable) one.push(item("copy-optimized", "Copy optimized URL"));
+  }
+  one.push(item("copy-json", "Copy JSON"));
+  groups.push(one);
+  return groups;
+}
+
+function runAction(act, indices) {
+  if (act === "open") { openInConsole(indices[0]); return; }
+  if (act === "download") { downloadOne(indices[0]); return; }
+  if (act === "copy-original") { copyUrls(indices, "original"); return; }
+  if (act === "copy-optimized") { copyUrls(indices, "optimized"); return; }
+  if (act === "copy-json") { copyJson(indices); return; }
+}
+
+var _menu = null;
+function closeMenu(refocus) {
+  if (!_menu) return;
+  var m = _menu;
+  _menu = null;
+  m.el.remove();
+  if (m.card) m.card.classList.remove("menu-open");
+  m.anchor.setAttribute("aria-expanded", "false");
+  if (refocus && document.body.contains(m.anchor)) m.anchor.focus();
+}
+
+function openMenu(anchor, indices, copyOnly) {
+  var same = _menu && _menu.anchor === anchor;
+  closeMenu();
+  if (same || !indices.length) return;
+
+  var groups = menuGroups(indices, copyOnly);
+  var h = "";
+  for (var g = 0; g < groups.length; g++) {
+    if (g > 0) h += '<div class="menu-sep" role="separator"></div>';
+    for (var k = 0; k < groups[g].length; k++) {
+      var it = groups[g][k];
+      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '">';
+      h += '<span>' + esc(it.label) + '</span>';
+      h += '</button>';
+    }
+  }
+  var el = document.createElement("div");
+  el.className = "menu";
+  el.setAttribute("role", "menu");
+  el.innerHTML = h;
+  document.body.appendChild(el);
+
+  // Open below the button when it fits in the visible area, above otherwise.
+  var rect = anchor.getBoundingClientRect();
+  var mh = el.offsetHeight, mw = el.offsetWidth;
+  var below = rect.bottom + 4, above = rect.top - mh - 4;
+  var y = (below + mh <= window.innerHeight || above < 0) ? below : above;
+  var x = Math.max(4, Math.min(rect.right - mw, document.documentElement.clientWidth - mw - 4));
+  el.style.top = (y + window.scrollY) + "px";
+  el.style.left = (x + window.scrollX) + "px";
+
+  var card = anchor.closest(".card");
+  if (card) card.classList.add("menu-open");
+  anchor.setAttribute("aria-expanded", "true");
+  _menu = { el: el, anchor: anchor, card: card, indices: indices };
+
+  el.addEventListener("click", function(e) {
+    var item = e.target.closest("[data-act]");
+    if (!item || !_menu) return;
+    var picked = _menu.indices;
+    closeMenu(true);
+    runAction(item.dataset.act, picked);
+  });
+  var first = el.querySelector(".menu-item");
+  if (first) first.focus();
+}
+
+document.addEventListener("click", function(e) {
+  if (!_menu) return;
+  if (_menu.el.contains(e.target) || _menu.anchor.contains(e.target)) return;
+  closeMenu();
+});
+
+// ── Display mode ──
+// The host owns the full-screen control. The app only records the mode.
+function applyDisplayMode(mode) {
+  displayMode = mode;
+  document.documentElement.setAttribute("data-display", mode);
+}
+
+// ── Render ──
+function countLabel() {
+  var n = totalCount != null ? totalCount : allResources.length;
+  var plus = totalCount == null && lastCursor ? "+" : "";
+  return n + plus + (n === 1 && !plus ? " asset" : " assets");
+}
+
 function render() {
   var root = document.getElementById("app");
+  closeMenu();
 
   if (allResources.length === 0) {
     selected.clear();
@@ -434,38 +778,37 @@ function render() {
   h += '<div class="header">';
   h += '<div class="header-left">';
   h += '<h1>Results</h1>';
-  h += '<span class="count-badge" id="count-badge">' + allResources.length + (lastCursor ? "+" : "") + ' items</span>';
+  h += '<span class="count-badge" id="count-badge">' + countLabel() + '</span>';
   h += '</div>';
   h += '<div id="header-actions" style="display:flex;align-items:center;gap:8px">';
   h += '<button class="icon-btn" id="select-all-btn">Select all</button>';
-  h += '<button class="icon-btn icon-only" id="refresh-gallery" title="Refresh">' + IC.refresh + '</button>';
   h += '</div>';
   h += '</div>';
 
-  // Grid
-  h += '<div class="grid" id="gallery-grid">';
+  // Grid: thumbnail, name, format, dimensions, size, tags and date
+  h += '<div class="grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
   for (var i = 0; i < allResources.length; i++) {
     var r = allResources[i];
     var url = r.secure_url || r.url || "";
     var thumb = thumbUrl(url, 300, 225, r);
-    var name = r.display_name || r.filename || r.public_id || "unknown";
+    var name = assetName(r);
+    var rt = r.resource_type || "";
+    var audio = isAudioResource(r);
+    var dur = r.duration ? fmtDuration(r.duration) : "";
     var fmt = (r.format || "").toUpperCase();
     var dims = (r.width && r.height) ? r.width + "\\u00d7" + r.height : "";
     var size = r.bytes ? fmtBytes(r.bytes) : "";
     var date = fmtDate(r.created_at);
     var tags = r.tags || [];
-    var rt = r.resource_type || "";
-    var audio = isAudioResource(r);
-    var dur = r.duration ? fmtDuration(r.duration) : "";
 
-    h += '<div class="card" id="card-' + i + '">';
+    h += '<div class="card" id="card-' + i + '" tabindex="0" role="option" aria-selected="false" aria-label="' + esc(name) + '">';
     h += '<div class="thumb">';
     if (thumb) {
-      h += '<img src="' + esc(thumb) + '" alt="' + esc(name) + '" loading="lazy" data-audio="' + (audio ? "1" : "") + '">';
+      h += '<img src="' + esc(thumb) + '" alt="" loading="lazy" data-audio="' + (audio ? "1" : "") + '">';
       if (audio) {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '"><div class="audio-icon">\\u266B</div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play"><div class="audio-icon">\\u266B</div></div>';
       } else if (rt === "video") {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '"><div class="play-icon"></div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play"><div class="play-icon"></div></div>';
       }
       if (dur) h += '<div class="duration-badge">' + dur + "</div>";
     } else if (rt === "raw") {
@@ -474,80 +817,56 @@ function render() {
       h += '<span class="placeholder">\\u{1F5BC}</span>';
     }
 
-    // Selection checkbox
     h += '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
 
-    // Tags overlay (capped at 3)
-    if (tags.length) {
-      var maxOverlay = 3;
-      h += '<div class="tags-overlay" id="tags-overlay-' + i + '">';
-      for (var ti = 0; ti < Math.min(tags.length, maxOverlay); ti++) h += '<span class="tag-overlay">' + esc(tags[ti]) + '</span>';
-      if (tags.length > maxOverlay) h += '<span class="tag-overlay" title="' + esc(tags.slice(maxOverlay).join(", ")) + '">+' + (tags.length - maxOverlay) + '</span>';
-      h += '</div>';
-    }
-
-    // Floating action buttons
-    if (url) {
-      h += '<div class="card-actions">';
-      h += '<button class="action-btn act-original" data-copy-original="' + i + '">Copy URL</button>';
-      if (rt !== "raw") h += '<button class="action-btn act-optimized" data-copy-optimized="' + i + '">' + IC.zap + ' Optimized</button>';
-      h += '<button class="action-btn act-download" data-download="' + i + '" title="Download">' + IC.arrowDown + '</button>';
-      h += '</div>';
-    }
-
+    h += '<div class="card-tools">';
+    h += '<button class="tool-btn" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
+    h += '<button class="tool-btn" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
+    h += '</div>';
     if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
     h += "</div>";
 
-    // Info section
     h += '<div class="info">';
-    h += '<div class="name" title="' + esc(name) + '">';
-    if (url) h += '<span class="link" data-url="' + esc(url) + '">' + esc(name) + "</span>";
-    else h += esc(name);
-    h += "</div>";
-
+    h += '<div class="name" title="' + esc(name) + '">' + esc(name) + "</div>";
     var pills = [];
     if (dims) pills.push(dims);
-    if (dur) pills.push(dur);
     if (size) pills.push(size);
     if (pills.length) {
       h += '<div class="pills">';
       for (var p = 0; p < pills.length; p++) h += '<span class="pill">' + pills[p] + "</span>";
       h += "</div>";
     }
-
     if (tags.length) {
       var maxTags = 3;
       h += '<div class="tags">';
       for (var t = 0; t < Math.min(tags.length, maxTags); t++) h += '<span class="tag">' + esc(tags[t]) + "</span>";
-      if (tags.length > maxTags) h += '<span class="tag tag-more" title="' + esc(tags.slice(maxTags).join(", ")) + '">+' + (tags.length - maxTags) + '</span>';
+      if (tags.length > maxTags) h += '<span class="tag tag-more" title="' + esc(tags.slice(maxTags).join(", ")) + '">+' + (tags.length - maxTags) + "</span>";
       h += "</div>";
     }
-
-    h += '<div class="card-footer">';
     if (date) h += '<div class="date">' + date + "</div>";
-    h += '<span class="details-link" data-idx="' + i + '">Details</span>';
     h += "</div>";
-
-    h += "</div></div>";
+    h += "</div>";
   }
   h += "</div>";
 
   if (lastCursor) {
-    h += '<div style="text-align:center;padding:16px 0;">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load More</button>';
+    // Space below the button: a host that cuts a tall app draws its own
+    // "show more" control over the bottom edge.
+    h += '<div style="text-align:center;padding:28px 0 28px;">';
+    h += '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
     h += "</div>";
   }
 
-  // Multi-select bar (sticky, in-flow wrapper so iframe sizing stays truthful)
+  // Selection bar (sticky, in-flow wrapper so iframe sizing stays truthful)
   h += '<div class="select-bar-wrap" id="select-bar-wrap">';
   h += '<div class="select-bar" id="select-bar">';
   h += '<span class="select-count" id="select-count">0 selected</span>';
   h += '<div class="bar-divider"></div>';
-  h += '<button class="bar-btn bar-primary" id="bar-copy-optimized" style="display:none">' + IC.zap + ' Copy Optimized</button>';
-  h += '<button class="bar-btn bar-secondary" id="bar-copy-original">Copy Original</button>';
-  h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download Selected</button>';
+  h += '<button class="bar-btn bar-primary" id="bar-send">' + IC.chat + ' Send to chat</button>';
+  h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download</button>';
+  h += '<button class="bar-btn bar-secondary" data-menu="selection" aria-haspopup="menu" aria-expanded="false">' + IC.copy + ' Copy</button>';
   h += '<div class="bar-divider"></div>';
-  h += '<button class="bar-btn bar-ghost" id="bar-clear">' + IC.x + '</button>';
+  h += '<button class="bar-btn bar-ghost" id="bar-clear" title="Clear" aria-label="Clear selection">' + IC.x + '</button>';
   h += '</div>';
   h += '</div>';
 
@@ -555,12 +874,11 @@ function render() {
   h += '<div class="gallery-toast" id="gallery-toast"></div>';
 
   root.innerHTML = h;
-  renderThemeToggle();
 
   // Re-apply selection state
   selected.forEach(function(i) {
     var card = document.getElementById("card-" + i);
-    if (card) card.classList.add("selected");
+    if (card) { card.classList.add("selected"); card.setAttribute("aria-selected", "true"); }
   });
   updateSelectBar();
 
@@ -582,6 +900,13 @@ function render() {
   });
 }
 
+function cardIndex(el) {
+  var card = el && el.closest ? el.closest(".card") : null;
+  if (!card) return -1;
+  var idx = parseInt(card.id.replace("card-", ""), 10);
+  return isNaN(idx) ? -1 : idx;
+}
+
 // One-time event delegation (survives re-renders)
 var _eventsAttached = false;
 function attachEvents() {
@@ -593,104 +918,47 @@ function attachEvents() {
     var el = e.target;
     while (el && el !== root) {
       if (el.id === "load-more-btn") { loadMore(); return; }
-      if (el.id === "refresh-gallery") { refreshGallery(); return; }
+      if (el.dataset && el.dataset.play != null) { playMedia(parseInt(el.dataset.play, 10)); return; }
       if (el.id === "select-all-btn") { toggleSelectAll(); return; }
-      if (el.id === "bar-copy-optimized") { copySelectedUrls("optimized"); return; }
-      if (el.id === "bar-copy-original") { copySelectedUrls("original"); return; }
-      if (el.id === "bar-download") { downloadSelected(); return; }
-      if (el.id === "bar-clear") { clearSelection(); return; }
-      if (el.dataset && el.dataset.copyOriginal != null) {
-        e.stopPropagation();
-        copyAssetUrl("original", parseInt(el.dataset.copyOriginal, 10)); return;
-      }
-      if (el.dataset && el.dataset.copyOptimized != null) {
-        e.stopPropagation();
-        copyAssetUrl("optimized", parseInt(el.dataset.copyOptimized, 10)); return;
-      }
-      if (el.dataset && el.dataset.download != null) {
-        e.stopPropagation();
-        downloadOne(parseInt(el.dataset.download, 10)); return;
-      }
-      if (el.classList && el.classList.contains("card-check")) {
-        var cardEl = el.closest(".card");
-        if (cardEl) { var ci = parseInt(cardEl.id.replace("card-", ""), 10); if (!isNaN(ci)) toggleCard(ci); }
+      if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
+      if (el.id === "bar-download") {
+        var picks = selectedIndices();
+        if (picks.length === 1) downloadOne(picks[0]); else downloadAssets(picks);
         return;
       }
-      if (el.dataset && el.dataset.play != null) {
-        playMedia(parseInt(el.dataset.play, 10)); return;
+      if (el.id === "bar-clear") { clearSelection(); return; }
+      if (el.dataset && el.dataset.send != null) {
+        sendToChat([parseInt(el.dataset.send, 10)]); return;
       }
-      if (el.classList && el.classList.contains("details-link") && el.dataset.idx != null) {
-        showDetails(parseInt(el.dataset.idx, 10)); return;
-      }
-      if (el.classList && el.classList.contains("link") && el.dataset.url) {
-        app._rpc("ui/open-link", { url: el.dataset.url }); return;
+      if (el.dataset && el.dataset.menu != null) {
+        var fromBar = el.dataset.menu === "selection";
+        var target = fromBar ? selectedIndices() : [parseInt(el.dataset.menu, 10)];
+        openMenu(el, target, fromBar); return;
       }
       if (el.classList && el.classList.contains("card")) {
-        var idx = parseInt(el.id.replace("card-", ""), 10);
-        if (!isNaN(idx)) toggleCard(idx);
+        var idx = cardIndex(el);
+        if (idx >= 0) toggleCard(idx);
         return;
       }
       el = el.parentElement;
     }
   });
-}
 
-function playMedia(idx) {
-  var r = allResources[idx];
-  if (!r) return;
+  // A double click opens the asset in the Console. The two clicks before it
+  // toggle the selection twice, so the selection ends as it started.
+  root.addEventListener("dblclick", function(e) {
+    if (e.target.closest && e.target.closest(".card-tools, .playable")) return;
+    var idx = cardIndex(e.target);
+    if (idx >= 0) openInConsole(idx);
+  });
 
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || r.filename || "Asset";
-  var sub = (r.format || "").toUpperCase();
-  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
-  if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
-
-  var header = modalHeader(name, url, sub, r);
-  var body = renderMediaModalBody(r);
-  openModal(header, body);
-}
-
-// Details modal (calls get-asset-details for full data)
-async function showDetails(idx) {
-  var r = allResources[idx];
-  if (!r) return;
-
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || r.filename || "Asset";
-  var sub = (r.format || "").toUpperCase();
-  if (r.width && r.height) sub += " \\u00b7 " + r.width + "\\u00d7" + r.height;
-  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
-
-  var header = modalHeader(name, url, sub, r);
-  var loadingBody = '<div class="modal-loading"><div class="spinner"></div><div>Loading asset details\\u2026</div></div>';
-  openModal(header, loadingBody);
-
-  try {
-    var res = await app.callServerTool({
-      name: "get-asset-details",
-      arguments: { asset_id: r.asset_id },
-    });
-    var data = ingestResult(res);
-    if (data && !data._error && !data._truncated && !data._parseError) {
-      console.log(LOG_PREFIX, "details loaded for", r.asset_id);
-      var modalBody = document.querySelector(".modal-body");
-      if (modalBody) modalBody.innerHTML = renderFullDetails(data);
-    } else {
-      var errDetail = (data && data._message) ? data._message.substring(0, 300) : "Could not parse asset details from the server response.";
-      var mb = document.querySelector(".modal-body");
-      if (mb) mb.innerHTML = renderModalError("Unexpected Response", errDetail);
-    }
-  } catch (e) {
-    var errMsg = String(e && e.message ? e.message : e);
-    var isTimeout = errMsg.indexOf("timeout") !== -1 || errMsg.indexOf("Timeout") !== -1;
-    var title = isTimeout ? "Request Timed Out" : "Failed to Load Details";
-    var detail = isTimeout
-      ? "The server did not respond within " + (TOOL_CALL_TIMEOUT_MS / 1000) + "s. The MCP server may be overloaded or disconnected."
-      : errMsg;
-    console.error(LOG_PREFIX, "showDetails error:", errMsg);
-    var mb2 = document.querySelector(".modal-body");
-    if (mb2) mb2.innerHTML = renderModalError(title, detail);
-  }
+  root.addEventListener("keydown", function(e) {
+    if (!e.target.classList || !e.target.classList.contains("card")) return;
+    var idx = cardIndex(e.target);
+    if (idx < 0) return;
+    if (e.key === "Enter") { e.preventDefault(); openInConsole(idx); }
+    else if (e.key === " ") { e.preventDefault(); toggleCard(idx); }
+  });
 }
 
 // Bootstrap
@@ -714,15 +982,20 @@ function resolveToolName(result) {
   return pendingCall.name;
 }
 
+function showFirstPage(data) {
+  allResources = data.resources;
+  lastCursor = data.next_cursor || null;
+  totalCount = typeof data.total_count === "number" ? data.total_count : null;
+  render(); attachEvents();
+}
+
 app.ontoolresult = function(result) {
   var data = ingestResult(result);
   var name = resolveToolName(result);
   if (name) pendingCall.name = name;
   if (data && data.resources) {
     console.log(LOG_PREFIX, "host result:", data.resources.length, "resources");
-    allResources = data.resources;
-    lastCursor = data.next_cursor || null;
-    render(); attachEvents();
+    showFirstPage(data);
     return;
   }
 
@@ -759,7 +1032,6 @@ function showFetchPrompt() {
   h += '<button class="prompt-btn prompt-btn-primary" id="fetch-direct-btn">Fetch Directly</button>';
   h += "</div></div>";
   root.innerHTML = h;
-  renderThemeToggle();
   document.getElementById("fetch-direct-btn").addEventListener("click", function() { fetchDirect(); });
 }
 
@@ -767,6 +1039,23 @@ function jsonArgs(src) {
   var a = {};
   for (var k in src) a[k] = src[k];
   return a;
+}
+
+// The next page keeps every argument of the original call (filters, sort,
+// fields) and changes only the cursor and the page size. A cursor sent alone
+// drops the filters, and the server answers with unfiltered assets.
+function nextPageArgs(name, cursor) {
+  var args = jsonArgs(pendingCall.args || {});
+  if (name === "search-assets") {
+    var request = jsonArgs(args.request || {});
+    request.next_cursor = cursor;
+    request.max_results = PAGE_SIZE;
+    args.request = request;
+  } else {
+    args.next_cursor = cursor;
+    args.max_results = PAGE_SIZE;
+  }
+  return args;
 }
 
 async function fetchDirect() {
@@ -778,6 +1067,7 @@ async function fetchDirect() {
   var args = jsonArgs(pendingCall.args || {});
   console.log(LOG_PREFIX, "fetchDirect ->", name);
 
+  closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching assets\\u2026</div>';
   requestAnimationFrame(function() {
     app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));
@@ -789,9 +1079,7 @@ async function fetchDirect() {
       showPersistentError("Error", data._message || JSON.stringify(data));
     } else if (data && data.resources) {
       console.log(LOG_PREFIX, "direct fetch:", data.resources.length, "resources");
-      allResources = data.resources;
-      lastCursor = data.next_cursor || null;
-      render(); attachEvents();
+      showFirstPage(data);
     } else {
       showPersistentError("No Data", "Server returned no assets.");
     }
@@ -807,9 +1095,7 @@ async function loadMore() {
     showError("Unknown Tool", "Could not determine which tool to call for pagination.");
     return;
   }
-  var args = name === "search-assets"
-    ? { request: { next_cursor: lastCursor } }
-    : { next_cursor: lastCursor };
+  var args = nextPageArgs(name, lastCursor);
 
   var btn = document.getElementById("load-more-btn");
   if (btn) { btn.textContent = "Loading\\u2026"; btn.disabled = true; }
@@ -820,33 +1106,32 @@ async function loadMore() {
     if (data && data.resources) {
       allResources = allResources.concat(data.resources);
       lastCursor = data.next_cursor || null;
+      if (typeof data.total_count === "number") totalCount = data.total_count;
       render(); attachEvents();
     } else {
-      showError("No Data", "Server returned no additional assets.");
+      showError("No Data", (data && data._message) || "Server returned no additional assets.");
+      if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
     }
   } catch (e) {
     showError("Load More Failed", e && e.message ? e.message : String(e));
-    if (btn) { btn.textContent = "Load More"; btn.disabled = false; }
+    if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
   }
 }
 
-function refreshGallery() {
-  allResources = [];
-  lastCursor = null;
-  selected.clear();
-  fetchDirect();
-}
-
-
 document.addEventListener("keydown", function(e) {
   if (e.key === "Escape") {
-    if (document.querySelector(".modal-overlay")) { closeModal(); return; }
+    if (_menu) { closeMenu(true); return; }
+    // The player closes itself on Escape; keep the selection.
+    if (document.querySelector(".modal-overlay")) return;
     if (selected.size > 0) { clearSelection(); return; }
   }
 });
 
 app.connect().then(function() {
   console.log(LOG_PREFIX, "ready");
+  // The host sends its theme, style variables and display modes in the
+  // ui/initialize result; apply them the same way as a later change.
+  app.onhostcontextchanged(app.hostContext);
   setupResize(app, MIN_HEIGHT);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
@@ -874,9 +1159,7 @@ ${GALLERY_CSS}
 ${SHARED_JS_ICONS}
 ${SHARED_JS_MCP_CLIENT}
 ${SHARED_JS_HELPERS}
-${SHARED_JS_TOOLTIPS}
 ${SHARED_JS_MODAL}
-${SHARED_JS_DETAIL_RENDERERS}
 ${SHARED_JS_HOST_CONTEXT}
 ${GALLERY_JS}
 </script>

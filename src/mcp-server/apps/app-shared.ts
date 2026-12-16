@@ -697,6 +697,9 @@ class MCPApp {
     this.ontoolinput = null;
     this.ontoolcancelled = null;
     this.onhostcontextchanged = null;
+    // Filled from the ui/initialize result; apps read display modes from it.
+    this.hostContext = {};
+    this.hostCapabilities = {};
     this._id = 1;
     this._pending = new Map();
     this._timers = new Map();
@@ -730,11 +733,14 @@ class MCPApp {
         }
       }
     });
+    var self = this;
     return this._rpc("ui/initialize", {
       protocolVersion: "2026-01-26",
       appInfo: { name: this.info.name, version: this.info.version },
-      appCapabilities: {},
-    }, INIT_TIMEOUT_MS).then(function() {
+      appCapabilities: this.info.appCapabilities || {},
+    }, INIT_TIMEOUT_MS).then(function(res) {
+      self.hostContext = (res && res.hostContext) || {};
+      self.hostCapabilities = (res && res.hostCapabilities) || {};
       console.log(LOG_PREFIX, "initialized, sending initialized notification");
       window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" }, "*");
     });
