@@ -1,11 +1,13 @@
 /*
- * App-only tool that signs the asset gallery's thumbnail URLs for assets of
- * the `authenticated` delivery type.
+ * App-only tool that signs preview URLs for assets of the `authenticated`
+ * delivery type: the asset gallery's card thumbnails and the asset details
+ * screen's large preview.
  *
- * A thumbnail is the asset's delivery URL with a transformation added. For an
+ * A preview is the asset's delivery URL with a transformation added. For an
  * authenticated asset that URL needs a signature, and the signature needs the
  * API secret, which the app must never hold. So the server signs, and only for
- * the fixed gallery thumbnail transformation.
+ * a closed list of fixed transformations (the variants below): never a
+ * transformation or size the caller chooses.
  */
 
 import { createHash } from "node:crypto";
@@ -19,6 +21,16 @@ export const SIGNED_THUMBNAILS_TOOL = "get-signed-thumbnails";
 // The gallery card thumbnail size (thumbUrl(url, 300, 225, r) in the app).
 const THUMB_W = 300;
 const THUMB_H = 225;
+
+// The details screen's preview (previewUrl in asset-details-app.ts): the
+// longest side, and the size of an audio waveform.
+const PREVIEW_MAX = 1000;
+const WAVEFORM_W = 1000;
+const WAVEFORM_H = 200;
+
+/** What a call signs: the gallery thumbnail (the default) or the details preview. */
+export const SIGN_VARIANTS = ["thumbnail", "preview"] as const;
+export type SignVariant = typeof SIGN_VARIANTS[number];
 
 // The API's own max_results limit, so one call covers any page.
 const MAX_ASSETS = 500;
@@ -62,26 +74,48 @@ function encodePublicId(publicId: string): string {
 }
 
 /**
- * The URL part after the signature: transformation, version, public ID and
- * extension. Keep the transformations in step with thumbUrl in app-shared.ts.
+ * The transformation of the gallery card thumbnail. Keep it in step with
+ * thumbUrl in app-shared.ts.
  */
-function thumbnailPath(asset: ThumbAsset): string | null {
+function thumbnailTransformation(asset: ThumbAsset, format: string): string | null {
   const size = `w_${THUMB_W},h_${THUMB_H}`;
-  const format = (asset.format ?? "").toLowerCase();
-  let tx: string;
-  let ext = format;
   if (asset.resource_type === "video" && asset.is_audio) {
-    tx = `c_scale,${size}/fl_waveform,b_transparent,co_rgb:3448c5`;
-    ext = "png";
-  } else if (asset.resource_type === "video") {
-    tx = `c_fill,g_auto,${size},so_auto,f_jpg,q_auto`;
-  } else if (asset.resource_type === "image" && format === "pdf") {
-    tx = `c_fill,${size},pg_1,f_auto,q_auto`;
-  } else if (asset.resource_type === "image") {
-    tx = `c_fill,g_auto,${size},f_auto,q_auto`;
-  } else {
-    return null;
+    return `c_scale,${size}/fl_waveform,b_transparent,co_rgb:3448c5`;
   }
+  if (asset.resource_type === "video") return `c_fill,g_auto,${size},so_auto,f_jpg,q_auto`;
+  if (asset.resource_type === "image" && format === "pdf") return `c_fill,${size},pg_1,f_auto,q_auto`;
+  if (asset.resource_type === "image") return `c_fill,g_auto,${size},f_auto,q_auto`;
+  return null;
+}
+
+/**
+ * The transformation of the details screen's preview: the whole asset within
+ * a fixed box, never cropped. Keep it in step with previewUrl in
+ * asset-details-app.ts.
+ */
+function previewTransformation(asset: ThumbAsset, format: string): string | null {
+  const limit = `c_limit,w_${PREVIEW_MAX},h_${PREVIEW_MAX}`;
+  if (asset.resource_type === "video" && asset.is_audio) {
+    return `c_scale,w_${WAVEFORM_W},h_${WAVEFORM_H}/fl_waveform,b_transparent,co_rgb:3448c5`;
+  }
+  if (asset.resource_type === "video") return `${limit},so_auto,f_jpg,q_auto`;
+  if (asset.resource_type === "image" && format === "pdf") return `${limit},pg_1,f_auto,q_auto`;
+  if (asset.resource_type === "image") return `${limit},f_auto,q_auto`;
+  return null;
+}
+
+/**
+ * The URL part after the signature: transformation, version, public ID and
+ * extension.
+ */
+function signedPath(asset: ThumbAsset, variant: SignVariant): string | null {
+  const format = (asset.format ?? "").toLowerCase();
+  const tx = variant === "preview"
+    ? previewTransformation(asset, format)
+    : thumbnailTransformation(asset, format);
+  if (!tx) return null;
+  // A waveform is a picture of the sound, delivered as PNG.
+  const ext = asset.resource_type === "video" && asset.is_audio ? "png" : format;
   const parts = [tx];
   if (asset.version != null) parts.push(`v${asset.version}`);
   parts.push(encodePublicId(asset.public_id) + (ext ? `.${ext}` : ""));
@@ -92,11 +126,12 @@ export function signedThumbnailUrl(
   asset: ThumbAsset,
   cloudName: string,
   apiSecret: string,
+  variant: SignVariant = "thumbnail",
 ): string | null {
   // Only the authenticated type is opened by a signature. Private assets and
   // access-controlled assets need other credentials.
   if (asset.type !== "authenticated") return null;
-  const path = thumbnailPath(asset);
+  const path = signedPath(asset, variant);
   if (!path) return null;
   const sig = deliverySignature(path, apiSecret);
   return `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/${asset.resource_type}/authenticated/s--${sig}--/${path}`;
@@ -120,21 +155,25 @@ async function signingCredentials(
   return { cloudName, apiSecret };
 }
 
-export const tool$getSignedThumbnails: ToolDefinition<{
-  assets: z.ZodArray<typeof assetSchema>;
-}> = {
+const signArgs = {
+  assets: z.array(assetSchema).min(1).max(MAX_ASSETS).describe(
+    "Assets as the list, search or details result returned them",
+  ),
+  variant: z.enum(SIGN_VARIANTS).optional().describe(
+    "thumbnail: the gallery card (the default). preview: the larger preview of the asset details screen.",
+  ),
+};
+
+export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
   name: SIGNED_THUMBNAILS_TOOL,
   description:
-    "Used by the asset gallery app only. Returns signed thumbnail URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
-  // Same scope as the gallery's list tools, so it exists wherever they do.
+    "Used by the asset gallery and asset details apps only. Returns signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
+  // Same scope as the tools that open the gallery and the details screen,
+  // so it exists wherever they do.
   scopes: ["librarian"],
-  args: {
-    assets: z.array(assetSchema).min(1).max(MAX_ASSETS).describe(
-      "Assets as the list or search result returned them",
-    ),
-  },
+  args: signArgs,
   annotations: {
-    title: "Sign Gallery Thumbnails",
+    title: "Sign App Previews",
     destructiveHint: false,
     idempotentHint: true,
     openWorldHint: false,
@@ -161,8 +200,9 @@ export const tool$getSignedThumbnails: ToolDefinition<{
       };
     }
     const { cloudName, apiSecret } = creds;
+    const variant = args.variant ?? "thumbnail";
     const urls = args.assets.map((a) =>
-      signedThumbnailUrl(a, cloudName, apiSecret)
+      signedThumbnailUrl(a, cloudName, apiSecret, variant)
     );
     return { content: [{ type: "text", text: JSON.stringify({ urls }) }] };
   },

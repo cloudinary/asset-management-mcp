@@ -33,7 +33,7 @@
 <header>
   <h1>MCP Apps test host</h1>
   <label>tool <select id="tool">
-    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option>
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option>
   </select></label>
   <label><input type="checkbox" id="modelContext"> host takes model context</label>
   <label><input type="checkbox" id="telemetry"> analytics on</label>
@@ -43,16 +43,17 @@
 <main>
   <section class="chat">
     <div class="bubble" id="bubble"></div>
-    <iframe id="app" title="Gallery app" sandbox="allow-scripts allow-same-origin"></iframe>
+    <iframe id="app" title="App" sandbox="allow-scripts allow-same-origin"></iframe>
   </section>
   <aside class="panel"><h2>What the app sent</h2><div class="log" id="log"></div></aside>
 </main>
 <script>
 /*
  * Plays the host side of the MCP Apps protocol (spec 2026-01-26) for the
- * gallery. Everything is set from the query string so a test can open the
+ * apps. Everything is set from the query string so a test can open the
  * exact host it needs:
  *   tool=search-assets|list-images|...   the tool the assistant called
+ *                                        (get-asset-details opens the details app)
  *   args=<json>                          its arguments (default: /defaults)
  *   modelContext=0                       host without ui/update-model-context
  *   telemetry=off                        server started with analytics off
@@ -154,6 +155,8 @@ window.addEventListener("message", async (ev) => {
       return post({ method: "ui/notifications/tool-result", params: result });
     }
     case "ui/notifications/size-changed":
+      // ?tall=1: grow with the app, as a chat does once the user expands it.
+      if (q.get("tall")) frame.style.maxHeight = "none";
       frame.style.height = Math.max(120, m.params.height) + "px";
       return;
     case "tools/call":

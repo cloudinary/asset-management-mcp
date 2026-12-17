@@ -1,5 +1,5 @@
 /*
- * Shared building blocks for MCP Apps (gallery + details).
+ * Shared building blocks for MCP Apps (gallery, details and upload).
  * Each export is a raw string fragment to be interpolated into the
  * final HTML template literal of each app.
  */
@@ -666,11 +666,34 @@ details.upload-section > .upload-form { margin: 0; padding: 10px 12px; }
 }
 `;
 
+// ── CSS: Host colors (gallery and details) ──────────────────────────
+// The host's style variables win when it sends them, so the app sits on the
+// conversation's own background. The Cloudinary tokens are the fallback.
+// Host values may use light-dark(), which follows color-scheme.
+export const SHARED_CSS_HOST_COLORS = /* css */ `
+:root {
+  color-scheme: light;
+  --app-bg: var(--color-background-primary, var(--cld-bg));
+  --app-surface: var(--color-background-secondary, var(--cld-bg2));
+  --app-sunken: var(--color-background-tertiary, var(--cld-bg3));
+  --app-text: var(--color-text-primary, var(--cld-text));
+  --app-text2: var(--color-text-secondary, var(--cld-text2));
+  --app-border: var(--color-border-primary, var(--cld-border));
+}
+[data-theme="dark"] { color-scheme: dark; }
+body {
+  background: var(--app-bg); color: var(--app-text);
+  font-family: var(--font-sans, var(--cld-font));
+}
+`;
+
 // ── JS: SVG icon strings (Lucide-style, 24px viewBox, stroke-based) ──
 export const SHARED_JS_ICONS = /* js */ `
 var IC = {
-  refresh:    '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>',
   chevronLeft:'<svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>',
+  chevronRight:'<svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>',
+  more:       '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>',
+  lock:       '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   arrowDown:  '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>',
   x:          '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   zap:        '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
@@ -1128,7 +1151,7 @@ function modalHeader(name, url, sub, resource) {
 }
 `;
 
-// ── JS: Detail rendering functions ──────────────────────────────────
+// ── JS: Detail rendering functions (the upload app's result screen) ──
 export const SHARED_JS_DETAIL_RENDERERS = /* js */ `
 function statusBadge(text) {
   if (!text) return "";
@@ -1516,26 +1539,6 @@ function renderHeroPreview(r) {
   if (thumb) {
     h += '<img class="modal-hero" src="' + esc(thumb) + '">';
   }
-  return h;
-}
-
-function renderMediaModalBody(r) {
-  var url = r.secure_url || r.url || "";
-  var h = "";
-
-  if (isAudioResource(r)) {
-    var waveform = thumbUrl(url, 560, 100, r);
-    h += '<div class="media-modal-audio-wrap">';
-    if (waveform) h += '<img src="' + esc(waveform) + '">';
-    h += '<audio controls autoplay preload="metadata" src="' + esc(mediaUrl(url, r)) + '"></audio>';
-    h += "</div>";
-    return h;
-  }
-
-  var poster = thumbUrl(url, 600, 340, r);
-  h += '<video class="media-modal-video" controls autoplay preload="metadata"';
-  if (poster) h += ' poster="' + esc(poster) + '"';
-  h += '><source src="' + esc(mediaUrl(url, r)) + '"></video>';
   return h;
 }
 
@@ -1960,39 +1963,6 @@ function renderRawResponse(r) {
   return out;
 }
 
-function renderFullDetails(r) {
-  var body = renderHeroPreview(r);
-
-  body += sectionStart("asset_info");
-  body += '<summary class="detail-section-title">Asset Info</summary>';
-  body += renderAssetGrid(r);
-  body += "</details>";
-
-  body += renderAudioInfo(r);
-  body += renderVideoInfo(r);
-  body += renderTags(r.tags);
-  body += renderContext(r.context);
-  body += renderImageMetadata(r.image_metadata || r.media_metadata);
-  body += renderColors(r.colors, r.predominant);
-  body += renderModerationSection(r.moderation, r.moderation_kind, r.moderation_status);
-  body += renderAccessControl(r.access_control);
-  body += renderCoordinates(r.faces, r.coordinates);
-  body += renderLastUpdated(r.last_updated);
-  body += renderMetadata(r.metadata);
-  body += renderInfo(r.info);
-  body += renderDerived(r.derived, r.derived_next_cursor, r.asset_id);
-  body += renderDerivatives(r.derivatives);
-  body += renderRelatedAssets(r.related_assets);
-  body += renderVersions(r.versions);
-  body += renderEager(r.eager);
-  body += renderQualityAnalysis(r.quality_analysis, r.quality_score);
-  body += renderAccessibilityAnalysis(r.accessibility_analysis);
-  body += renderExtraFields(r);
-  body += renderRawResponse(r);
-
-  return body;
-}
-
 async function loadMoreDerived(btn) {
   var cursor = btn.dataset.cursor;
   var aid = btn.dataset.assetId;
@@ -2136,18 +2106,131 @@ function setupHostContext(app) {
   renderThemeToggle();
 }
 
-function setupResize(app, minHeight) {
+// The height of the page's own content. The document's scrollHeight is never
+// smaller than the frame, so once the host has grown the frame it can't
+// report that the content shrank again.
+function contentHeight() {
+  var cs = getComputedStyle(document.body);
+  return Math.ceil(document.body.getBoundingClientRect().height
+    + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0));
+}
+
+// measure is optional: an app whose content can shrink passes contentHeight.
+function setupResize(app, minHeight, measure) {
   var _raf = 0;
   function report() {
     cancelAnimationFrame(_raf);
     _raf = requestAnimationFrame(function() {
-      app.reportSize(Math.max(document.documentElement.scrollHeight, minHeight));
+      var h = measure ? measure() : document.documentElement.scrollHeight;
+      app.reportSize(Math.max(h, minHeight));
     });
   }
   var ro = new ResizeObserver(report);
   ro.observe(document.body);
   ro.observe(document.documentElement);
   report();
+}
+`;
+
+// ── JS: Asset links and access (gallery and details) ────────────────
+export const SHARED_JS_ASSET_ACTIONS = /* js */ `
+function assetName(r) {
+  return r.display_name || r.filename || r.public_id || "unknown";
+}
+function optimizedUrl(url, resource) {
+  if (!url) return "";
+  if (resource && resource.resource_type === "raw") return url;
+  return insertTransformation(url, "f_auto,q_auto", resource) || url;
+}
+function downloadUrl(url, resource) {
+  if (!url) return "";
+  return insertTransformation(url, "fl_attachment", resource) || url;
+}
+// Local mode has no product environment id. The link names the asset by its
+// asset ID and leaves the environment out, so the Console fills in the one the
+// user's session is on. Without an asset ID it falls back to a search for the
+// public ID.
+function consoleUrl(r) {
+  var base = "https://console.cloudinary.com/app/assets/media_library/search";
+  if (r.asset_id) {
+    return base + "/asset/" + encodeURIComponent(r.asset_id) + "/manage?view_mode=grid&context=manage";
+  }
+  return base + "?q=" + encodeURIComponent(r.public_id || "");
+}
+
+// True when the asset's delivery URL needs a signature or an access token, so
+// a plain thumbnail URL fails.
+function isRestricted(r) {
+  if (!r) return false;
+  if (r.type === "authenticated" || r.type === "private") return true;
+  if (r.access_mode === "authenticated") return true;
+  return Array.isArray(r.access_control) && r.access_control.some(function(rule) {
+    return rule && rule.access_type !== "anonymous";
+  });
+}
+
+// True when a preview of the asset needs a signature that only the server
+// can make (the get-signed-thumbnails tool).
+function needsSignedThumb(r) {
+  return !!r && r.type === "authenticated" && !!r.public_id && r.resource_type !== "raw";
+}
+`;
+
+// ── JS: Usage analytics (gallery and details) ───────────────────────
+// Anonymous usage events: which action ran, on which host. Every value is a
+// closed list or a bucket, plus the cloud name. No asset name, URL, tag,
+// search text or user detail is ever sent. The server bakes the settings in;
+// CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
+// Each app sets TRACK_APP (its name) and TRACK_TOOLS (the tools that open
+// it), and keeps pendingCall and displayMode up to date.
+export const SHARED_JS_TELEMETRY = /* js */ `
+var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
+var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
+var KNOWN_MODES = ["inline", "fullscreen", "pip"];
+
+function hostBucket() {
+  var n = String((app.hostInfo || {}).name || "").toLowerCase();
+  if (n.indexOf("claude") !== -1) return "claude";
+  if (n.indexOf("chatgpt") !== -1 || n.indexOf("openai") !== -1) return "chatgpt";
+  if (n.indexOf("cursor") !== -1) return "cursor";
+  if (n.indexOf("vscode") !== -1 || n.indexOf("visual studio code") !== -1) return "vscode";
+  return "other";
+}
+
+function countBucket(n) {
+  if (!n) return "0";
+  if (n <= 10) return "1-10";
+  if (n <= 50) return "11-50";
+  return "51+";
+}
+
+// Never throws and never waits: a failed send is dropped.
+function track(event, fields) {
+  if (!TELEMETRY) return;
+  try {
+    var tool = pendingCall.name || "";
+    var p = {
+      event: event,
+      app: TRACK_APP,
+      tool: TRACK_TOOLS.indexOf(tool) !== -1 ? tool : "other",
+      host: hostBucket(),
+      server_mode: TELEMETRY.serverMode === "hosted" ? "hosted" : "local",
+      app_version: String(TELEMETRY.appVersion || ""),
+      theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+      display_mode: KNOWN_MODES.indexOf(displayMode) !== -1 ? displayMode : "inline",
+      cloud_name: String(TELEMETRY.cloudName || "")
+    };
+    for (var k in (fields || {})) p[k] = fields[k];
+    var q = [];
+    for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
+    fetch(ANALYTICS_URL + "?" + q.join("&"), {
+      mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
+    }).catch(function() {});
+  } catch (e) { /* dropped */ }
+}
+
+function trackAction(action, count) {
+  track("action", { action: action, count_bucket: countBucket(count) });
 }
 `;
 

@@ -10,11 +10,14 @@
 import {
   SHARED_CSS_TOKENS,
   SHARED_CSS_COMPONENTS,
+  SHARED_CSS_HOST_COLORS,
   SHARED_JS_ICONS,
   SHARED_JS_MCP_CLIENT,
   SHARED_JS_HELPERS,
   SHARED_JS_MODAL,
   SHARED_JS_HOST_CONTEXT,
+  SHARED_JS_ASSET_ACTIONS,
+  SHARED_JS_TELEMETRY,
 } from "./app-shared.js";
 import { injectToolName } from "./uri.js";
 
@@ -23,25 +26,8 @@ export function getAssetGalleryHtml(toolName?: string): string {
 }
 
 const GALLERY_CSS = /* css */ `
-/* ── Host colors ──
- * The host's style variables win when it sends them, so the gallery sits on
- * the conversation's own background. The Cloudinary tokens are the fallback.
- * Host values may use light-dark(), which follows color-scheme. */
-:root {
-  color-scheme: light;
-  --app-bg: var(--color-background-primary, var(--cld-bg));
-  --app-surface: var(--color-background-secondary, var(--cld-bg2));
-  --app-sunken: var(--color-background-tertiary, var(--cld-bg3));
-  --app-text: var(--color-text-primary, var(--cld-text));
-  --app-text2: var(--color-text-secondary, var(--cld-text2));
-  --app-border: var(--color-border-primary, var(--cld-border));
-}
-[data-theme="dark"] { color-scheme: dark; }
-body {
-  background: var(--app-bg); color: var(--app-text);
-  font-family: var(--font-sans, var(--cld-font));
-  padding: 12px;
-}
+/* Host colors come from SHARED_CSS_HOST_COLORS. */
+body { padding: 12px; }
 .icon-btn { border-color: var(--app-border); color: var(--app-text2); }
 .icon-btn:hover { background: var(--app-sunken); color: var(--app-text); }
 
@@ -298,34 +284,11 @@ app.onhostcontextchanged = function(ctx) {
   if (ctx.displayMode) applyDisplayMode(ctx.displayMode);
 };
 
-IC.more = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
 IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
-IC.lock = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
-function assetName(r) {
-  return r.display_name || r.filename || r.public_id || "unknown";
-}
-function optimizedUrl(url, resource) {
-  if (!url) return "";
-  if (resource && resource.resource_type === "raw") return url;
-  return insertTransformation(url, "f_auto,q_auto", resource) || url;
-}
-function downloadUrl(url, resource) {
-  if (!url) return "";
-  return insertTransformation(url, "fl_attachment", resource) || url;
-}
-// Local mode has no product environment id. The link names the asset by its
-// asset ID and leaves the environment out, so the Console fills in the one the
-// user's session is on. Without an asset ID it falls back to a search for the
-// public ID.
-function consoleUrl(r) {
-  var base = "https://console.cloudinary.com/app/assets/media_library/search";
-  if (r.asset_id) {
-    return base + "/asset/" + encodeURIComponent(r.asset_id) + "/manage?view_mode=grid&context=manage";
-  }
-  return base + "?q=" + encodeURIComponent(r.public_id || "");
-}
+// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted and
+// needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
 
 var _toastTimer;
 function showToast(msg, ms) {
@@ -820,17 +783,6 @@ function selectionHint() {
   return who + " can see your selection, just ask";
 }
 
-// True when the asset's delivery URL needs a signature or an access token, so
-// a plain thumbnail URL fails.
-function isRestricted(r) {
-  if (!r) return false;
-  if (r.type === "authenticated" || r.type === "private") return true;
-  if (r.access_mode === "authenticated") return true;
-  return Array.isArray(r.access_control) && r.access_control.some(function(rule) {
-    return rule && rule.access_type !== "anonymous";
-  });
-}
-
 // The thumbnail failed: a placeholder takes its place.
 function thumbFailed(img) {
   img.style.display = "none";
@@ -861,10 +813,6 @@ function thumbFailed(img) {
 var SIGN_TOOL = "get-signed-thumbnails";
 var signedThumbs = {};   // thumbKey -> signed URL, or false when it can't be signed
 var _signInFlight = {};
-
-function needsSignedThumb(r) {
-  return !!r && r.type === "authenticated" && !!r.public_id && r.resource_type !== "raw";
-}
 
 function thumbKey(r) {
   return (r.asset_id || (r.resource_type + "/" + r.public_id)) + "@" + (r.version || "");
@@ -1284,60 +1232,9 @@ function attachEvents() {
 }
 
 // ── Usage analytics ──
-// Anonymous usage events: which action ran, on which host. Every value is a
-// closed list or a bucket, plus the cloud name. No asset name, URL, tag,
-// search text or user detail is ever sent. The server bakes the settings in;
-// CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
-var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
-var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
-var KNOWN_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
-var KNOWN_MODES = ["inline", "fullscreen", "pip"];
-
-function hostBucket() {
-  var n = String((app.hostInfo || {}).name || "").toLowerCase();
-  if (n.indexOf("claude") !== -1) return "claude";
-  if (n.indexOf("chatgpt") !== -1 || n.indexOf("openai") !== -1) return "chatgpt";
-  if (n.indexOf("cursor") !== -1) return "cursor";
-  if (n.indexOf("vscode") !== -1 || n.indexOf("visual studio code") !== -1) return "vscode";
-  return "other";
-}
-
-function countBucket(n) {
-  if (!n) return "0";
-  if (n <= 10) return "1-10";
-  if (n <= 50) return "11-50";
-  return "51+";
-}
-
-// Never throws and never waits: a failed send is dropped.
-function track(event, fields) {
-  if (!TELEMETRY) return;
-  try {
-    var tool = pendingCall.name || "";
-    var p = {
-      event: event,
-      app: "asset-gallery",
-      tool: KNOWN_TOOLS.indexOf(tool) !== -1 ? tool : "other",
-      host: hostBucket(),
-      server_mode: TELEMETRY.serverMode === "hosted" ? "hosted" : "local",
-      app_version: String(TELEMETRY.appVersion || ""),
-      theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
-      display_mode: KNOWN_MODES.indexOf(displayMode) !== -1 ? displayMode : "inline",
-      cloud_name: String(TELEMETRY.cloudName || "")
-    };
-    for (var k in (fields || {})) p[k] = fields[k];
-    var q = [];
-    for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
-    fetch(ANALYTICS_URL + "?" + q.join("&"), {
-      mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
-    }).catch(function() {});
-  } catch (e) { /* dropped */ }
-}
-
-function trackAction(action, count) {
-  track("action", { action: action, count_bucket: countBucket(count) });
-}
-
+// track, trackAction and countBucket come from SHARED_JS_TELEMETRY.
+var TRACK_APP = "asset-gallery";
+var TRACK_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
 var _renderTracked = false;
 
 // Bootstrap
@@ -1538,6 +1435,7 @@ const ASSET_GALLERY_HTML = /* html */ `<!DOCTYPE html>
 <style>
 ${SHARED_CSS_TOKENS}
 ${SHARED_CSS_COMPONENTS}
+${SHARED_CSS_HOST_COLORS}
 ${GALLERY_CSS}
 </style>
 </head>
@@ -1551,6 +1449,8 @@ ${SHARED_JS_MCP_CLIENT}
 ${SHARED_JS_HELPERS}
 ${SHARED_JS_MODAL}
 ${SHARED_JS_HOST_CONTEXT}
+${SHARED_JS_ASSET_ACTIONS}
+${SHARED_JS_TELEMETRY}
 ${GALLERY_JS}
 </script>
 </body>

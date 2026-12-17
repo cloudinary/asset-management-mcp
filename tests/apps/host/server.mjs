@@ -1,8 +1,8 @@
 /*
- * Local MCP Apps host for the gallery's browser tests.
+ * Local MCP Apps host for the apps' browser tests (gallery and details).
  *
  * It starts the built server (bin/mcp-server.js) over stdio, reads the
- * gallery HTML from it with resources/read, and serves host.html: a fake chat
+ * app HTML from it with resources/read, and serves host.html: a fake chat
  * page that plays the host side of the MCP Apps protocol. Tool calls from the
  * app are answered from fixed mock data (fixtures.mjs). No Cloudinary account
  * is used and no request leaves this machine.
@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, mockToolCall } from "./fixtures.mjs";
+import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, TOKEN_ONLY, mockToolCall } from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -71,9 +71,13 @@ async function startServer(telemetry) {
   return client;
 }
 
+// The app each tool opens, as the server registers it.
+const APP_OF_TOOL = { "get-asset-details": "asset-details" };
+
 async function readApp(tool, telemetry) {
   const client = telemetry === "off" ? servers.off : servers.on;
-  const out = await client.readResource({ uri: `ui://cloudinary/asset-gallery/${tool}.html` });
+  const app = APP_OF_TOOL[tool] || "asset-gallery";
+  const out = await client.readResource({ uri: `ui://cloudinary/${app}/${tool}.html` });
   return out.contents[0];
 }
 
@@ -99,6 +103,9 @@ function mediaResponse(pathname) {
   const publicId = (tail.split(/\/v\d+\//)[1] || tail).replace(/\.[^/.]+$/, "");
   if (type === "authenticated" || type === "private") {
     return { code: 401, type: "text/plain", body: "signature required" };
+  }
+  if (TOKEN_ONLY.some((id) => publicId === id || publicId.startsWith(id + "."))) {
+    return { code: 401, type: "text/plain", body: "access token required" };
   }
   if (BROKEN_THUMBNAILS.some((id) => publicId === id || publicId.startsWith(id + "."))) {
     return { code: 404, type: "text/plain", body: "not found" };
