@@ -122,7 +122,15 @@ body {
 }
 .card:hover .card-tools, .card:focus-within .card-tools, .card.menu-open .card-tools { opacity: 1; }
 .card:focus-within .card-check { opacity: 1; pointer-events: auto; cursor: pointer; }
-.card:focus-visible { border-color: var(--cld-accent); }
+.card:focus-visible { border-color: var(--cld-accent); outline: 2px solid var(--cld-accent); outline-offset: 2px; }
+.tool-btn:focus-visible, .playable:focus-visible, .bar-btn:focus-visible, .icon-btn:focus-visible {
+  outline: 2px solid var(--cld-accent); outline-offset: 2px;
+}
+.playable:focus-visible { outline-offset: -4px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
 .tool-btn {
   width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
@@ -653,6 +661,25 @@ function playMedia(idx) {
     body += '><source src="' + esc(mediaUrl(url, r)) + '"></video>';
   }
   openModal(modalHeader(assetName(r), url, sub, r), body);
+
+  // The player is a dialog: name it, move the focus into it, and give the
+  // focus back to the card when it closes.
+  var overlay = document.querySelector(".modal-overlay");
+  if (!overlay) return;
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "Player: " + assetName(r));
+  var closeBtn = overlay.querySelector(".modal-close");
+  if (closeBtn) {
+    if (!closeBtn.getAttribute("aria-label")) closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.focus();
+  }
+  var watcher = new MutationObserver(function() {
+    if (document.body.contains(overlay)) return;
+    watcher.disconnect();
+    setActiveCard(idx, true);
+  });
+  watcher.observe(document.body, { childList: true });
 }
 
 // ── Action menu ──
@@ -662,6 +689,80 @@ function playMedia(idx) {
 // copyOnly is the selection bar's "Copy" button: the two URL choices, for
 // one asset or many. The bar has its own Download, and Open in Console is on
 // the card.
+// ── Keyboard and screen reader support ──
+// What a screen reader says for a card: the name, then the same details the
+// card shows.
+function cardLabel(r) {
+  var parts = [assetName(r)];
+  var kind = isAudioResource(r) ? "audio" : (r.resource_type || "");
+  if (r.format) parts.push(String(r.format).toUpperCase() + (kind ? " " + kind : ""));
+  else if (kind) parts.push(kind);
+  if (r.width && r.height) parts.push(r.width + " by " + r.height);
+  if (r.duration) parts.push(fmtDuration(r.duration));
+  if (r.bytes) parts.push(fmtBytes(r.bytes));
+  return parts.join(", ");
+}
+
+// One card at a time is in the Tab order, with its own buttons. Arrow keys
+// move between cards, so Tab leaves the grid in a few presses, not hundreds.
+var _activeCard = 0;
+function setActiveCard(idx, focus) {
+  var cards = document.querySelectorAll("#gallery-grid .card");
+  if (!cards.length) return;
+  if (idx < 0) idx = 0;
+  if (idx > cards.length - 1) idx = cards.length - 1;
+  _activeCard = idx;
+  for (var i = 0; i < cards.length; i++) {
+    var on = i === idx;
+    cards[i].setAttribute("tabindex", on ? "0" : "-1");
+    var inner = cards[i].querySelectorAll("[data-play], [data-send], [data-menu]");
+    for (var k = 0; k < inner.length; k++) inner[k].setAttribute("tabindex", on ? "0" : "-1");
+  }
+  if (focus) cards[idx].focus();
+}
+
+// Cards per row, read from the layout: the grid wraps by available width.
+function gridColumns() {
+  var cards = document.querySelectorAll("#gallery-grid .card");
+  if (cards.length < 2) return 1;
+  var top = cards[0].offsetTop, n = 1;
+  while (n < cards.length && cards[n].offsetTop === top) n++;
+  return n;
+}
+
+function moveCardFocus(idx, key) {
+  var last = allResources.length - 1, cols = gridColumns(), next = idx;
+  if (key === "ArrowRight") next = idx + 1;
+  else if (key === "ArrowLeft") next = idx - 1;
+  else if (key === "ArrowDown") next = idx + cols;
+  else if (key === "ArrowUp") next = idx - cols;
+  else if (key === "Home") next = 0;
+  else if (key === "End") next = last;
+  else return false;
+  if (next < 0 || next > last) {
+    // Down from the last full row lands on the last card.
+    if (key === "ArrowDown" && idx + cols > last && Math.floor(idx / cols) < Math.floor(last / cols)) next = last;
+    else return true;
+  }
+  setActiveCard(next, true);
+  return true;
+}
+
+function menuKeydown(e) {
+  if (!_menu) return;
+  var items = Array.prototype.slice.call(_menu.el.querySelectorAll(".menu-item"));
+  var at = items.indexOf(document.activeElement);
+  var to = -1;
+  if (e.key === "ArrowDown") to = (at + 1) % items.length;
+  else if (e.key === "ArrowUp") to = (at - 1 + items.length) % items.length;
+  else if (e.key === "Home") to = 0;
+  else if (e.key === "End") to = items.length - 1;
+  else if (e.key === "Tab") { e.preventDefault(); closeMenu(true); return; }
+  if (to < 0) return;
+  e.preventDefault();
+  items[to].focus();
+}
+
 // True when the host takes the selection as model context. The assistant then
 // knows what is selected, so "Send to chat" has nothing to add.
 function hostSeesSelection() {
@@ -764,6 +865,7 @@ function openMenu(anchor, indices, copyOnly) {
   var el = document.createElement("div");
   el.className = "menu";
   el.setAttribute("role", "menu");
+  el.setAttribute("aria-label", copyOnly ? "Copy" : "Actions");
   el.innerHTML = h;
   document.body.appendChild(el);
 
@@ -788,6 +890,7 @@ function openMenu(anchor, indices, copyOnly) {
     closeMenu(true);
     runAction(item.dataset.act, picked);
   });
+  el.addEventListener("keydown", menuKeydown);
   var first = el.querySelector(".menu-item");
   if (first) first.focus();
 }
@@ -856,14 +959,14 @@ function render() {
     var date = fmtDate(r.created_at);
     var tags = r.tags || [];
 
-    h += '<div class="card" id="card-' + i + '" tabindex="0" role="option" aria-selected="false" aria-label="' + esc(name) + '">';
+    h += '<div class="card" id="card-' + i + '" tabindex="-1" role="option" aria-selected="false" aria-label="' + esc(cardLabel(r)) + '">';
     h += '<div class="thumb">';
     if (thumb) {
       h += '<img src="' + esc(thumb) + '" alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '">';
       if (audio) {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play"><div class="audio-icon">\\u266B</div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="audio-icon">\\u266B</div></div>';
       } else if (rt === "video") {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play"><div class="play-icon"></div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="play-icon"></div></div>';
       }
       if (dur) h += '<div class="duration-badge">' + dur + "</div>";
     } else if (rt === "raw") {
@@ -875,8 +978,8 @@ function render() {
     h += '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
 
     h += '<div class="card-tools">';
-    if (!sees) h += '<button class="tool-btn" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
-    h += '<button class="tool-btn" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
+    if (!sees) h += '<button class="tool-btn" tabindex="-1" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
+    h += '<button class="tool-btn" tabindex="-1" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
     h += '</div>';
     if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
     h += "</div>";
@@ -914,8 +1017,8 @@ function render() {
 
   // Selection bar (sticky, in-flow wrapper so iframe sizing stays truthful)
   h += '<div class="select-bar-wrap" id="select-bar-wrap">';
-  h += '<div class="select-bar" id="select-bar">';
-  h += '<span class="select-count" id="select-count">0 selected</span>';
+  h += '<div class="select-bar" id="select-bar" role="toolbar" aria-label="Selected assets">';
+  h += '<span class="select-count" id="select-count" role="status" aria-live="polite">0 selected</span>';
   if (!sees) h += '<div class="bar-divider"></div>';
   // Where the assistant already knows the selection, a short note takes the
   // place of "Send to chat".
@@ -929,7 +1032,7 @@ function render() {
   h += '</div>';
 
   // Toast
-  h += '<div class="gallery-toast" id="gallery-toast"></div>';
+  h += '<div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
 
   root.innerHTML = h;
 
@@ -939,6 +1042,7 @@ function render() {
     if (card) { card.classList.add("selected"); card.setAttribute("aria-selected", "true"); }
   });
   updateSelectBar();
+  setActiveCard(Math.min(_activeCard, allResources.length - 1), false);
 
   // Image error fallback
   var imgs = root.querySelectorAll(".thumb img");
@@ -952,6 +1056,8 @@ function render() {
         // A restricted asset has no public preview. Say so, and drop the
         // Play button: the player would fail the same way.
         ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
+        var lockedCard = thumbEl.closest(".card");
+        if (lockedCard) lockedCard.setAttribute("aria-label", lockedCard.getAttribute("aria-label") + ", restricted, no preview");
         var play = thumbEl.querySelector(".playable");
         if (play) play.remove();
       } else {
@@ -1022,11 +1128,30 @@ function attachEvents() {
   });
 
   root.addEventListener("keydown", function(e) {
-    if (!e.target.classList || !e.target.classList.contains("card")) return;
-    var idx = cardIndex(e.target);
+    var t = e.target;
+    if (!t.classList) return;
+    // The Play overlay is not a real button, so it needs its own keys.
+    if (t.classList.contains("playable") && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      playMedia(parseInt(t.dataset.play, 10));
+      return;
+    }
+    if (!t.classList.contains("card")) return;
+    var idx = cardIndex(t);
     if (idx < 0) return;
     if (e.key === "Enter") { e.preventDefault(); openInConsole(idx); }
     else if (e.key === " ") { e.preventDefault(); toggleCard(idx); }
+    else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      var more = t.querySelector("[data-menu]");
+      if (more) { e.preventDefault(); openMenu(more, [idx], false); }
+    }
+    else if (moveCardFocus(idx, e.key)) e.preventDefault();
+  });
+
+  // A click or a Tab into a card makes it the active one.
+  root.addEventListener("focusin", function(e) {
+    var idx = cardIndex(e.target);
+    if (idx >= 0 && idx !== _activeCard) setActiveCard(idx, false);
   });
 }
 
@@ -1234,7 +1359,14 @@ async function loadMore() {
       allResources = allResources.concat(data.resources);
       lastCursor = data.next_cursor || null;
       if (typeof data.total_count === "number") totalCount = data.total_count;
+      var firstNew = allResources.length - data.resources.length;
       render(); attachEvents();
+      // The button that had the focus was redrawn. Put the focus on the
+      // first new card and tell a screen reader what arrived.
+      if (data.resources.length) {
+        setActiveCard(firstNew, true);
+        showToast(data.resources.length + " more loaded");
+      }
       track("page_loaded", { count_bucket: countBucket(data.resources.length) });
     } else {
       track("error", { error_code: "load_more_empty" });
