@@ -233,6 +233,12 @@ body {
 .bar-btn.bar-ghost { background: none; color: rgba(255,255,255,0.6); padding: 0 10px; }
 .bar-btn.bar-ghost:hover { color: white; }
 .bar-divider { width: 1px; height: 20px; background: rgba(255,255,255,0.15); margin: 0 4px; }
+/* "Send to chat" on a host that refuses app messages. aria-disabled, not
+ * disabled, so the button stays in the Tab order and a screen reader reaches
+ * the reason. */
+.tool-btn[aria-disabled="true"], .bar-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.tool-btn[aria-disabled="true"]:hover { transform: none; }
+.bar-btn.bar-primary[aria-disabled="true"]:hover { opacity: 0.45; }
 
 /* ── Toast ── */
 .gallery-toast {
@@ -244,7 +250,7 @@ body {
   font-size: 12px; font-weight: 600;
   box-shadow: 0 4px 16px rgba(0,0,0,0.25);
   transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s;
-  z-index: 999; pointer-events: none;
+  z-index: 999; pointer-events: none; max-width: calc(100% - 40px);
 }
 .gallery-toast.show { transform: translateY(0); opacity: 1; }
 `;
@@ -322,13 +328,13 @@ function consoleUrl(r) {
 }
 
 var _toastTimer;
-function showToast(msg) {
+function showToast(msg, ms) {
   var t = document.getElementById("gallery-toast");
   if (!t) return;
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(function() { t.classList.remove("show"); }, 2000);
+  _toastTimer = setTimeout(function() { t.classList.remove("show"); }, ms || 2000);
 }
 
 // ── Selection ──
@@ -549,7 +555,30 @@ function buildAssetMessage(indices, request) {
 var MESSAGE_TIMEOUT_MS = 60000;
 var _sending = false;
 
+// A host can take ui/message without declaring hostCapabilities.message: the
+// MCP Apps spec (2026-01-26) does not list that capability, and the SDK sends
+// messages without checking it. So a missing capability proves nothing and
+// the button stays on. It turns grey only after the host answers that it has
+// no ui/message method at all.
+var SEND_OFF_REASON = "This chat does not accept messages from the app. Copy the URL and paste it into the chat.";
+var JSONRPC_METHOD_NOT_FOUND = -32601;
+var _messagesRefused = false;
+
+// Greys out every "Send to chat" control and points it at the reason, for the
+// mouse (title) and for a screen reader (aria-describedby).
+function applySendState() {
+  if (!_messagesRefused) return;
+  var els = document.querySelectorAll("#bar-send, [data-send]");
+  for (var i = 0; i < els.length; i++) {
+    els[i].setAttribute("aria-disabled", "true");
+    els[i].setAttribute("aria-describedby", "send-off-reason");
+    els[i].title = SEND_OFF_REASON;
+  }
+}
+
 function sendToChat(indices, request) {
+  // A greyed control does nothing, for a click and for Enter or Space alike.
+  if (_messagesRefused) return;
   if (!indices.length || _sending) return;
   // A short pause between sends; the button stays usable after it.
   _sending = true;
@@ -566,8 +595,18 @@ function sendToChat(indices, request) {
     var msg = e && e.message ? e.message : "";
     // No answer in time: the host can still have the message.
     if (msg.indexOf("timeout") !== -1) return;
+    // The host has no ui/message: grey the button out and say why, with no
+    // red error. A denial (-32000) can be one-off, so it keeps the error.
+    if (e && e.code === JSONRPC_METHOD_NOT_FOUND) {
+      _messagesRefused = true;
+      applySendState();
+      track("error", { error_code: "message_unsupported" });
+      showToast(SEND_OFF_REASON, 6000);
+      return;
+    }
     track("error", { error_code: "message_failed" });
-    showError("Send to Chat Failed", msg || "This host does not accept messages from the app.");
+    // Always say what the user can do instead.
+    showError("Send to Chat Failed", (msg ? msg.replace(/[.!?]?$/, ".") : "This chat did not accept the message.") + " You can copy the URL and paste it into the chat.");
   });
 }
 
@@ -647,18 +686,22 @@ function playMedia(idx) {
   if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
   if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
 
+  // An authenticated asset's own URL carries its signature, and an added
+  // transformation would break it: play it as is, with the signed thumbnail.
+  var auth = needsSignedThumb(r);
+  var src = auth ? url : mediaUrl(url, r);
   var body = "";
   if (isAudioResource(r)) {
-    var waveform = thumbUrl(url, 560, 100, r);
+    var waveform = auth ? "" : thumbUrl(url, 560, 100, r);
     body += '<div class="media-modal-audio-wrap">';
     if (waveform) body += '<img src="' + esc(waveform) + '" alt="">';
-    body += '<audio controls autoplay preload="metadata" src="' + esc(mediaUrl(url, r)) + '"></audio>';
+    body += '<audio controls autoplay preload="metadata" src="' + esc(src) + '"></audio>';
     body += "</div>";
   } else {
-    var poster = thumbUrl(url, 600, 340, r);
+    var poster = auth ? signedThumb(r) : thumbUrl(url, 600, 340, r);
     body += '<video class="media-modal-video" controls autoplay preload="metadata"';
     if (poster) body += ' poster="' + esc(poster) + '"';
-    body += '><source src="' + esc(mediaUrl(url, r)) + '"></video>';
+    body += '><source src="' + esc(src) + '"></video>';
   }
   openModal(modalHeader(assetName(r), url, sub, r), body);
 
@@ -785,6 +828,101 @@ function isRestricted(r) {
   if (r.access_mode === "authenticated") return true;
   return Array.isArray(r.access_control) && r.access_control.some(function(rule) {
     return rule && rule.access_type !== "anonymous";
+  });
+}
+
+// The thumbnail failed: a placeholder takes its place.
+function thumbFailed(img) {
+  img.style.display = "none";
+  var thumbEl = img.parentElement;
+  var isAudio = img.getAttribute("data-audio") === "1";
+  var ph;
+  if (isRestricted(allResources[Number(img.getAttribute("data-idx"))])) {
+    // A restricted asset has no public preview. Say so, and drop the
+    // Play button: the player would fail the same way.
+    ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
+    var lockedCard = thumbEl.closest(".card");
+    if (lockedCard) lockedCard.setAttribute("aria-label", lockedCard.getAttribute("aria-label") + ", restricted, no preview");
+    var play = thumbEl.querySelector(".playable");
+    if (play) play.remove();
+  } else {
+    ph = isAudio
+      ? '<div class="audio-placeholder">\\u266B</div>'
+      : '<span class="placeholder">\\u{1F5BC}</span>';
+  }
+  thumbEl.insertAdjacentHTML("afterbegin", ph);
+}
+
+// ── Signed thumbnails ──
+// A thumbnail URL for an authenticated asset needs a signature, and only the
+// server holds the API secret. After each render the app asks the server once
+// for the cards still waiting. If the call or the image fails, the card shows
+// the lock.
+var SIGN_TOOL = "get-signed-thumbnails";
+var signedThumbs = {};   // thumbKey -> signed URL, or false when it can't be signed
+var _signInFlight = {};
+
+function needsSignedThumb(r) {
+  return !!r && r.type === "authenticated" && !!r.public_id && r.resource_type !== "raw";
+}
+
+function thumbKey(r) {
+  return (r.asset_id || (r.resource_type + "/" + r.public_id)) + "@" + (r.version || "");
+}
+
+// The signed URL, "" while it's on its way, or false when it can't be had.
+function signedThumb(r) {
+  var s = signedThumbs[thumbKey(r)];
+  return s === undefined ? "" : s;
+}
+
+function applySignedThumbs() {
+  var imgs = document.querySelectorAll('.thumb img[data-sign="pending"]');
+  for (var i = 0; i < imgs.length; i++) {
+    var r = allResources[Number(imgs[i].getAttribute("data-idx"))];
+    var s = r ? signedThumbs[thumbKey(r)] : false;
+    if (s === undefined) continue;
+    imgs[i].removeAttribute("data-sign");
+    if (s) { imgs[i].hidden = false; imgs[i].src = s; }
+    else thumbFailed(imgs[i]);
+  }
+}
+
+function signPendingThumbs() {
+  applySignedThumbs();
+  var picks = [], seen = {};
+  for (var i = 0; i < allResources.length; i++) {
+    var r = allResources[i];
+    if (!needsSignedThumb(r)) continue;
+    var key = thumbKey(r);
+    if (key in signedThumbs || _signInFlight[key] || seen[key]) continue;
+    seen[key] = true;
+    picks.push(r);
+  }
+  if (!picks.length) return;
+  picks.forEach(function(p) { _signInFlight[thumbKey(p)] = true; });
+  app.callServerTool({
+    name: SIGN_TOOL,
+    arguments: { assets: picks.map(function(p) {
+      return {
+        public_id: p.public_id, resource_type: p.resource_type || "image", type: p.type,
+        version: p.version, format: p.format, is_audio: isAudioResource(p)
+      };
+    }) },
+  }).then(function(res) {
+    var data = ingestResult(res);
+    return data && Array.isArray(data.urls) ? data.urls : [];
+  }, function(e) {
+    console.warn(LOG_PREFIX, "signed thumbnails failed:", e && e.message ? e.message : e);
+    return [];
+  }).then(function(urls) {
+    picks.forEach(function(p, k) {
+      var key = thumbKey(p);
+      delete _signInFlight[key];
+      var u = urls[k];
+      signedThumbs[key] = typeof u === "string" && u.indexOf("https://") === 0 ? u : false;
+    });
+    applySignedThumbs();
   });
 }
 
@@ -949,6 +1087,8 @@ function render() {
     var r = allResources[i];
     var url = r.secure_url || r.url || "";
     var thumb = thumbUrl(url, 300, 225, r);
+    // An authenticated asset waits for its signed thumbnail, see signPendingThumbs.
+    var signedSrc = thumb && needsSignedThumb(r) ? signedThumb(r) : null;
     var name = assetName(r);
     var rt = r.resource_type || "";
     var audio = isAudioResource(r);
@@ -962,7 +1102,10 @@ function render() {
     h += '<div class="card" id="card-' + i + '" tabindex="-1" role="option" aria-selected="false" aria-label="' + esc(cardLabel(r)) + '">';
     h += '<div class="thumb">';
     if (thumb) {
-      h += '<img src="' + esc(thumb) + '" alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '">';
+      var imgAttrs = 'alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '"';
+      if (signedSrc === null) h += '<img src="' + esc(thumb) + '" ' + imgAttrs + '>';
+      else if (signedSrc) h += '<img src="' + esc(signedSrc) + '" ' + imgAttrs + '>';
+      else h += '<img hidden data-sign="pending" ' + imgAttrs + '>';
       if (audio) {
         h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="audio-icon">\\u266B</div></div>';
       } else if (rt === "video") {
@@ -1033,8 +1176,11 @@ function render() {
 
   // Toast
   h += '<div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
+  // Read as the description of a greyed "Send to chat"; hidden from view.
+  if (!sees) h += '<span id="send-off-reason" hidden>' + esc(SEND_OFF_REASON) + '</span>';
 
   root.innerHTML = h;
+  applySendState();
 
   // Re-apply selection state
   selected.forEach(function(i) {
@@ -1047,27 +1193,9 @@ function render() {
   // Image error fallback
   var imgs = root.querySelectorAll(".thumb img");
   for (var ii = 0; ii < imgs.length; ii++) {
-    imgs[ii].addEventListener("error", function() {
-      this.style.display = "none";
-      var thumbEl = this.parentElement;
-      var isAudio = this.getAttribute("data-audio") === "1";
-      var ph;
-      if (isRestricted(allResources[Number(this.getAttribute("data-idx"))])) {
-        // A restricted asset has no public preview. Say so, and drop the
-        // Play button: the player would fail the same way.
-        ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
-        var lockedCard = thumbEl.closest(".card");
-        if (lockedCard) lockedCard.setAttribute("aria-label", lockedCard.getAttribute("aria-label") + ", restricted, no preview");
-        var play = thumbEl.querySelector(".playable");
-        if (play) play.remove();
-      } else {
-        ph = isAudio
-          ? '<div class="audio-placeholder">\\u266B</div>'
-          : '<span class="placeholder">\\u{1F5BC}</span>';
-      }
-      thumbEl.insertAdjacentHTML("afterbegin", ph);
-    });
+    imgs[ii].addEventListener("error", function() { thumbFailed(this); });
   }
+  signPendingThumbs();
 
   requestAnimationFrame(function() {
     app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));

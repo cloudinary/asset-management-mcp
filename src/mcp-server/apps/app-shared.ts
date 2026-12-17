@@ -835,6 +835,10 @@ function insertTransformation(url, tx, resource) {
   var match = url.match(pattern);
   if (!match) return "";
   var insertAt = match.index + match[0].length;
+  // A signed URL keeps its signature first: Cloudinary rejects a
+  // transformation placed before it (seen on private assets).
+  var sig = url.slice(insertAt).match(/^s--[A-Za-z0-9_-]+--[/]/);
+  if (sig) insertAt += sig[0].length;
   return url.slice(0, insertAt) + tx + "/" + url.slice(insertAt);
 }
 

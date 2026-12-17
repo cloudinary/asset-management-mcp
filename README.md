@@ -250,6 +250,8 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 
 Precedence: CLI flag > environment variable > built-in default.
 
+In local mode (API key and secret), the gallery shows a thumbnail for an asset of the `authenticated` delivery type through a signed URL. The server builds and signs that URL on your machine, the API secret never reaches the app, and each thumbnail counts as a transformation in your account.
+
 #### Usage analytics
 
 The asset gallery app sends anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the app fails.
