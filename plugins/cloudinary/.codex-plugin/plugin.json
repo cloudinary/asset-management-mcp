@@ -1,7 +1,7 @@
 {
   "name": "cloudinary",
   "version": "1.1.0",
-  "description": "The media layer for your app",
+  "description": "Find, organize, transform, and create images and videos in your Cloudinary account.",
   "author": {
     "name": "Cloudinary",
     "url": "https://cloudinary.com"
@@ -13,32 +13,38 @@
     "cloudinary",
     "images",
     "videos",
+    "photos",
     "media",
+    "media library",
+    "digital asset management",
     "dam",
+    "resize",
+    "collections",
     "mcp"
   ],
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Cloudinary",
-    "shortDescription": "The media layer for your app",
-    "longDescription": "Your whole media library, one conversation away.\n\nCloudinary is where thousands of brands store, manage and deliver their images and videos. Connect your account and run all of it by asking: find the right asset in seconds, get it in any size or format, and share it with a link that loads fast everywhere.\n\nThings to ask for\n\n\"Find the hero shots from our summer campaign.\" Search by tag, folder or date, or just describe what is in the picture.\n\"Make this banner fit Instagram, a product page and an email header.\" One original, every version you need, each with its own ready-to-share link.\n\"Add this image from a link and tag it for the spring launch.\" New files land organized: in the right folder, named, tagged and easy to find later.\n\"Put the approved shots in a collection for the agency.\" Group assets and share them through a public page.\n\"Show this product photo on a marble counter.\" Create new images with AI, from a description or from images you already have, saved straight to your library.\n\"Turn this still into a short clip.\" Bring an image to life as video.\n\"How much storage are we using?\" Check your usage at any time.\n\nResults appear in a visual gallery right in the chat, so you can browse and open an asset's details without switching tabs.\n\nBuilt for marketers, designers and developers who would rather ask than click. Sign in with your Cloudinary account to get started.",
+    "shortDescription": "Manage your images and videos",
+    "longDescription": "Run your Cloudinary image and video library from ChatGPT. Ask in plain words: find an asset, resize it for every channel, tag it, share it.\n\nIn Cloudinary, an asset is more than a file. It carries its tags, its metadata, and its links to related assets. ChatGPT can check all of that before it acts, so it finds the right asset, keeps related ones together, and files new uploads in the right place.\n\nThings to ask for\n\n\"Search Cloudinary for the hero shots from our summer campaign.\" Search by tag, folder, date, or what's in the picture.\n\"Resize this Cloudinary banner for Instagram, a product page, and an email header.\" One original, every size you need, each with its own link.\n\"Upload this image to Cloudinary from a link and tag it for the spring launch.\" New files land named, tagged, and in the right folder, so your team finds them later.\n\"In Cloudinary, link the cropped versions to the original product photo.\" Related assets stay connected, so finding one brings up the rest.\n\"Put the approved shots in a Cloudinary collection for the agency.\" Group assets and share them on a public page.\n\"Use Cloudinary to put this sneaker on a marble counter, then turn it into a short clip.\" Create images and videos with AI, saved straight to your library.\n\nResults show up in a visual gallery right in the chat, so you can browse and open an asset's details without leaving the conversation.\n\nBuilt for marketers, designers, and content teams who handle a lot of images and video. Sign in to your Cloudinary account, or create one, when you connect.",
     "developerName": "Cloudinary",
     "category": "Creativity",
     "capabilities": [
-      "Search and browse your media library",
-      "Upload, tag and organize images and videos",
-      "Resize, crop, convert and optimize for delivery",
-      "Group assets into shareable collections",
-      "Create images and videos with AI"
+      "Search your library by tag, folder, date, or what's in the picture",
+      "Resize, crop, and convert images and videos for any channel",
+      "Upload from a link, then name, tag, and file each asset",
+      "Link related assets so the whole set stays together",
+      "Group assets into collections and share them on a public page",
+      "Create images with AI and turn them into short videos"
     ],
     "websiteURL": "https://cloudinary.com/",
     "supportURL": "https://support.cloudinary.com/",
     "privacyPolicyURL": "https://cloudinary.com/privacy",
     "termsOfServiceURL": "https://cloudinary.com/tou",
     "defaultPrompt": [
-      "Find the 10 images I uploaded most recently",
-      "Resize my newest image to 1080 by 1080 and give me the link",
-      "Create an image of a red sneaker on a white background"
+      "Show me the 10 most recent images in my Cloudinary library",
+      "Resize my newest Cloudinary image for an Instagram post and give me the link",
+      "Put my 5 newest Cloudinary images in a collection and give me a link to share"
     ],
     "composerIcon": "./assets/icon.png",
     "logo": "./assets/icon.png"
