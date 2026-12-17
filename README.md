@@ -177,6 +177,7 @@ The MCP server supports the following environment variables:
 | `CLOUDINARY_URL` | Complete Cloudinary URL (alternative to individual vars) | No |
 | `CLOUDINARY_COLLECT_HEADERS` | Collect API response headers (see below) | No |
 | `CLOUDINARY_MCP_APPS` | Override MCP Apps default (see [MCP Apps](#mcp-apps)) | No |
+| `CLOUDINARY_MCP_TELEMETRY` | Set to `off` to stop the MCP Apps from sending usage analytics (see [Usage analytics](#usage-analytics)) | No |
 
 ### CLOUDINARY_URL Format
 
@@ -248,6 +249,33 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 ```
 
 Precedence: CLI flag > environment variable > built-in default.
+
+In local mode (API key and secret), the gallery shows a thumbnail, and the asset details screen a larger preview, for an asset of the `authenticated` delivery type through a signed URL. The server builds and signs that URL on your machine, the API secret never reaches the app, and each thumbnail or preview counts as a transformation in your account.
+
+#### Usage analytics
+
+The asset gallery and asset details apps send anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail.
+
+Each event holds:
+
+- the event type (`rendered`, `action`, `page_loaded`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`; when you open a section of the asset details screen, the section's name (`links`, `metadata`, `analysis`, `versions` or `json`)
+- the app name, the tool that opened it, and the server version
+- the host (`claude`, `chatgpt`, `vscode`, `cursor` or `other`), the theme and the display mode
+- your cloud name
+- a size bucket (`0`, `1-10`, `11-50`, `51+`) and, for an error, a code from a fixed list
+
+The apps never put an asset name, public ID, URL, folder, tag, search text, error text, API key, user name or email in an event.
+
+Like any web request, the event reaches Cloudinary with the request's own details. The analytics server records the browser type and other request headers (never cookies), the country, and the IP address in an obfuscated form.
+
+To turn it off, set either variable before you start the server:
+
+```bash
+CLOUDINARY_MCP_TELEMETRY=off npx @cloudinary/asset-management-mcp start
+DO_NOT_TRACK=1 npx @cloudinary/asset-management-mcp start
+```
+
+When it is off, the apps send nothing and do not ask the host for network access.
 
 <!-- Start Authentication [security] -->
 
@@ -444,6 +472,22 @@ npm run build
 npm start
 ```
 
+### Browser Tests for the MCP Apps
+
+The tests in `tests/apps` open the built asset gallery and asset details apps in a local fake chat host and drive it with [Playwright](https://playwright.dev). They use fixed mock assets, so they need no Cloudinary account, and no request leaves your machine: analytics events are caught in the page and never sent.
+
+```bash
+# Once: download the browser (skip if Playwright's Chromium is already installed)
+npx playwright install chromium
+
+# Builds the server first, then runs the tests against bin/
+npm run test:apps
+```
+
+To look at the apps yourself, run `node tests/apps/host/server.mjs` and open `http://127.0.0.1:4518`. The header switches the tool (`get-asset-details` opens the details screen), the host's support for model context, analytics and the theme.
+
+The layout snapshot test runs on macOS only, where its stored image was made; other systems skip it. After an intended layout change, update the image with `npm run test:apps -- --update-snapshots` and check it before you commit it.
+
 ### Project Structure
 
 ```ini
@@ -471,6 +515,7 @@ asset-management-mcp/
 │   │       └── asset-upload-app.ts   # Upload UI
 │   ├── funcs/              # API function implementations
 │   └── models/             # Type definitions
+├── tests/apps/             # Browser tests for the MCP Apps (manual)
 ├── .github/
 │   └── workflows/          # CI/CD workflows
 └── .speakeasy/             # Speakeasy configuration

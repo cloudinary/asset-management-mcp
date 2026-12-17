@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The app frame inherits this policy: it may only call this server, like
+     a real host that has not listed any connect domain. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+<title>MCP Apps test host</title>
+<style>
+  :root { color-scheme: light; --bg:#f6f7f9; --panel:#fff; --line:#d9dde3; --text:#1b1f27; --muted:#6a7280; --accent:#3448c5; }
+  body.dark { color-scheme: dark; --bg:#14161b; --panel:#1d2027; --line:#2e333d; --text:#e6e9ee; --muted:#98a0ad; --accent:#8c9bff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  header h1 { font-size:14px; margin:0 8px 0 0; }
+  select, button { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); }
+  label { display:flex; align-items:center; gap:5px; color:var(--muted); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; padding:12px 16px; align-items:start; }
+  .chat { background:light-dark(#ffffff, #1f1e1d); border:1px solid var(--line); border-radius:10px; padding:12px; min-width:0; }
+  .bubble { color:var(--muted); margin-bottom:8px; word-break:break-word; }
+  .bubble code { color:var(--text); }
+  iframe { width:100%; border:0; border-radius:8px; background:transparent; display:block; height:200px; max-height:560px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .panel h2 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 6px; }
+  .log { max-height:520px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+  .entry { border-left:3px solid var(--accent); padding:2px 0 2px 8px; }
+  .entry pre { margin:2px 0 0; white-space:pre-wrap; word-break:break-word; font:11px/1.4 ui-monospace, monospace; }
+  .entry .t { font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MCP Apps test host</h1>
+  <label>tool <select id="tool">
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option>
+  </select></label>
+  <label><input type="checkbox" id="modelContext"> host takes model context</label>
+  <label><input type="checkbox" id="telemetry"> analytics on</label>
+  <label>theme <select id="theme"><option>light</option><option>dark</option></select></label>
+  <button id="reload">Open</button>
+</header>
+<main>
+  <section class="chat">
+    <div class="bubble" id="bubble"></div>
+    <iframe id="app" title="App" sandbox="allow-scripts allow-same-origin"></iframe>
+  </section>
+  <aside class="panel"><h2>What the app sent</h2><div class="log" id="log"></div></aside>
+</main>
+<script>
+/*
+ * Plays the host side of the MCP Apps protocol (spec 2026-01-26) for the
+ * apps. Everything is set from the query string so a test can open the
+ * exact host it needs:
+ *   tool=search-assets|list-images|...   the tool the assistant called
+ *                                        (get-asset-details opens the details app)
+ *   args=<json>                          its arguments (default: /defaults)
+ *   modelContext=0                       host without ui/update-model-context
+ *   telemetry=off                        server started with analytics off
+ *   theme=dark                           host theme (default light)
+ */
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const config = {
+  tool: q.get("tool") || "search-assets",
+  args: null,
+  modelContext: q.get("modelContext") !== "0",
+  telemetry: q.get("telemetry") === "off" ? "off" : "on",
+  theme: q.get("theme") === "dark" ? "dark" : "light",
+};
+const frame = $("app");
+
+// Read by the tests: every JSON-RPC message from the app, and every analytics
+// request it tried to send.
+window.hostLog = [];
+window.analyticsEvents = [];
+
+$("tool").value = config.tool;
+$("modelContext").checked = config.modelContext;
+$("telemetry").checked = config.telemetry === "on";
+$("theme").value = config.theme;
+document.body.classList.toggle("dark", config.theme === "dark");
+$("reload").addEventListener("click", () => {
+  const p = new URLSearchParams({ tool: $("tool").value, theme: $("theme").value });
+  if (!$("modelContext").checked) p.set("modelContext", "0");
+  if (!$("telemetry").checked) p.set("telemetry", "off");
+  location.search = p.toString();
+});
+
+function log(title, body) {
+  const d = document.createElement("div"); d.className = "entry";
+  const t = document.createElement("div"); t.className = "t"; t.textContent = title; d.appendChild(t);
+  if (body != null) {
+    const pre = document.createElement("pre");
+    pre.textContent = typeof body === "string" ? body : JSON.stringify(body, null, 1);
+    d.appendChild(pre);
+  }
+  $("log").prepend(d);
+}
+
+function post(msg) { frame.contentWindow.postMessage(Object.assign({ jsonrpc: "2.0" }, msg), "*"); }
+
+function hostCapabilities() {
+  const caps = { openLinks: {}, serverTools: {}, message: { text: {} } };
+  if (config.modelContext) caps.updateModelContext = { text: {}, image: {} };
+  return caps;
+}
+
+function hostContext() {
+  return {
+    theme: config.theme,
+    displayMode: "inline",
+    availableDisplayModes: ["inline"],
+    safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+    styles: { variables: {
+      "--color-background-primary": "light-dark(#ffffff, #1f1e1d)",
+      "--color-background-secondary": "light-dark(#f5f4ee, #2b2a27)",
+      "--color-background-tertiary": "light-dark(#eceae1, #141413)",
+      "--color-text-primary": "light-dark(#141413, #faf9f5)",
+      "--color-text-secondary": "light-dark(#5e5d59, #c2c0b6)",
+      "--color-border-primary": "light-dark(#d9d6ca, #3d3d3a)",
+    } },
+  };
+}
+
+async function callTool(params) {
+  const r = await fetch("/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
+  return r.json();
+}
+
+window.addEventListener("message", async (ev) => {
+  if (ev.source !== frame.contentWindow) return;
+  const m = ev.data;
+  if (m && m.testHostAnalytics) {
+    window.analyticsEvents.push(m.testHostAnalytics);
+    log("analytics event (not sent)", decodeURIComponent(m.testHostAnalytics.split("?")[1] || "").replace(/&/g, "\n"));
+    return;
+  }
+  if (!m || m.jsonrpc !== "2.0" || !m.method) return;
+  window.hostLog.push({ method: m.method, params: m.params });
+  const reply = (result) => post({ id: m.id, result });
+  const fail = (message) => post({ id: m.id, error: { code: -32000, message } });
+
+  switch (m.method) {
+    case "ui/initialize":
+      return reply({
+        protocolVersion: "2026-01-26",
+        hostInfo: { name: "local-test-host", version: "0.0.1" },
+        hostCapabilities: hostCapabilities(),
+        hostContext: hostContext(),
+      });
+    case "ui/notifications/initialized": {
+      post({ method: "ui/notifications/tool-input", params: { arguments: config.args } });
+      const result = await callTool({ name: config.tool, arguments: config.args });
+      return post({ method: "ui/notifications/tool-result", params: result });
+    }
+    case "ui/notifications/size-changed":
+      // ?tall=1: grow with the app, as a chat does once the user expands it.
+      if (q.get("tall")) frame.style.maxHeight = "none";
+      frame.style.height = Math.max(120, m.params.height) + "px";
+      return;
+    case "tools/call":
+      log("tools/call " + m.params.name, m.params.arguments);
+      return reply(await callTool(m.params));
+    case "ui/message":
+      log("ui/message", (m.params.content || []).map((c) => c.type === "text" ? c.text : "[" + c.type + "]").join("\n"));
+      return reply({});
+    case "ui/update-model-context":
+      if (!config.modelContext) return fail("Method not supported by this host: " + m.method);
+      log("ui/update-model-context", (m.params.content || []).map((c) => c.type === "text" ? c.text : "[" + c.type + "]").join("\n"));
+      return reply({});
+    case "ui/open-link":
+      log("ui/open-link", m.params.url);
+      return reply({});
+    case "ui/request-display-mode":
+      return reply({ mode: "inline" });
+    default:
+      if (m.id != null) fail("Method not supported by this host: " + m.method);
+  }
+});
+
+(async function start() {
+  const defaults = await (await fetch("/defaults")).json();
+  config.args = q.get("args") ? JSON.parse(q.get("args")) : (defaults[config.tool] || {});
+  $("bubble").innerHTML = "The assistant called <code></code>";
+  $("bubble").querySelector("code").textContent = config.tool + " " + JSON.stringify(config.args);
+  const p = new URLSearchParams({ tool: config.tool, telemetry: config.telemetry });
+  frame.srcdoc = await (await fetch("/app?" + p)).text();
+})();
+</script>
+</body>
+</html>

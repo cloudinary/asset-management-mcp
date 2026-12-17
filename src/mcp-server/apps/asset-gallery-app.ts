@@ -3,20 +3,21 @@
  * gallery. Attached to list-images, list-videos, list-files, and
  * search-assets tools.
  *
- * Shares CLDS tokens, MCPApp client, helpers, and detail renderers
- * with the details app via app-shared.ts.
+ * Shares CLDS tokens, the MCPApp client and helpers with the other apps
+ * via app-shared.ts.
  */
 
 import {
   SHARED_CSS_TOKENS,
   SHARED_CSS_COMPONENTS,
+  SHARED_CSS_HOST_COLORS,
   SHARED_JS_ICONS,
   SHARED_JS_MCP_CLIENT,
   SHARED_JS_HELPERS,
-  SHARED_JS_TOOLTIPS,
   SHARED_JS_MODAL,
-  SHARED_JS_DETAIL_RENDERERS,
   SHARED_JS_HOST_CONTEXT,
+  SHARED_JS_ASSET_ACTIONS,
+  SHARED_JS_TELEMETRY,
 } from "./app-shared.js";
 import { injectToolName } from "./uri.js";
 
@@ -25,33 +26,33 @@ export function getAssetGalleryHtml(toolName?: string): string {
 }
 
 const GALLERY_CSS = /* css */ `
+/* Host colors come from SHARED_CSS_HOST_COLORS. */
+body { padding: 12px; }
+.icon-btn { border-color: var(--app-border); color: var(--app-text2); }
+.icon-btn:hover { background: var(--app-sunken); color: var(--app-text); }
+
 /* ── Header ── */
 .header {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: var(--cld-sp-sm);
+  margin-bottom: 16px;
 }
 .header-left { display: flex; align-items: center; gap: 10px; }
 .header h1 {
-  font-size: 13px; font-weight: 600; color: var(--cld-text);
+  font-size: 13px; font-weight: 600; color: var(--app-text);
 }
 .count-badge {
-  font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--cld-bg3);
+  font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--app-sunken);
   padding: 2px 8px; border-radius: 20px; font-weight: 500;
 }
-/* action-btn svg sizing */
-.action-btn svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-/* select bar svg */
-.bar-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-
 /* ── Grid ── */
 .grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--cld-sp-sm);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
 }
 
 /* ── Card ── */
 .card {
-  position: relative; background: var(--cld-bg2); border: 2px solid transparent;
+  position: relative; background: var(--app-surface); border: 2px solid transparent;
   border-radius: var(--cld-radius); overflow: hidden;
   transition: box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
   cursor: default; outline: none;
@@ -64,7 +65,7 @@ const GALLERY_CSS = /* css */ `
 
 /* Thumbnail */
 .thumb {
-  position: relative; width: 100%; aspect-ratio: 4/3; background: var(--cld-bg3);
+  position: relative; width: 100%; aspect-ratio: 4/3; background: var(--app-sunken);
   overflow: hidden; display: flex; align-items: center; justify-content: center;
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
@@ -72,11 +73,18 @@ const GALLERY_CSS = /* css */ `
 .thumb .badge {
   position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.65);
   color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
-  text-transform: uppercase; letter-spacing: 0.5px; backdrop-filter: blur(4px);
-  z-index: 2;
+  text-transform: uppercase; letter-spacing: 0.5px; z-index: 2;
 }
 .thumb .placeholder { color: var(--cld-text3); font-size: 28px; }
 .thumb .audio-placeholder { color: var(--cld-text3); font-size: 32px; font-weight: 700; }
+.thumb .lock-placeholder {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  color: var(--app-text2); font-size: 11px; font-weight: 600;
+}
+.thumb .lock-placeholder svg {
+  width: 26px; height: 26px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
 .thumb.link:hover { opacity: 0.9; }
 
 /* Selection checkbox */
@@ -93,72 +101,74 @@ const GALLERY_CSS = /* css */ `
 .card-check svg { width: 11px; height: 11px; opacity: 0; transition: opacity 0.18s; }
 .card.selected .card-check svg { opacity: 1; }
 
-/* Tags overlay on thumbnail */
-.tags-overlay {
-  position: absolute; top: 8px; right: 8px;
-  display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end;
-  opacity: 0; transition: opacity 0.18s; z-index: 4; pointer-events: none;
+/* Hover tools: "Send to chat" and the ⋮ menu */
+.card-tools {
+  position: absolute; top: 8px; right: 8px; display: flex; gap: 4px;
+  opacity: 0; transition: opacity 0.18s; z-index: 5;
 }
-.card:hover .tags-overlay { opacity: 1; }
-.tag-overlay {
-  font-size: 10px; color: white;
-  background: rgba(10, 12, 18, 0.55); padding: 2px 7px; border-radius: 20px;
-  backdrop-filter: blur(6px); font-weight: 600; letter-spacing: 0.02em;
+.card:hover .card-tools, .card:focus-within .card-tools, .card.menu-open .card-tools { opacity: 1; }
+.card:focus-within .card-check { opacity: 1; pointer-events: auto; cursor: pointer; }
+.card:focus-visible { border-color: var(--cld-accent); outline: 2px solid var(--cld-accent); outline-offset: 2px; }
+.tool-btn:focus-visible, .playable:focus-visible, .bar-btn:focus-visible, .icon-btn:focus-visible {
+  outline: 2px solid var(--cld-accent); outline-offset: 2px;
 }
-/* Floating action buttons */
-.card-actions {
-  position: absolute; bottom: 10px; left: 0; right: 0;
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  opacity: 0; transform: translateY(6px);
-  transition: opacity 0.18s, transform 0.18s; z-index: 5;
+.playable:focus-visible { outline-offset: -4px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
 }
-.card:hover .card-actions { opacity: 1; transform: translateY(0); }
-.action-btn {
-  height: 28px; padding: 0 11px; border-radius: 20px; border: none;
-  font-size: 11px; font-weight: 600; cursor: pointer;
-  display: flex; align-items: center; gap: 4px;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
-  white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-  font-family: inherit;
+.tool-btn {
+  width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.92); color: #111318;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.25); font-family: inherit;
 }
-.action-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
-.action-btn:active { transform: translateY(0); }
-.action-btn.act-original { background: rgba(255,255,255,0.92); color: #111318; backdrop-filter: blur(8px); }
-[data-theme="dark"] .action-btn.act-original { background: rgba(40,44,56,0.92); color: #e0e4ec; }
-.action-btn.act-optimized { background: var(--cld-accent); color: white; }
-.action-btn.act-download { background: rgba(10,12,18,0.7); color: white; backdrop-filter: blur(8px); padding: 0 9px; font-size: 13px; }
-[data-theme="dark"] .action-btn.act-download { background: rgba(255,255,255,0.2); }
+.tool-btn:hover { background: #fff; transform: scale(1.06); }
+[data-theme="dark"] .tool-btn { background: rgba(40,44,56,0.92); color: #e0e4ec; }
+.tool-btn svg, .bar-btn svg, .menu-item svg {
+  width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+}
 
-/* ── Info section ── */
-.info { padding: var(--cld-sp-xs) var(--cld-sp-sm) var(--cld-sp-sm); }
-.info .name {
-  font-size: 13px; font-weight: 600; color: var(--cld-text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px;
-}
-.info .name .link { color: inherit; text-decoration: none; }
-.info .name .link:hover { color: var(--cld-accent); text-decoration: underline; }
-.pills { display: flex; flex-wrap: wrap; gap: 4px; }
+/* ── Info section: the name only ── */
+.info { padding: 10px 12px 12px; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .pill {
-  font-size: 10px; color: var(--cld-text2); background: var(--cld-bg);
-  padding: 2px 7px; border-radius: 4px; border: 1px solid var(--cld-border); white-space: nowrap;
+  font-size: 10px; color: var(--app-text2); background: var(--app-bg);
+  padding: 2px 7px; border-radius: 4px; border: 1px solid var(--app-border); white-space: nowrap;
 }
-.tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tag {
   font-size: var(--cld-font-xxs); background: var(--cld-chip-tag-bg);
   color: var(--cld-chip-tag-fg); padding: 2px 7px; border-radius: var(--cld-radius-lg); font-weight: 500;
 }
-.tag-more { background: var(--cld-bg3); color: var(--cld-text3); }
-.card-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.date { font-size: 10px; color: var(--cld-text3); }
-.details-link {
-  font-size: 11px; color: var(--cld-accent); cursor: pointer;
-  font-weight: 500; margin-left: auto;
+.tag-more { background: var(--app-sunken); color: var(--app-text2); }
+.date { font-size: 10px; color: var(--app-text2); margin-top: 8px; }
+.info .name {
+  font-size: 12px; font-weight: 500; color: var(--app-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.details-link:hover { text-decoration: underline; }
+
+/* ── Action menu ── */
+.menu {
+  position: absolute; z-index: 1000; min-width: 190px; max-width: 240px;
+  max-height: 320px; overflow-y: auto;
+  background: var(--app-bg); border: 1px solid var(--app-border);
+  border-radius: var(--cld-radius); padding: 4px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 6px 10px; border: none; background: none; border-radius: var(--cld-radius-sm);
+  font-size: 12px; color: var(--app-text); text-align: left; cursor: pointer;
+  font-family: inherit; white-space: nowrap;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
+.menu-sep { height: 1px; background: var(--app-border); margin: 4px 0; }
 
 /* ── Skeleton loading ── */
 .skeleton {
-  background: linear-gradient(90deg, var(--cld-bg3) 25%, var(--cld-bg4) 50%, var(--cld-bg3) 75%);
+  background: linear-gradient(90deg, var(--app-sunken) 25%, var(--cld-bg4) 50%, var(--app-sunken) 75%);
   background-size: 200% 100%; animation: shimmer 1.4s infinite;
   border-radius: var(--cld-radius); aspect-ratio: 4/3;
 }
@@ -189,6 +199,12 @@ const GALLERY_CSS = /* css */ `
   opacity: 0; pointer-events: none; white-space: nowrap;
 }
 .select-bar-wrap.visible .select-bar { transform: translateY(0); opacity: 1; pointer-events: all; }
+.select-note {
+  font-size: 12px; color: rgba(255,255,255,0.7); margin-right: 8px;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.select-bar { max-width: calc(100% - 16px); }
+.select-bar > :not(.select-note) { flex-shrink: 0; }
 .select-count { font-size: 13px; font-weight: 600; margin-right: 8px; }
 .bar-btn {
   height: 36px; padding: 0 14px; border: none; border-radius: 30px;
@@ -203,6 +219,12 @@ const GALLERY_CSS = /* css */ `
 .bar-btn.bar-ghost { background: none; color: rgba(255,255,255,0.6); padding: 0 10px; }
 .bar-btn.bar-ghost:hover { color: white; }
 .bar-divider { width: 1px; height: 20px; background: rgba(255,255,255,0.15); margin: 0 4px; }
+/* "Send to chat" on a host that refuses app messages. aria-disabled, not
+ * disabled, so the button stays in the Tab order and a screen reader reaches
+ * the reason. */
+.tool-btn[aria-disabled="true"], .bar-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.tool-btn[aria-disabled="true"]:hover { transform: none; }
+.bar-btn.bar-primary[aria-disabled="true"]:hover { opacity: 0.45; }
 
 /* ── Toast ── */
 .gallery-toast {
@@ -214,7 +236,7 @@ const GALLERY_CSS = /* css */ `
   font-size: 12px; font-weight: 600;
   box-shadow: 0 4px 16px rgba(0,0,0,0.25);
   transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s;
-  z-index: 999; pointer-events: none;
+  z-index: 999; pointer-events: none; max-width: calc(100% - 40px);
 }
 .gallery-toast.show { transform: translateY(0); opacity: 1; }
 `;
@@ -222,85 +244,122 @@ const GALLERY_CSS = /* css */ `
 const GALLERY_JS = /* js */ `
 var LOG_PREFIX = "[gallery]";
 var MIN_HEIGHT = 120;
+var BODY_PADDING = 12;         // px around the gallery; matches the CSS
+var PAGE_SIZE = 30;            // assets per "Load more"
+var MAX_MESSAGE_ASSETS = 50;   // assets listed in one chat message
+var MAX_MESSAGE_CHARS = 7800;  // hosts cap the length of an app message
 var allResources = [];
 var lastCursor = null;
+var totalCount = null;         // search results only; list tools return no total
+var displayMode = "inline";
 var pendingCall = {
   name: (typeof window.__MCP_TOOL_NAME__ === "string" && window.__MCP_TOOL_NAME__) || null,
   args: null,
 };
 var selected = new Set();
-var app = new MCPApp({ name: "Cloudinary Asset Gallery", version: "1.0.0" });
+var app = new MCPApp({
+  name: "Cloudinary Asset Gallery",
+  version: "1.0.0",
+  appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+});
+// The gallery has no theme switch: it follows the host's theme, or the
+// system's when the host sends none. Drop a choice saved by older versions.
+renderThemeToggle = function() {};
 setupHostContext(app);
+_themeOverride = null;
+applyTheme();
 
-function optimizedUrl(url, resource) {
-  if (!url) return "";
-  if (resource && resource.resource_type === "raw") return url;
-  return insertTransformation(url, "f_auto,q_auto", resource) || url;
-}
-function downloadUrl(url, resource) {
-  if (!url) return "";
-  return insertTransformation(url, "fl_attachment", resource) || url;
-}
+var _sharedHostContextChanged = app.onhostcontextchanged;
+app.onhostcontextchanged = function(ctx) {
+  _sharedHostContextChanged(ctx);
+  // The shared handler sets the body padding to the safe-area insets alone,
+  // which is 0 on a desktop host. Keep the gallery's own padding on top.
+  if (ctx.safeAreaInsets) {
+    var s = ctx.safeAreaInsets;
+    document.body.style.padding = [s.top, s.right, s.bottom, s.left].map(function(v) {
+      return (BODY_PADDING + (v || 0)) + "px";
+    }).join(" ");
+  }
+  for (var k in ctx) app.hostContext[k] = ctx[k];
+  if (ctx.displayMode) applyDisplayMode(ctx.displayMode);
+};
+
+IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+
+// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted and
+// needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
 
 var _toastTimer;
-function showToast(msg) {
+function showToast(msg, ms) {
   var t = document.getElementById("gallery-toast");
   if (!t) return;
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(function() { t.classList.remove("show"); }, 2000);
+  _toastTimer = setTimeout(function() { t.classList.remove("show"); }, ms || 2000);
+}
+
+// ── Selection ──
+function selectedIndices() {
+  return Array.from(selected).sort(function(a, b) { return a - b; });
+}
+
+function assetNoun(indices) {
+  var rt = null, mixed = false;
+  indices.forEach(function(i) {
+    var r = allResources[i];
+    if (!r) return;
+    if (rt === null) rt = r.resource_type || "";
+    else if (rt !== (r.resource_type || "")) mixed = true;
+  });
+  var one = indices.length === 1;
+  if (mixed || !rt) return one ? "asset" : "assets";
+  if (rt === "image") return one ? "image" : "images";
+  if (rt === "video") return one ? "video" : "videos";
+  return one ? "file" : "files";
+}
+
+function allLoadedSelected() {
+  return allResources.length > 0 && selected.size === allResources.length;
 }
 
 function updateSelectBar() {
+  syncSelectionContext();
   var wrap = document.getElementById("select-bar-wrap");
   var countEl = document.getElementById("select-count");
   if (!wrap || !countEl) return;
-  var n = selected.size;
-  countEl.textContent = n + " selected";
+  var indices = selectedIndices();
+  var n = indices.length;
+  var label = n + " " + assetNoun(indices) + " selected";
+  if (allLoadedSelected() && totalCount != null && totalCount > n) {
+    label = n + " of " + totalCount + " " + assetNoun(indices) + " selected";
+  }
+  countEl.textContent = label;
   wrap.classList.toggle("visible", n > 0);
   var btn = document.getElementById("select-all-btn");
   if (btn) {
-    var visible = getVisibleIndices();
-    var allSelected = visible.length > 0 && visible.every(function(i) { return selected.has(i); });
-    btn.textContent = allSelected ? "Deselect all" : "Select all";
+    btn.textContent = allLoadedSelected()
+      ? "Deselect all"
+      : (lastCursor ? "Select " + allResources.length + " loaded" : "Select all");
   }
-  var optBtn = document.getElementById("bar-copy-optimized");
-  if (optBtn) {
-    var hasOptimizable = false;
-    selected.forEach(function(i) { var r = allResources[i]; if (r && r.resource_type !== "raw") hasOptimizable = true; });
-    optBtn.style.display = hasOptimizable ? "" : "none";
-  }
-}
-
-function getVisibleIndices() {
-  var visible = [];
-  for (var i = 0; i < allResources.length; i++) {
-    var card = document.getElementById("card-" + i);
-    if (card && card.style.display !== "none") visible.push(i);
-  }
-  return visible;
 }
 
 function toggleSelectAll() {
-  var visible = getVisibleIndices();
-  var allSelected = visible.length > 0 && visible.every(function(i) { return selected.has(i); });
-  if (allSelected) {
-    clearSelection();
-  } else {
-    for (var vi = 0; vi < visible.length; vi++) {
-      selected.add(visible[vi]);
-      var card = document.getElementById("card-" + visible[vi]);
-      if (card) card.classList.add("selected");
-    }
-    updateSelectBar();
+  if (allLoadedSelected()) { clearSelection(); return; }
+  trackAction("select_all", allResources.length);
+  for (var i = 0; i < allResources.length; i++) {
+    selected.add(i);
+    var card = document.getElementById("card-" + i);
+    if (card) { card.classList.add("selected"); card.setAttribute("aria-selected", "true"); }
   }
+  updateSelectBar();
 }
 
 function clearSelection() {
   selected.forEach(function(i) {
     var card = document.getElementById("card-" + i);
-    if (card) card.classList.remove("selected");
+    if (card) { card.classList.remove("selected"); card.setAttribute("aria-selected", "false"); }
   });
   selected.clear();
   updateSelectBar();
@@ -309,25 +368,38 @@ function clearSelection() {
 function toggleCard(idx) {
   var card = document.getElementById("card-" + idx);
   if (!card) return;
-  if (selected.has(idx)) {
-    selected.delete(idx);
-    card.classList.remove("selected");
-  } else {
-    selected.add(idx);
-    card.classList.add("selected");
-  }
+  var on = !selected.has(idx);
+  if (on) selected.add(idx); else selected.delete(idx);
+  card.classList.toggle("selected", on);
+  card.setAttribute("aria-selected", on ? "true" : "false");
   updateSelectBar();
 }
 
-function copyAssetUrl(type, idx) {
-  var r = allResources[idx];
-  if (!r) return;
-  var url = r.secure_url || r.url || "";
-  var copyUrl = type === "optimized" ? optimizedUrl(url, r) : url;
-  if (!copyUrl) return;
-  copyText(copyUrl).then(function() {
-    showToast(type === "optimized" ? "\\u2728 Optimized URL copied" : "URL copied");
+// ── Actions that run at once ──
+function copyUrls(indices, type) {
+  var urls = [];
+  indices.forEach(function(i) {
+    var r = allResources[i];
+    if (!r) return;
+    var url = r.secure_url || r.url || "";
+    if (url) urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
+  });
+  if (!urls.length) return;
+  trackAction(type === "optimized" ? "copy_optimized_url" : "copy_url", urls.length);
+  copyText(urls.join("\\n")).then(function() {
+    var what = type === "optimized" ? "Optimized URL" : "URL";
+    showToast(urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied");
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
+}
+
+function openInConsole(idx) {
+  var r = allResources[idx];
+  if (!r || !r.public_id) return;
+  trackAction("open_in_console", 1);
+  app._rpc("ui/open-link", { url: consoleUrl(r) }).catch(function(e) {
+    track("error", { error_code: "open_link_failed" });
+    showError("Open in Console Failed", e && e.message ? e.message : String(e));
+  });
 }
 
 function downloadOne(idx) {
@@ -336,29 +408,14 @@ function downloadOne(idx) {
   var url = r.secure_url || r.url || "";
   var dl = downloadUrl(url, r);
   if (!dl) return;
+  trackAction("download", 1);
   app._rpc("ui/open-link", { url: dl });
-  showToast("Downloading " + (r.display_name || r.filename || r.public_id || "asset"));
+  showToast("Downloading " + assetName(r));
 }
 
-function copySelectedUrls(type) {
-  var urls = [];
-  selected.forEach(function(i) {
-    var r = allResources[i];
-    if (!r) return;
-    var url = r.secure_url || r.url || "";
-    urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
-  });
-  if (!urls.length) return;
-  copyText(urls.join("\\n")).then(function() {
-    showToast(urls.length + " " + (type === "optimized" ? "optimized " : "") + "URLs copied");
-  }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
-}
-
-async function downloadSelected() {
-  if (selected.size === 0) return;
-
+async function downloadAssets(indices) {
   var picks = [];
-  selected.forEach(function(i) {
+  indices.forEach(function(i) {
     var r = allResources[i];
     if (r && r.public_id) picks.push(r);
   });
@@ -419,8 +476,538 @@ function unwrapApiError(raw) {
   return msg;
 }
 
+// ── Send to chat ──
+// The message is text only and visible to the user. It carries each asset's
+// own delivery URL and details, never a thumbnail URL.
+function assetEntry(r, n) {
+  var bits = [];
+  if (r.resource_type) bits.push(r.resource_type);
+  if (r.format) bits.push(r.format);
+  if (r.width && r.height) bits.push(r.width + "x" + r.height);
+  if (r.bytes) bits.push(fmtBytes(r.bytes));
+  var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
+  var url = r.secure_url || r.url || "";
+  if (url) s += "\\n   URL: " + url;
+  if (r.asset_id) s += "\\n   asset_id: " + r.asset_id;
+  if (r.public_id) s += "\\n   public_id: " + r.public_id;
+  return s;
+}
+
+function buildAssetMessage(indices, request) {
+  var n = indices.length;
+  var text = request || (n === 1 ? "Selected Cloudinary asset:" : "Selected Cloudinary assets (" + n + "):");
+  var listed = 0;
+  for (var k = 0; k < n && listed < MAX_MESSAGE_ASSETS; k++) {
+    var r = allResources[indices[k]];
+    if (!r) continue;
+    var entry = "\\n\\n" + assetEntry(r, listed + 1);
+    if (text.length + entry.length > MAX_MESSAGE_CHARS) break;
+    text += entry;
+    listed++;
+  }
+  if (listed < n) text += "\\n\\n" + (n - listed) + " more selected assets are not listed.";
+  return text;
+}
+
+// Rules from Claude's docs for app messages
+// (https://claude.com/docs/connectors/building/mcp-apps/send-messages):
+// - Text blocks only. A picture can get the whole message refused.
+// - The host may answer only after the user allows or sends the message, so
+//   the wait is 60 seconds, and a timeout does not mean it was not sent.
+// - No retry in code: the host can refuse messages sent one after another.
+var MESSAGE_TIMEOUT_MS = 60000;
+var _sending = false;
+
+// A host can take ui/message without declaring hostCapabilities.message: the
+// MCP Apps spec (2026-01-26) does not list that capability, and the SDK sends
+// messages without checking it. So a missing capability proves nothing and
+// the button stays on. It turns grey only after the host answers that it has
+// no ui/message method at all.
+var SEND_OFF_REASON = "This chat does not accept messages from the app. Copy the URL and paste it into the chat.";
+var JSONRPC_METHOD_NOT_FOUND = -32601;
+var _messagesRefused = false;
+
+// Greys out every "Send to chat" control and points it at the reason, for the
+// mouse (title) and for a screen reader (aria-describedby).
+function applySendState() {
+  if (!_messagesRefused) return;
+  var els = document.querySelectorAll("#bar-send, [data-send]");
+  for (var i = 0; i < els.length; i++) {
+    els[i].setAttribute("aria-disabled", "true");
+    els[i].setAttribute("aria-describedby", "send-off-reason");
+    els[i].title = SEND_OFF_REASON;
+  }
+}
+
+function sendToChat(indices, request) {
+  // A greyed control does nothing, for a click and for Enter or Space alike.
+  if (_messagesRefused) return;
+  if (!indices.length || _sending) return;
+  // A short pause between sends; the button stays usable after it.
+  _sending = true;
+  setTimeout(function() { _sending = false; }, 3000);
+  var text = buildAssetMessage(indices, request);
+  trackAction("send_to_chat", indices.length);
+  showToast("Check the message box to send it");
+  app._rpc("ui/message", { role: "user", content: [{ type: "text", text: text }] }, MESSAGE_TIMEOUT_MS).then(function(res) {
+    if (res && res.isError) {
+      track("error", { error_code: "message_rejected" });
+      showError("Send to Chat Failed", "The assistant did not take the message. If another message is waiting in the message box, send or clear it, wait a moment and try again.");
+    }
+  }).catch(function(e) {
+    var msg = e && e.message ? e.message : "";
+    // No answer in time: the host can still have the message.
+    if (msg.indexOf("timeout") !== -1) return;
+    // The host has no ui/message: grey the button out and say why, with no
+    // red error. A denial (-32000) can be one-off, so it keeps the error.
+    if (e && e.code === JSONRPC_METHOD_NOT_FOUND) {
+      _messagesRefused = true;
+      applySendState();
+      track("error", { error_code: "message_unsupported" });
+      showToast(SEND_OFF_REASON, 6000);
+      return;
+    }
+    track("error", { error_code: "message_failed" });
+    // Always say what the user can do instead.
+    showError("Send to Chat Failed", (msg ? msg.replace(/[.!?]?$/, ".") : "This chat did not accept the message.") + " You can copy the URL and paste it into the chat.");
+  });
+}
+
+// ── Selection as model context ──
+// A host that supports ui/update-model-context keeps what the app sends and
+// adds it to the user's next message. The app sends the selected assets, with
+// a picture of the first few, each time the selection changes. The host keeps
+// only the latest update, so an empty selection is sent too.
+var MAX_CONTEXT_IMAGES = 4;
+var _contextTimer = null;
+var _contextSeq = 0;
+var _contextKey = "";
+
+function contextImage(r) {
+  return new Promise(function(resolve) {
+    var url = r.secure_url || r.url || "";
+    var src = "";
+    if (url && !isAudioResource(r)) {
+      if (r.resource_type === "image") src = insertTransformation(url, "c_limit,w_1024,h_1024,f_jpg,q_auto", r);
+      else if (r.resource_type === "video") src = thumbUrl(url, 800, 600, r);
+    }
+    if (!src) { resolve(null); return; }
+    // Drawn through a canvas: the app may load images from the delivery
+    // domain but not fetch them.
+    var img = new Image();
+    var timer = setTimeout(function() { resolve(null); }, 8000);
+    img.crossOrigin = "anonymous";
+    img.onload = function() {
+      clearTimeout(timer);
+      try {
+        var c = document.createElement("canvas");
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext("2d").drawImage(img, 0, 0);
+        var data = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+        resolve(data ? { type: "image", data: data, mimeType: "image/jpeg" } : null);
+      } catch (e) { resolve(null); }
+    };
+    img.onerror = function() { clearTimeout(timer); resolve(null); };
+    img.src = src;
+  });
+}
+
+function syncSelectionContext() {
+  var caps = (app.hostCapabilities || {}).updateModelContext;
+  if (!caps) return;
+  // Only a real change is sent; a fresh gallery with nothing selected is not.
+  var key = selectedIndices().map(function(i) { return (allResources[i] || {}).asset_id || i; }).join(",");
+  if (key === _contextKey) return;
+  _contextKey = key;
+  clearTimeout(_contextTimer);
+  _contextTimer = setTimeout(function() {
+    var seq = ++_contextSeq;
+    var indices = selectedIndices();
+    var text = indices.length
+      ? buildAssetMessage(indices, "The user selected " + (indices.length === 1 ? "this asset" : "these " + indices.length + " assets") + " in the Cloudinary gallery:")
+      : "No asset is selected in the Cloudinary gallery.";
+    var picks = caps.image ? indices.slice(0, MAX_CONTEXT_IMAGES).map(function(i) { return allResources[i]; }).filter(Boolean) : [];
+    Promise.all(picks.map(contextImage)).then(function(blocks) {
+      if (seq !== _contextSeq) return;
+      var images = blocks.filter(Boolean);
+      return app._rpc("ui/update-model-context", { content: [{ type: "text", text: text }].concat(images) });
+    }).catch(function(e) {
+      // The selection still works without it; "Send to chat" is the fallback.
+      console.warn("[gallery] model context update failed:", e && e.message ? e.message : e);
+    });
+  }, 400);
+}
+
+// ── Player ──
+// A video or audio asset plays in a dialog over the gallery.
+function playMedia(idx) {
+  var r = allResources[idx];
+  if (r) trackAction("play", 1);
+  if (!r) return;
+  var url = r.secure_url || r.url || "";
+  var sub = (r.format || "").toUpperCase();
+  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
+  if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
+
+  // An authenticated asset's own URL carries its signature, and an added
+  // transformation would break it: play it as is, with the signed thumbnail.
+  var auth = needsSignedThumb(r);
+  var src = auth ? url : mediaUrl(url, r);
+  var body = "";
+  if (isAudioResource(r)) {
+    var waveform = auth ? "" : thumbUrl(url, 560, 100, r);
+    body += '<div class="media-modal-audio-wrap">';
+    if (waveform) body += '<img src="' + esc(waveform) + '" alt="">';
+    body += '<audio controls autoplay preload="metadata" src="' + esc(src) + '"></audio>';
+    body += "</div>";
+  } else {
+    var poster = auth ? signedThumb(r) : thumbUrl(url, 600, 340, r);
+    body += '<video class="media-modal-video" controls autoplay preload="metadata"';
+    if (poster) body += ' poster="' + esc(poster) + '"';
+    body += '><source src="' + esc(src) + '"></video>';
+  }
+  openModal(modalHeader(assetName(r), url, sub, r), body);
+
+  // The player is a dialog: name it, move the focus into it, and give the
+  // focus back to the card when it closes.
+  var overlay = document.querySelector(".modal-overlay");
+  if (!overlay) return;
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "Player: " + assetName(r));
+  var closeBtn = overlay.querySelector(".modal-close");
+  if (closeBtn) {
+    if (!closeBtn.getAttribute("aria-label")) closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.focus();
+  }
+  var watcher = new MutationObserver(function() {
+    if (document.body.contains(overlay)) return;
+    watcher.disconnect();
+    setActiveCard(idx, true);
+  });
+  watcher.observe(document.body, { childList: true });
+}
+
+// ── Action menu ──
+// Only actions that run right away and change nothing: open, download, copy.
+// Edits, organizing and delete are not here: the user asks for them in the
+// conversation, with "Send to chat" to hand over the asset.
+// copyOnly is the selection bar's "Copy" button: the two URL choices, for
+// one asset or many. The bar has its own Download, and Open in Console is on
+// the card.
+// ── Keyboard and screen reader support ──
+// What a screen reader says for a card: the name, then the same details the
+// card shows.
+function cardLabel(r) {
+  var parts = [assetName(r)];
+  var kind = isAudioResource(r) ? "audio" : (r.resource_type || "");
+  if (r.format) parts.push(String(r.format).toUpperCase() + (kind ? " " + kind : ""));
+  else if (kind) parts.push(kind);
+  if (r.width && r.height) parts.push(r.width + " by " + r.height);
+  if (r.duration) parts.push(fmtDuration(r.duration));
+  if (r.bytes) parts.push(fmtBytes(r.bytes));
+  return parts.join(", ");
+}
+
+// One card at a time is in the Tab order, with its own buttons. Arrow keys
+// move between cards, so Tab leaves the grid in a few presses, not hundreds.
+var _activeCard = 0;
+function setActiveCard(idx, focus) {
+  var cards = document.querySelectorAll("#gallery-grid .card");
+  if (!cards.length) return;
+  if (idx < 0) idx = 0;
+  if (idx > cards.length - 1) idx = cards.length - 1;
+  _activeCard = idx;
+  for (var i = 0; i < cards.length; i++) {
+    var on = i === idx;
+    cards[i].setAttribute("tabindex", on ? "0" : "-1");
+    var inner = cards[i].querySelectorAll("[data-play], [data-send], [data-menu]");
+    for (var k = 0; k < inner.length; k++) inner[k].setAttribute("tabindex", on ? "0" : "-1");
+  }
+  if (focus) cards[idx].focus();
+}
+
+// Cards per row, read from the layout: the grid wraps by available width.
+function gridColumns() {
+  var cards = document.querySelectorAll("#gallery-grid .card");
+  if (cards.length < 2) return 1;
+  var top = cards[0].offsetTop, n = 1;
+  while (n < cards.length && cards[n].offsetTop === top) n++;
+  return n;
+}
+
+function moveCardFocus(idx, key) {
+  var last = allResources.length - 1, cols = gridColumns(), next = idx;
+  if (key === "ArrowRight") next = idx + 1;
+  else if (key === "ArrowLeft") next = idx - 1;
+  else if (key === "ArrowDown") next = idx + cols;
+  else if (key === "ArrowUp") next = idx - cols;
+  else if (key === "Home") next = 0;
+  else if (key === "End") next = last;
+  else return false;
+  if (next < 0 || next > last) {
+    // Down from the last full row lands on the last card.
+    if (key === "ArrowDown" && idx + cols > last && Math.floor(idx / cols) < Math.floor(last / cols)) next = last;
+    else return true;
+  }
+  setActiveCard(next, true);
+  return true;
+}
+
+function menuKeydown(e) {
+  if (!_menu) return;
+  var items = Array.prototype.slice.call(_menu.el.querySelectorAll(".menu-item"));
+  var at = items.indexOf(document.activeElement);
+  var to = -1;
+  if (e.key === "ArrowDown") to = (at + 1) % items.length;
+  else if (e.key === "ArrowUp") to = (at - 1 + items.length) % items.length;
+  else if (e.key === "Home") to = 0;
+  else if (e.key === "End") to = items.length - 1;
+  else if (e.key === "Tab") { e.preventDefault(); closeMenu(true); return; }
+  if (to < 0) return;
+  e.preventDefault();
+  items[to].focus();
+}
+
+// True when the host takes the selection as model context. The assistant then
+// knows what is selected, so "Send to chat" has nothing to add.
+function hostSeesSelection() {
+  return !!(app.hostCapabilities || {}).updateModelContext;
+}
+
+// Tells the user that a plain request in the conversation works. The host is
+// named only when it says who it is.
+function selectionHint() {
+  var hostName = String((app.hostInfo || {}).name || "");
+  var who = /claude/i.test(hostName) ? "Claude" : "The assistant";
+  return who + " can see your selection, just ask";
+}
+
+// The thumbnail failed: a placeholder takes its place.
+function thumbFailed(img) {
+  img.style.display = "none";
+  var thumbEl = img.parentElement;
+  var isAudio = img.getAttribute("data-audio") === "1";
+  var ph;
+  if (isRestricted(allResources[Number(img.getAttribute("data-idx"))])) {
+    // A restricted asset has no public preview. Say so, and drop the
+    // Play button: the player would fail the same way.
+    ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
+    var lockedCard = thumbEl.closest(".card");
+    if (lockedCard) lockedCard.setAttribute("aria-label", lockedCard.getAttribute("aria-label") + ", restricted, no preview");
+    var play = thumbEl.querySelector(".playable");
+    if (play) play.remove();
+  } else {
+    ph = isAudio
+      ? '<div class="audio-placeholder">\\u266B</div>'
+      : '<span class="placeholder">\\u{1F5BC}</span>';
+  }
+  thumbEl.insertAdjacentHTML("afterbegin", ph);
+}
+
+// ── Signed thumbnails ──
+// A thumbnail URL for an authenticated asset needs a signature, and only the
+// server holds the API secret. After each render the app asks the server once
+// for the cards still waiting. If the call or the image fails, the card shows
+// the lock.
+var SIGN_TOOL = "get-signed-thumbnails";
+var signedThumbs = {};   // thumbKey -> signed URL, or false when it can't be signed
+var _signInFlight = {};
+
+function thumbKey(r) {
+  return (r.asset_id || (r.resource_type + "/" + r.public_id)) + "@" + (r.version || "");
+}
+
+// The signed URL, "" while it's on its way, or false when it can't be had.
+function signedThumb(r) {
+  var s = signedThumbs[thumbKey(r)];
+  return s === undefined ? "" : s;
+}
+
+function applySignedThumbs() {
+  var imgs = document.querySelectorAll('.thumb img[data-sign="pending"]');
+  for (var i = 0; i < imgs.length; i++) {
+    var r = allResources[Number(imgs[i].getAttribute("data-idx"))];
+    var s = r ? signedThumbs[thumbKey(r)] : false;
+    if (s === undefined) continue;
+    imgs[i].removeAttribute("data-sign");
+    if (s) { imgs[i].hidden = false; imgs[i].src = s; }
+    else thumbFailed(imgs[i]);
+  }
+}
+
+function signPendingThumbs() {
+  applySignedThumbs();
+  var picks = [], seen = {};
+  for (var i = 0; i < allResources.length; i++) {
+    var r = allResources[i];
+    if (!needsSignedThumb(r)) continue;
+    var key = thumbKey(r);
+    if (key in signedThumbs || _signInFlight[key] || seen[key]) continue;
+    seen[key] = true;
+    picks.push(r);
+  }
+  if (!picks.length) return;
+  picks.forEach(function(p) { _signInFlight[thumbKey(p)] = true; });
+  app.callServerTool({
+    name: SIGN_TOOL,
+    arguments: { assets: picks.map(function(p) {
+      return {
+        public_id: p.public_id, resource_type: p.resource_type || "image", type: p.type,
+        version: p.version, format: p.format, is_audio: isAudioResource(p)
+      };
+    }) },
+  }).then(function(res) {
+    var data = ingestResult(res);
+    return data && Array.isArray(data.urls) ? data.urls : [];
+  }, function(e) {
+    console.warn(LOG_PREFIX, "signed thumbnails failed:", e && e.message ? e.message : e);
+    return [];
+  }).then(function(urls) {
+    picks.forEach(function(p, k) {
+      var key = thumbKey(p);
+      delete _signInFlight[key];
+      var u = urls[k];
+      signedThumbs[key] = typeof u === "string" && u.indexOf("https://") === 0 ? u : false;
+    });
+    applySignedThumbs();
+  });
+}
+
+// The asset as the tool returned it: one object for one asset, a list for
+// several. It holds the fields of the list or search result, not the full
+// details.
+function copyJson(indices) {
+  var rows = indices.map(function(i) { return allResources[i]; }).filter(Boolean);
+  if (!rows.length) return;
+  trackAction("copy_json", rows.length);
+  copyText(JSON.stringify(rows.length === 1 ? rows[0] : rows, null, 2)).then(function() {
+    showToast(rows.length === 1 ? "JSON copied" : "JSON of " + rows.length + " assets copied");
+  }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
+}
+
+function menuGroups(indices, copyOnly) {
+  function item(id, label) { return { id: id, label: label }; }
+  var optimizable = indices.some(function(i) {
+    return allResources[i] && allResources[i].resource_type !== "raw";
+  });
+
+  if (copyOnly) {
+    var plural = indices.length > 1 ? "s" : "";
+    var copy = [item("copy-original", "Original URL" + plural)];
+    if (optimizable) copy.push(item("copy-optimized", "Optimized URL" + plural));
+    copy.push(item("copy-json", "JSON"));
+    return [copy];
+  }
+
+  var r = allResources[indices[0]] || {};
+  var groups = [];
+  if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
+  var one = [];
+  if (r.secure_url || r.url) {
+    one.push(item("download", "Download"), item("copy-original", "Copy URL"));
+    if (optimizable) one.push(item("copy-optimized", "Copy optimized URL"));
+  }
+  one.push(item("copy-json", "Copy JSON"));
+  groups.push(one);
+  return groups;
+}
+
+function runAction(act, indices) {
+  if (act === "open") { openInConsole(indices[0]); return; }
+  if (act === "download") { downloadOne(indices[0]); return; }
+  if (act === "copy-original") { copyUrls(indices, "original"); return; }
+  if (act === "copy-optimized") { copyUrls(indices, "optimized"); return; }
+  if (act === "copy-json") { copyJson(indices); return; }
+}
+
+var _menu = null;
+function closeMenu(refocus) {
+  if (!_menu) return;
+  var m = _menu;
+  _menu = null;
+  m.el.remove();
+  if (m.card) m.card.classList.remove("menu-open");
+  m.anchor.setAttribute("aria-expanded", "false");
+  if (refocus && document.body.contains(m.anchor)) m.anchor.focus();
+}
+
+function openMenu(anchor, indices, copyOnly) {
+  var same = _menu && _menu.anchor === anchor;
+  closeMenu();
+  if (same || !indices.length) return;
+
+  var groups = menuGroups(indices, copyOnly);
+  var h = "";
+  for (var g = 0; g < groups.length; g++) {
+    if (g > 0) h += '<div class="menu-sep" role="separator"></div>';
+    for (var k = 0; k < groups[g].length; k++) {
+      var it = groups[g][k];
+      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '">';
+      h += '<span>' + esc(it.label) + '</span>';
+      h += '</button>';
+    }
+  }
+  var el = document.createElement("div");
+  el.className = "menu";
+  el.setAttribute("role", "menu");
+  el.setAttribute("aria-label", copyOnly ? "Copy" : "Actions");
+  el.innerHTML = h;
+  document.body.appendChild(el);
+
+  // Open below the button when it fits in the visible area, above otherwise.
+  var rect = anchor.getBoundingClientRect();
+  var mh = el.offsetHeight, mw = el.offsetWidth;
+  var below = rect.bottom + 4, above = rect.top - mh - 4;
+  var y = (below + mh <= window.innerHeight || above < 0) ? below : above;
+  var x = Math.max(4, Math.min(rect.right - mw, document.documentElement.clientWidth - mw - 4));
+  el.style.top = (y + window.scrollY) + "px";
+  el.style.left = (x + window.scrollX) + "px";
+
+  var card = anchor.closest(".card");
+  if (card) card.classList.add("menu-open");
+  anchor.setAttribute("aria-expanded", "true");
+  _menu = { el: el, anchor: anchor, card: card, indices: indices };
+
+  el.addEventListener("click", function(e) {
+    var item = e.target.closest("[data-act]");
+    if (!item || !_menu) return;
+    var picked = _menu.indices;
+    closeMenu(true);
+    runAction(item.dataset.act, picked);
+  });
+  el.addEventListener("keydown", menuKeydown);
+  var first = el.querySelector(".menu-item");
+  if (first) first.focus();
+}
+
+document.addEventListener("click", function(e) {
+  if (!_menu) return;
+  if (_menu.el.contains(e.target) || _menu.anchor.contains(e.target)) return;
+  closeMenu();
+});
+
+// ── Display mode ──
+// The host owns the full-screen control. The app only records the mode.
+function applyDisplayMode(mode) {
+  displayMode = mode;
+  document.documentElement.setAttribute("data-display", mode);
+}
+
+// ── Render ──
+function countLabel() {
+  var n = totalCount != null ? totalCount : allResources.length;
+  var plus = totalCount == null && lastCursor ? "+" : "";
+  return n + plus + (n === 1 && !plus ? " asset" : " assets");
+}
+
 function render() {
   var root = document.getElementById("app");
+  closeMenu();
+  if (!_renderTracked) {
+    _renderTracked = true;
+    track("rendered", { count_bucket: countBucket(allResources.length) });
+  }
 
   if (allResources.length === 0) {
     selected.clear();
@@ -429,43 +1016,48 @@ function render() {
   }
 
   var h = "";
+  var sees = hostSeesSelection();
 
   // Header
   h += '<div class="header">';
   h += '<div class="header-left">';
   h += '<h1>Results</h1>';
-  h += '<span class="count-badge" id="count-badge">' + allResources.length + (lastCursor ? "+" : "") + ' items</span>';
+  h += '<span class="count-badge" id="count-badge">' + countLabel() + '</span>';
   h += '</div>';
   h += '<div id="header-actions" style="display:flex;align-items:center;gap:8px">';
   h += '<button class="icon-btn" id="select-all-btn">Select all</button>';
-  h += '<button class="icon-btn icon-only" id="refresh-gallery" title="Refresh">' + IC.refresh + '</button>';
   h += '</div>';
   h += '</div>';
 
-  // Grid
-  h += '<div class="grid" id="gallery-grid">';
+  // Grid: thumbnail, name, format, dimensions, size, tags and date
+  h += '<div class="grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
   for (var i = 0; i < allResources.length; i++) {
     var r = allResources[i];
     var url = r.secure_url || r.url || "";
     var thumb = thumbUrl(url, 300, 225, r);
-    var name = r.display_name || r.filename || r.public_id || "unknown";
+    // An authenticated asset waits for its signed thumbnail, see signPendingThumbs.
+    var signedSrc = thumb && needsSignedThumb(r) ? signedThumb(r) : null;
+    var name = assetName(r);
+    var rt = r.resource_type || "";
+    var audio = isAudioResource(r);
+    var dur = r.duration ? fmtDuration(r.duration) : "";
     var fmt = (r.format || "").toUpperCase();
     var dims = (r.width && r.height) ? r.width + "\\u00d7" + r.height : "";
     var size = r.bytes ? fmtBytes(r.bytes) : "";
     var date = fmtDate(r.created_at);
     var tags = r.tags || [];
-    var rt = r.resource_type || "";
-    var audio = isAudioResource(r);
-    var dur = r.duration ? fmtDuration(r.duration) : "";
 
-    h += '<div class="card" id="card-' + i + '">';
+    h += '<div class="card" id="card-' + i + '" tabindex="-1" role="option" aria-selected="false" aria-label="' + esc(cardLabel(r)) + '">';
     h += '<div class="thumb">';
     if (thumb) {
-      h += '<img src="' + esc(thumb) + '" alt="' + esc(name) + '" loading="lazy" data-audio="' + (audio ? "1" : "") + '">';
+      var imgAttrs = 'alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '"';
+      if (signedSrc === null) h += '<img src="' + esc(thumb) + '" ' + imgAttrs + '>';
+      else if (signedSrc) h += '<img src="' + esc(signedSrc) + '" ' + imgAttrs + '>';
+      else h += '<img hidden data-sign="pending" ' + imgAttrs + '>';
       if (audio) {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '"><div class="audio-icon">\\u266B</div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="audio-icon">\\u266B</div></div>';
       } else if (rt === "video") {
-        h += '<div class="thumb-overlay playable" data-play="' + i + '"><div class="play-icon"></div></div>';
+        h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="play-icon"></div></div>';
       }
       if (dur) h += '<div class="duration-badge">' + dur + "</div>";
     } else if (rt === "raw") {
@@ -474,112 +1066,95 @@ function render() {
       h += '<span class="placeholder">\\u{1F5BC}</span>';
     }
 
-    // Selection checkbox
     h += '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
 
-    // Tags overlay (capped at 3)
-    if (tags.length) {
-      var maxOverlay = 3;
-      h += '<div class="tags-overlay" id="tags-overlay-' + i + '">';
-      for (var ti = 0; ti < Math.min(tags.length, maxOverlay); ti++) h += '<span class="tag-overlay">' + esc(tags[ti]) + '</span>';
-      if (tags.length > maxOverlay) h += '<span class="tag-overlay" title="' + esc(tags.slice(maxOverlay).join(", ")) + '">+' + (tags.length - maxOverlay) + '</span>';
-      h += '</div>';
-    }
-
-    // Floating action buttons
-    if (url) {
-      h += '<div class="card-actions">';
-      h += '<button class="action-btn act-original" data-copy-original="' + i + '">Copy URL</button>';
-      if (rt !== "raw") h += '<button class="action-btn act-optimized" data-copy-optimized="' + i + '">' + IC.zap + ' Optimized</button>';
-      h += '<button class="action-btn act-download" data-download="' + i + '" title="Download">' + IC.arrowDown + '</button>';
-      h += '</div>';
-    }
-
+    h += '<div class="card-tools">';
+    if (!sees) h += '<button class="tool-btn" tabindex="-1" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
+    h += '<button class="tool-btn" tabindex="-1" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
+    h += '</div>';
     if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
     h += "</div>";
 
-    // Info section
     h += '<div class="info">';
-    h += '<div class="name" title="' + esc(name) + '">';
-    if (url) h += '<span class="link" data-url="' + esc(url) + '">' + esc(name) + "</span>";
-    else h += esc(name);
-    h += "</div>";
-
+    h += '<div class="name" title="' + esc(name) + '">' + esc(name) + "</div>";
     var pills = [];
     if (dims) pills.push(dims);
-    if (dur) pills.push(dur);
     if (size) pills.push(size);
     if (pills.length) {
       h += '<div class="pills">';
       for (var p = 0; p < pills.length; p++) h += '<span class="pill">' + pills[p] + "</span>";
       h += "</div>";
     }
-
     if (tags.length) {
       var maxTags = 3;
       h += '<div class="tags">';
       for (var t = 0; t < Math.min(tags.length, maxTags); t++) h += '<span class="tag">' + esc(tags[t]) + "</span>";
-      if (tags.length > maxTags) h += '<span class="tag tag-more" title="' + esc(tags.slice(maxTags).join(", ")) + '">+' + (tags.length - maxTags) + '</span>';
+      if (tags.length > maxTags) h += '<span class="tag tag-more" title="' + esc(tags.slice(maxTags).join(", ")) + '">+' + (tags.length - maxTags) + "</span>";
       h += "</div>";
     }
-
-    h += '<div class="card-footer">';
     if (date) h += '<div class="date">' + date + "</div>";
-    h += '<span class="details-link" data-idx="' + i + '">Details</span>';
     h += "</div>";
-
-    h += "</div></div>";
+    h += "</div>";
   }
   h += "</div>";
 
   if (lastCursor) {
-    h += '<div style="text-align:center;padding:16px 0;">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load More</button>';
+    // Space below the button: a host that cuts a tall app draws its own
+    // "show more" control over the bottom edge.
+    h += '<div style="text-align:center;padding:28px 0 28px;">';
+    h += '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
     h += "</div>";
   }
 
-  // Multi-select bar (sticky, in-flow wrapper so iframe sizing stays truthful)
+  // Selection bar (sticky, in-flow wrapper so iframe sizing stays truthful)
   h += '<div class="select-bar-wrap" id="select-bar-wrap">';
-  h += '<div class="select-bar" id="select-bar">';
-  h += '<span class="select-count" id="select-count">0 selected</span>';
+  h += '<div class="select-bar" id="select-bar" role="toolbar" aria-label="Selected assets">';
+  h += '<span class="select-count" id="select-count" role="status" aria-live="polite">0 selected</span>';
+  if (!sees) h += '<div class="bar-divider"></div>';
+  // Where the assistant already knows the selection, a short note takes the
+  // place of "Send to chat".
+  if (sees) h += '<span class="select-note" id="select-note" title="' + esc(selectionHint()) + '">' + esc(selectionHint()) + '</span>';
+  else h += '<button class="bar-btn bar-primary" id="bar-send">' + IC.chat + ' Send to chat</button>';
+  h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download</button>';
+  h += '<button class="bar-btn bar-secondary" data-menu="selection" aria-haspopup="menu" aria-expanded="false">' + IC.copy + ' Copy</button>';
   h += '<div class="bar-divider"></div>';
-  h += '<button class="bar-btn bar-primary" id="bar-copy-optimized" style="display:none">' + IC.zap + ' Copy Optimized</button>';
-  h += '<button class="bar-btn bar-secondary" id="bar-copy-original">Copy Original</button>';
-  h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download Selected</button>';
-  h += '<div class="bar-divider"></div>';
-  h += '<button class="bar-btn bar-ghost" id="bar-clear">' + IC.x + '</button>';
+  h += '<button class="bar-btn bar-ghost" id="bar-clear" title="Clear" aria-label="Clear selection">' + IC.x + '</button>';
   h += '</div>';
   h += '</div>';
 
   // Toast
-  h += '<div class="gallery-toast" id="gallery-toast"></div>';
+  h += '<div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
+  // Read as the description of a greyed "Send to chat"; hidden from view.
+  if (!sees) h += '<span id="send-off-reason" hidden>' + esc(SEND_OFF_REASON) + '</span>';
 
   root.innerHTML = h;
-  renderThemeToggle();
+  applySendState();
 
   // Re-apply selection state
   selected.forEach(function(i) {
     var card = document.getElementById("card-" + i);
-    if (card) card.classList.add("selected");
+    if (card) { card.classList.add("selected"); card.setAttribute("aria-selected", "true"); }
   });
   updateSelectBar();
+  setActiveCard(Math.min(_activeCard, allResources.length - 1), false);
 
   // Image error fallback
   var imgs = root.querySelectorAll(".thumb img");
   for (var ii = 0; ii < imgs.length; ii++) {
-    imgs[ii].addEventListener("error", function() {
-      this.style.display = "none";
-      var isAudio = this.getAttribute("data-audio") === "1";
-      var ph = isAudio
-        ? '<div class="audio-placeholder">\\u266B</div>'
-        : '<span class="placeholder">\\u{1F5BC}</span>';
-      this.parentElement.insertAdjacentHTML("afterbegin", ph);
-    });
+    imgs[ii].addEventListener("error", function() { thumbFailed(this); });
   }
+  signPendingThumbs();
 
   requestAnimationFrame(function() {
     app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));
   });
+}
+
+function cardIndex(el) {
+  var card = el && el.closest ? el.closest(".card") : null;
+  if (!card) return -1;
+  var idx = parseInt(card.id.replace("card-", ""), 10);
+  return isNaN(idx) ? -1 : idx;
 }
 
 // One-time event delegation (survives re-renders)
@@ -593,105 +1168,74 @@ function attachEvents() {
     var el = e.target;
     while (el && el !== root) {
       if (el.id === "load-more-btn") { loadMore(); return; }
-      if (el.id === "refresh-gallery") { refreshGallery(); return; }
+      if (el.dataset && el.dataset.play != null) { playMedia(parseInt(el.dataset.play, 10)); return; }
       if (el.id === "select-all-btn") { toggleSelectAll(); return; }
-      if (el.id === "bar-copy-optimized") { copySelectedUrls("optimized"); return; }
-      if (el.id === "bar-copy-original") { copySelectedUrls("original"); return; }
-      if (el.id === "bar-download") { downloadSelected(); return; }
-      if (el.id === "bar-clear") { clearSelection(); return; }
-      if (el.dataset && el.dataset.copyOriginal != null) {
-        e.stopPropagation();
-        copyAssetUrl("original", parseInt(el.dataset.copyOriginal, 10)); return;
-      }
-      if (el.dataset && el.dataset.copyOptimized != null) {
-        e.stopPropagation();
-        copyAssetUrl("optimized", parseInt(el.dataset.copyOptimized, 10)); return;
-      }
-      if (el.dataset && el.dataset.download != null) {
-        e.stopPropagation();
-        downloadOne(parseInt(el.dataset.download, 10)); return;
-      }
-      if (el.classList && el.classList.contains("card-check")) {
-        var cardEl = el.closest(".card");
-        if (cardEl) { var ci = parseInt(cardEl.id.replace("card-", ""), 10); if (!isNaN(ci)) toggleCard(ci); }
+      if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
+      if (el.id === "bar-download") {
+        var picks = selectedIndices();
+        if (picks.length === 1) downloadOne(picks[0]);
+        else { trackAction("download", picks.length); downloadAssets(picks); }
         return;
       }
-      if (el.dataset && el.dataset.play != null) {
-        playMedia(parseInt(el.dataset.play, 10)); return;
+      if (el.id === "bar-clear") { clearSelection(); return; }
+      if (el.dataset && el.dataset.send != null) {
+        sendToChat([parseInt(el.dataset.send, 10)]); return;
       }
-      if (el.classList && el.classList.contains("details-link") && el.dataset.idx != null) {
-        showDetails(parseInt(el.dataset.idx, 10)); return;
-      }
-      if (el.classList && el.classList.contains("link") && el.dataset.url) {
-        app._rpc("ui/open-link", { url: el.dataset.url }); return;
+      if (el.dataset && el.dataset.menu != null) {
+        var fromBar = el.dataset.menu === "selection";
+        var target = fromBar ? selectedIndices() : [parseInt(el.dataset.menu, 10)];
+        openMenu(el, target, fromBar); return;
       }
       if (el.classList && el.classList.contains("card")) {
-        var idx = parseInt(el.id.replace("card-", ""), 10);
-        if (!isNaN(idx)) toggleCard(idx);
+        var idx = cardIndex(el);
+        if (idx >= 0) toggleCard(idx);
         return;
       }
       el = el.parentElement;
     }
   });
-}
 
-function playMedia(idx) {
-  var r = allResources[idx];
-  if (!r) return;
+  // A double click opens the asset in the Console. The two clicks before it
+  // toggle the selection twice, so the selection ends as it started.
+  root.addEventListener("dblclick", function(e) {
+    if (e.target.closest && e.target.closest(".card-tools, .playable")) return;
+    var idx = cardIndex(e.target);
+    if (idx >= 0) openInConsole(idx);
+  });
 
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || r.filename || "Asset";
-  var sub = (r.format || "").toUpperCase();
-  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
-  if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
-
-  var header = modalHeader(name, url, sub, r);
-  var body = renderMediaModalBody(r);
-  openModal(header, body);
-}
-
-// Details modal (calls get-asset-details for full data)
-async function showDetails(idx) {
-  var r = allResources[idx];
-  if (!r) return;
-
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || r.filename || "Asset";
-  var sub = (r.format || "").toUpperCase();
-  if (r.width && r.height) sub += " \\u00b7 " + r.width + "\\u00d7" + r.height;
-  if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
-
-  var header = modalHeader(name, url, sub, r);
-  var loadingBody = '<div class="modal-loading"><div class="spinner"></div><div>Loading asset details\\u2026</div></div>';
-  openModal(header, loadingBody);
-
-  try {
-    var res = await app.callServerTool({
-      name: "get-asset-details",
-      arguments: { asset_id: r.asset_id },
-    });
-    var data = ingestResult(res);
-    if (data && !data._error && !data._truncated && !data._parseError) {
-      console.log(LOG_PREFIX, "details loaded for", r.asset_id);
-      var modalBody = document.querySelector(".modal-body");
-      if (modalBody) modalBody.innerHTML = renderFullDetails(data);
-    } else {
-      var errDetail = (data && data._message) ? data._message.substring(0, 300) : "Could not parse asset details from the server response.";
-      var mb = document.querySelector(".modal-body");
-      if (mb) mb.innerHTML = renderModalError("Unexpected Response", errDetail);
+  root.addEventListener("keydown", function(e) {
+    var t = e.target;
+    if (!t.classList) return;
+    // The Play overlay is not a real button, so it needs its own keys.
+    if (t.classList.contains("playable") && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      playMedia(parseInt(t.dataset.play, 10));
+      return;
     }
-  } catch (e) {
-    var errMsg = String(e && e.message ? e.message : e);
-    var isTimeout = errMsg.indexOf("timeout") !== -1 || errMsg.indexOf("Timeout") !== -1;
-    var title = isTimeout ? "Request Timed Out" : "Failed to Load Details";
-    var detail = isTimeout
-      ? "The server did not respond within " + (TOOL_CALL_TIMEOUT_MS / 1000) + "s. The MCP server may be overloaded or disconnected."
-      : errMsg;
-    console.error(LOG_PREFIX, "showDetails error:", errMsg);
-    var mb2 = document.querySelector(".modal-body");
-    if (mb2) mb2.innerHTML = renderModalError(title, detail);
-  }
+    if (!t.classList.contains("card")) return;
+    var idx = cardIndex(t);
+    if (idx < 0) return;
+    if (e.key === "Enter") { e.preventDefault(); openInConsole(idx); }
+    else if (e.key === " ") { e.preventDefault(); toggleCard(idx); }
+    else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      var more = t.querySelector("[data-menu]");
+      if (more) { e.preventDefault(); openMenu(more, [idx], false); }
+    }
+    else if (moveCardFocus(idx, e.key)) e.preventDefault();
+  });
+
+  // A click or a Tab into a card makes it the active one.
+  root.addEventListener("focusin", function(e) {
+    var idx = cardIndex(e.target);
+    if (idx >= 0 && idx !== _activeCard) setActiveCard(idx, false);
+  });
 }
+
+// ── Usage analytics ──
+// track, trackAction and countBucket come from SHARED_JS_TELEMETRY.
+var TRACK_APP = "asset-gallery";
+var TRACK_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
+var _renderTracked = false;
 
 // Bootstrap
 app.ontoolinput = function(params) {
@@ -714,15 +1258,20 @@ function resolveToolName(result) {
   return pendingCall.name;
 }
 
+function showFirstPage(data) {
+  allResources = data.resources;
+  lastCursor = data.next_cursor || null;
+  totalCount = typeof data.total_count === "number" ? data.total_count : null;
+  render(); attachEvents();
+}
+
 app.ontoolresult = function(result) {
   var data = ingestResult(result);
   var name = resolveToolName(result);
   if (name) pendingCall.name = name;
   if (data && data.resources) {
     console.log(LOG_PREFIX, "host result:", data.resources.length, "resources");
-    allResources = data.resources;
-    lastCursor = data.next_cursor || null;
-    render(); attachEvents();
+    showFirstPage(data);
     return;
   }
 
@@ -759,7 +1308,6 @@ function showFetchPrompt() {
   h += '<button class="prompt-btn prompt-btn-primary" id="fetch-direct-btn">Fetch Directly</button>';
   h += "</div></div>";
   root.innerHTML = h;
-  renderThemeToggle();
   document.getElementById("fetch-direct-btn").addEventListener("click", function() { fetchDirect(); });
 }
 
@@ -767,6 +1315,23 @@ function jsonArgs(src) {
   var a = {};
   for (var k in src) a[k] = src[k];
   return a;
+}
+
+// The next page keeps every argument of the original call (filters, sort,
+// fields) and changes only the cursor and the page size. A cursor sent alone
+// drops the filters, and the server answers with unfiltered assets.
+function nextPageArgs(name, cursor) {
+  var args = jsonArgs(pendingCall.args || {});
+  if (name === "search-assets") {
+    var request = jsonArgs(args.request || {});
+    request.next_cursor = cursor;
+    request.max_results = PAGE_SIZE;
+    args.request = request;
+  } else {
+    args.next_cursor = cursor;
+    args.max_results = PAGE_SIZE;
+  }
+  return args;
 }
 
 async function fetchDirect() {
@@ -778,6 +1343,7 @@ async function fetchDirect() {
   var args = jsonArgs(pendingCall.args || {});
   console.log(LOG_PREFIX, "fetchDirect ->", name);
 
+  closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching assets\\u2026</div>';
   requestAnimationFrame(function() {
     app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));
@@ -789,9 +1355,7 @@ async function fetchDirect() {
       showPersistentError("Error", data._message || JSON.stringify(data));
     } else if (data && data.resources) {
       console.log(LOG_PREFIX, "direct fetch:", data.resources.length, "resources");
-      allResources = data.resources;
-      lastCursor = data.next_cursor || null;
-      render(); attachEvents();
+      showFirstPage(data);
     } else {
       showPersistentError("No Data", "Server returned no assets.");
     }
@@ -807,9 +1371,8 @@ async function loadMore() {
     showError("Unknown Tool", "Could not determine which tool to call for pagination.");
     return;
   }
-  var args = name === "search-assets"
-    ? { request: { next_cursor: lastCursor } }
-    : { next_cursor: lastCursor };
+  var args = nextPageArgs(name, lastCursor);
+  trackAction("load_more", allResources.length);
 
   var btn = document.getElementById("load-more-btn");
   if (btn) { btn.textContent = "Loading\\u2026"; btn.disabled = true; }
@@ -820,33 +1383,42 @@ async function loadMore() {
     if (data && data.resources) {
       allResources = allResources.concat(data.resources);
       lastCursor = data.next_cursor || null;
+      if (typeof data.total_count === "number") totalCount = data.total_count;
+      var firstNew = allResources.length - data.resources.length;
       render(); attachEvents();
+      // The button that had the focus was redrawn. Put the focus on the
+      // first new card and tell a screen reader what arrived.
+      if (data.resources.length) {
+        setActiveCard(firstNew, true);
+        showToast(data.resources.length + " more loaded");
+      }
+      track("page_loaded", { count_bucket: countBucket(data.resources.length) });
     } else {
-      showError("No Data", "Server returned no additional assets.");
+      track("error", { error_code: "load_more_empty" });
+      showError("No Data", (data && data._message) || "Server returned no additional assets.");
+      if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
     }
   } catch (e) {
+    track("error", { error_code: "load_more_failed" });
     showError("Load More Failed", e && e.message ? e.message : String(e));
-    if (btn) { btn.textContent = "Load More"; btn.disabled = false; }
+    if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
   }
 }
 
-function refreshGallery() {
-  allResources = [];
-  lastCursor = null;
-  selected.clear();
-  fetchDirect();
-}
-
-
 document.addEventListener("keydown", function(e) {
   if (e.key === "Escape") {
-    if (document.querySelector(".modal-overlay")) { closeModal(); return; }
+    if (_menu) { closeMenu(true); return; }
+    // The player closes itself on Escape; keep the selection.
+    if (document.querySelector(".modal-overlay")) return;
     if (selected.size > 0) { clearSelection(); return; }
   }
 });
 
 app.connect().then(function() {
   console.log(LOG_PREFIX, "ready");
+  // The host sends its theme, style variables and display modes in the
+  // ui/initialize result; apply them the same way as a later change.
+  app.onhostcontextchanged(app.hostContext);
   setupResize(app, MIN_HEIGHT);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
@@ -863,6 +1435,7 @@ const ASSET_GALLERY_HTML = /* html */ `<!DOCTYPE html>
 <style>
 ${SHARED_CSS_TOKENS}
 ${SHARED_CSS_COMPONENTS}
+${SHARED_CSS_HOST_COLORS}
 ${GALLERY_CSS}
 </style>
 </head>
@@ -874,10 +1447,10 @@ ${GALLERY_CSS}
 ${SHARED_JS_ICONS}
 ${SHARED_JS_MCP_CLIENT}
 ${SHARED_JS_HELPERS}
-${SHARED_JS_TOOLTIPS}
 ${SHARED_JS_MODAL}
-${SHARED_JS_DETAIL_RENDERERS}
 ${SHARED_JS_HOST_CONTEXT}
+${SHARED_JS_ASSET_ACTIONS}
+${SHARED_JS_TELEMETRY}
 ${GALLERY_JS}
 </script>
 </body>

@@ -9,6 +9,8 @@ import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
 import { registerAppResources } from "./apps/extensions.js";
+import { tool$getSignedThumbnails } from "./apps/signed-thumbnails.js";
+import { isRemoteMCP } from "../hooks/runtimeMode.js";
 
 const TX_RULES_URL = "https://cloudinary.com/documentation/cloudinary_transformation_rules.md";
 
@@ -16,7 +18,17 @@ export function registerMCPExtensions(
   register: Register,
   mcpApps: McpApp[] = [],
 ): void {
-  registerAppResources(register, new Set(mcpApps));
+  const enabledApps = new Set(mcpApps);
+  registerAppResources(register, enabledApps);
+
+  // App-only tool for the gallery's thumbnails and the details screen's
+  // preview. Local mode only: a hosted server signs in with OAuth and has no
+  // API secret to sign with.
+  const appsThatSign = enabledApps.has("asset-gallery") ||
+    enabledApps.has("asset-details");
+  if (appsThatSign && !isRemoteMCP()) {
+    register.tool(tool$getSignedThumbnails);
+  }
 
   // Get transformation reference tool
   register.tool({

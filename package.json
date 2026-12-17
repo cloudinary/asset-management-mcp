@@ -20,6 +20,7 @@
     "mcpb:build": "bun i && bun src/mcp-server/build.mts --pack && tsc",
     "check": "npm run lint",
     "lint": "eslint --cache --max-warnings=0 src",
+    "test:apps": "npm run build && playwright test -c tests/apps",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
@@ -48,6 +49,7 @@
   "devDependencies": {
     "@anthropic-ai/mcpb": "^1.2.0",
     "@eslint/js": "^9.26.0",
+    "@playwright/test": "1.61.1",
     "@types/bun": "^1.2.13",
     "@types/express": "^5.0.1",
     "@types/node": "^20.19.0",

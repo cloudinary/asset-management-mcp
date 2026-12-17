@@ -1,0 +1,255 @@
+/*
+ * Fixed fake assets and the mock answers to the apps' tool calls.
+ *
+ * Every name, public ID and URL here is made up. The URLs point at the local
+ * host server, which draws the thumbnails, so nothing is fetched from
+ * Cloudinary and no account is needed.
+ */
+import { Buffer } from "node:buffer";
+
+export const CLOUD = "example-shop";
+export const CATALOG_TAG = "spring-catalog";
+
+const assetId = (i) => (0xa5500 + i).toString(16).padStart(32, "0");
+
+// The call the assistant "made" when the tests open the gallery.
+export const DEFAULT_ARGS = {
+  "search-assets": {
+    request: {
+      expression: `tags=${CATALOG_TAG}`,
+      max_results: 24,
+      sort_by: [{ created_at: "desc" }],
+    },
+  },
+  "list-images": { max_results: 10 },
+  "list-videos": { max_results: 10 },
+  "list-files": { max_results: 10 },
+  // The details screen opens on the asset with every kind of data.
+  "get-asset-details": { asset_id: assetId(60) },
+};
+
+// Thumbnails that answer with an error status, like a real failed preview.
+export const BROKEN_THUMBNAILS = [`${CATALOG_TAG}/linen-tote-bag`];
+
+// Delivery that needs an access token: every URL of these assets answers 401.
+export const TOKEN_ONLY = [`${CATALOG_TAG}/embargoed-lookbook`];
+
+const PRODUCTS = [
+  "Oak cutting board", "Copper kettle", "Wool throw blanket", "Glass carafe",
+  "Rattan basket", "Stoneware bowl", "Cotton apron", "Brass candle holder",
+  "Marble coaster set", "Bamboo utensil set", "Ceramic vase", "Leather notebook",
+  "Terracotta planter", "Enamel pitcher", "Woven placemat", "Cast iron skillet",
+  "Linen napkins", "Walnut serving tray", "Porcelain teapot", "Jute rug",
+  "Pine wall shelf", "Velvet cushion", "Steel water bottle", "Cork pin board",
+];
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+function asset(i, fields) {
+  const rt = fields.resource_type || "image";
+  const type = fields.type || "upload";
+  const version = 1767225600 + i * 3600;
+  // A raw asset's public ID already ends with its extension.
+  const file = rt === "raw" ? fields.public_id : `${fields.public_id}.${fields.format}`;
+  const sig = type === "authenticated" ? "s--Q2xkVGVzdA--/" : "";
+  return {
+    asset_id: assetId(i),
+    resource_type: rt,
+    type,
+    version,
+    created_at: new Date(Date.UTC(2026, 2, 1 + i, 9, 30)).toISOString(),
+    bytes: 48_000 + i * 7_919,
+    tags: [CATALOG_TAG],
+    // Path only: the server adds its own origin when it answers.
+    secure_url: `/${CLOUD}/${rt}/${type}/${sig}v${version}/${file}`,
+    ...fields,
+  };
+}
+
+function catalogAssets() {
+  const out = [
+    asset(0, { public_id: `${CATALOG_TAG}/blue-ceramic-mug`, display_name: "Blue ceramic mug", format: "jpg", width: 1600, height: 1200 }),
+    // Needs a signed URL, so its plain thumbnail fails: the gallery shows a lock.
+    asset(1, { public_id: `${CATALOG_TAG}/unreleased-desk-lamp`, display_name: "Unreleased desk lamp", format: "jpg", width: 1600, height: 1200, type: "authenticated" }),
+    // A normal asset whose thumbnail fails: no lock.
+    asset(2, { public_id: `${CATALOG_TAG}/linen-tote-bag`, display_name: "Linen tote bag", format: "png", width: 1200, height: 1200 }),
+    asset(3, { public_id: `${CATALOG_TAG}/walnut-chair-spin`, display_name: "Walnut chair spin", format: "mp4", resource_type: "video", width: 1920, height: 1080, duration: 14.2 }),
+    // A video asset with no dimensions is audio to the gallery.
+    asset(4, { public_id: `${CATALOG_TAG}/store-jingle`, display_name: "Store jingle", format: "mp3", resource_type: "video", is_audio: true, duration: 32.5 }),
+    asset(5, { public_id: `${CATALOG_TAG}/spring-price-list.csv`, display_name: "Spring price list", format: "csv", resource_type: "raw" }),
+  ];
+  PRODUCTS.forEach((name, k) => {
+    out.push(asset(6 + k, {
+      public_id: `${CATALOG_TAG}/${slug(name)}`,
+      display_name: name,
+      format: k % 3 === 0 ? "png" : "jpg",
+      width: 1200 + (k % 4) * 200,
+      height: 900 + (k % 3) * 150,
+    }));
+  });
+  return out;
+}
+
+// Assets outside the catalog. They show up only when a next-page call drops
+// the original filters, which is how the real API answers a lone cursor.
+function otherAssets() {
+  return ["Archived banner 2019", "Archived banner 2020", "Old logo draft", "Old logo final"].map((name, k) =>
+    asset(40 + k, {
+      public_id: `archive/${slug(name)}`,
+      display_name: name,
+      format: "jpg",
+      width: 1000,
+      height: 500,
+      tags: ["archive"],
+    }));
+}
+
+// ── Asset details ──────────────────────────────────────────────────
+// What get-asset-details returns for each asset the details tests open.
+const day = (d) => new Date(Date.UTC(2026, 2, d, 9, 30)).toISOString();
+
+function detailsAssets() {
+  const rich = asset(60, {
+    public_id: `${CATALOG_TAG}/oak-board-hero`,
+    display_name: "Oak board hero",
+    created_at: day(3),
+    format: "jpg",
+    width: 2400,
+    height: 1600,
+    bytes: 1_887_436,
+    asset_folder: CATALOG_TAG,
+    tags: [CATALOG_TAG, "kitchen", "hero"],
+    access_mode: "public",
+    version_id: "4f1d6c0b2a9e8d7c6b5a493827161504",
+    etag: "0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e",
+    filename: "oak-board-hero",
+    original_filename: "IMG_0412",
+    uploaded_at: day(3),
+    last_updated: { updated_at: day(15), tags_updated_at: day(12) },
+    context: { custom: { alt: "Oak board on a linen cloth", caption: "Spring kitchen line" } },
+    metadata: { campaign: "Spring 2026", product_sku: "OAK-0412", channels: ["web", "print"] },
+    image_metadata: { Make: "Example Camera", ExposureTime: "1/200", ColorSpace: "sRGB" },
+    colors: [["#E9D8D0", 48.2], ["#FBFAF7", 31], ["#D4BFB5", 12.4], ["#B9A79E", 6.1], ["#7A6A63", 2.3]],
+    predominant: { google: [["white", 52.1], ["brown", 30.2]] },
+    quality_score: 0.92,
+    quality_analysis: { focus: 0.88, noise: 0.95 },
+    accessibility_analysis: {
+      colorblind_accessibility_score: 0.88,
+      colorblind_accessibility_analysis: { distinct_edges: 0.9, distinct_colors: 0.7, most_indistinct_pair: ["#E9D8D0", "#FBFAF7"] },
+    },
+    moderation: [{ kind: "manual", status: "approved", updated_at: day(4) }],
+    info: { detection: { object_detection: { status: "complete" } } },
+    versions: [
+      { version_id: "v3-4f1d6c0b", version: 1773600000, format: "jpg", size: 1_887_436, time: day(15), restorable: true },
+      { version_id: "v2-9a8b7c6d", version: 1773100000, format: "jpg", size: 1_802_112, time: day(9), restorable: true },
+      { version_id: "v1-1e2d3c4b", version: 1772500000, format: "jpg", size: 1_790_004, time: day(3), restorable: false },
+    ],
+    derived: [
+      { transformation: "c_fill,w_1200,h_630,g_auto", format: "jpg", bytes: 217_088, id: "d1", secure_url: `/${CLOUD}/image/upload/c_fill,w_1200,h_630,g_auto/oak-board-hero.jpg` },
+      { transformation: "c_scale,w_800/f_auto,q_auto", format: "webp", bytes: 86_016, id: "d2", secure_url: `/${CLOUD}/image/upload/c_scale,w_800/f_auto,q_auto/oak-board-hero.webp` },
+      { transformation: "c_thumb,w_300,h_300,g_auto", format: "jpg", bytes: 18_432, id: "d3", secure_url: `/${CLOUD}/image/upload/c_thumb,w_300,h_300,g_auto/oak-board-hero.jpg` },
+      { transformation: "e_background_removal", format: "png", bytes: 1_153_434, id: "d4", secure_url: `/${CLOUD}/image/upload/e_background_removal/oak-board-hero.png` },
+    ],
+  });
+  // Only the basics: no analysis, no versions, no derived assets.
+  const plain = asset(61, {
+    public_id: `${CATALOG_TAG}/pine-shelf-plain`,
+    display_name: "Pine shelf plain",
+    format: "png",
+    width: 1200,
+    height: 900,
+    asset_folder: "",
+  });
+  // Needs a signed URL, so its plain preview fails.
+  const signed = asset(62, {
+    public_id: `${CATALOG_TAG}/prototype-lamp`,
+    display_name: "Prototype lamp",
+    format: "jpg",
+    width: 1600,
+    height: 1200,
+    type: "authenticated",
+  });
+  // Upload type, but delivery needs an access token.
+  const tokenOnly = asset(63, {
+    public_id: TOKEN_ONLY[0],
+    display_name: "Embargoed lookbook",
+    format: "jpg",
+    width: 1600,
+    height: 1200,
+    access_control: [{ access_type: "token" }],
+  });
+  const video = asset(64, {
+    public_id: `${CATALOG_TAG}/kettle-pour`,
+    display_name: "Kettle pour",
+    format: "mp4",
+    resource_type: "video",
+    width: 1920,
+    height: 1080,
+    duration: 14.2,
+    video: { codec: "h264", bit_rate: "4200000" },
+    audio: { codec: "aac", frequency: 48000, channels: 2 },
+  });
+  const signedVideo = asset(65, {
+    public_id: `${CATALOG_TAG}/prototype-lamp-spin`,
+    display_name: "Prototype lamp spin",
+    format: "mp4",
+    resource_type: "video",
+    width: 1920,
+    height: 1080,
+    duration: 9.5,
+    type: "authenticated",
+  });
+  return { rich, plain, signed, tokenOnly, video, signedVideo };
+}
+
+export const DETAILS = detailsAssets();
+
+export const CATALOG = catalogAssets();
+export const OTHERS = otherAssets();
+export const ALL_ASSETS = [...CATALOG, ...OTHERS];
+
+function matches(expression) {
+  let pool = ALL_ASSETS;
+  for (const m of expression.matchAll(/(tags|format|resource_type|type)\s*[:=]\s*([\w-]+)/g)) {
+    const [, field, value] = m;
+    pool = pool.filter((a) => (field === "tags" ? a.tags.includes(value) : a[field] === value));
+  }
+  return pool;
+}
+
+const encodeCursor = (offset) => Buffer.from(`offset:${offset}`).toString("base64");
+const decodeCursor = (c) => Number(Buffer.from(String(c), "base64").toString().split(":")[1]) || 0;
+
+function withOrigin(a, origin) {
+  return { ...a, secure_url: origin + a.secure_url };
+}
+
+/** Answers a tools/call the way the server would, from the fixtures. */
+export function mockToolCall(name, args, origin) {
+  if (name === "get-asset-details") {
+    const found = Object.values(DETAILS).find((a) => a.asset_id === args.asset_id);
+    if (!found) return { isError: true, content: [{ type: "text", text: `Resource not found - ${args.asset_id}` }] };
+    return { content: [{ type: "text", text: JSON.stringify(withOrigin(found, origin)) }] };
+  }
+  const isSearch = name === "search-assets";
+  const p = (isSearch ? args.request : args) || {};
+  let pool;
+  if (isSearch) pool = p.expression ? matches(p.expression) : ALL_ASSETS;
+  else if (name === "list-images") pool = ALL_ASSETS.filter((a) => a.resource_type === "image");
+  else if (name === "list-videos") pool = ALL_ASSETS.filter((a) => a.resource_type === "video");
+  else if (name === "list-files") pool = ALL_ASSETS;
+  else {
+    return { isError: true, content: [{ type: "text", text: `The test host has no mock for ${name}.` }] };
+  }
+  if (!isSearch && p.prefix) pool = pool.filter((a) => a.public_id.startsWith(p.prefix));
+  if (!isSearch && p.type) pool = pool.filter((a) => a.type === p.type);
+
+  const size = p.max_results ?? (isSearch ? 50 : 10);
+  const offset = p.next_cursor ? decodeCursor(p.next_cursor) : 0;
+  const page = pool.slice(offset, offset + size).map((a) => withOrigin(a, origin));
+  const next = offset + size < pool.length ? encodeCursor(offset + size) : undefined;
+  const body = isSearch
+    ? { total_count: pool.length, time: 12, resources: page, ...(next ? { next_cursor: next } : {}) }
+    : { resources: page, ...(next ? { next_cursor: next } : {}) };
+  return { content: [{ type: "text", text: JSON.stringify(body) }] };
+}
