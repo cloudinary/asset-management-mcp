@@ -205,6 +205,12 @@ body {
   opacity: 0; pointer-events: none; white-space: nowrap;
 }
 .select-bar-wrap.visible .select-bar { transform: translateY(0); opacity: 1; pointer-events: all; }
+.select-note {
+  font-size: 12px; color: rgba(255,255,255,0.7); margin-right: 8px;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.select-bar { max-width: calc(100% - 16px); }
+.select-bar > :not(.select-note) { flex-shrink: 0; }
 .select-count { font-size: 13px; font-weight: 600; margin-right: 8px; }
 .bar-btn {
   height: 36px; padding: 0 14px; border: none; border-radius: 30px;
@@ -364,6 +370,7 @@ function updateSelectBar() {
 
 function toggleSelectAll() {
   if (allLoadedSelected()) { clearSelection(); return; }
+  trackAction("select_all", allResources.length);
   for (var i = 0; i < allResources.length; i++) {
     selected.add(i);
     var card = document.getElementById("card-" + i);
@@ -401,6 +408,7 @@ function copyUrls(indices, type) {
     if (url) urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
   });
   if (!urls.length) return;
+  trackAction(type === "optimized" ? "copy_optimized_url" : "copy_url", urls.length);
   copyText(urls.join("\\n")).then(function() {
     var what = type === "optimized" ? "Optimized URL" : "URL";
     showToast(urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied");
@@ -410,7 +418,9 @@ function copyUrls(indices, type) {
 function openInConsole(idx) {
   var r = allResources[idx];
   if (!r || !r.public_id) return;
+  trackAction("open_in_console", 1);
   app._rpc("ui/open-link", { url: consoleUrl(r) }).catch(function(e) {
+    track("error", { error_code: "open_link_failed" });
     showError("Open in Console Failed", e && e.message ? e.message : String(e));
   });
 }
@@ -421,6 +431,7 @@ function downloadOne(idx) {
   var url = r.secure_url || r.url || "";
   var dl = downloadUrl(url, r);
   if (!dl) return;
+  trackAction("download", 1);
   app._rpc("ui/open-link", { url: dl });
   showToast("Downloading " + assetName(r));
 }
@@ -536,15 +547,18 @@ function sendToChat(indices, request) {
   _sending = true;
   setTimeout(function() { _sending = false; }, 3000);
   var text = buildAssetMessage(indices, request);
+  trackAction("send_to_chat", indices.length);
   showToast("Check the message box to send it");
   app._rpc("ui/message", { role: "user", content: [{ type: "text", text: text }] }, MESSAGE_TIMEOUT_MS).then(function(res) {
     if (res && res.isError) {
+      track("error", { error_code: "message_rejected" });
       showError("Send to Chat Failed", "The assistant did not take the message. If another message is waiting in the message box, send or clear it, wait a moment and try again.");
     }
   }).catch(function(e) {
     var msg = e && e.message ? e.message : "";
     // No answer in time: the host can still have the message.
     if (msg.indexOf("timeout") !== -1) return;
+    track("error", { error_code: "message_failed" });
     showError("Send to Chat Failed", msg || "This host does not accept messages from the app.");
   });
 }
@@ -618,6 +632,7 @@ function syncSelectionContext() {
 // A video or audio asset plays in a dialog over the gallery.
 function playMedia(idx) {
   var r = allResources[idx];
+  if (r) trackAction("play", 1);
   if (!r) return;
   var url = r.secure_url || r.url || "";
   var sub = (r.format || "").toUpperCase();
@@ -647,6 +662,20 @@ function playMedia(idx) {
 // copyOnly is the selection bar's "Copy" button: the two URL choices, for
 // one asset or many. The bar has its own Download, and Open in Console is on
 // the card.
+// True when the host takes the selection as model context. The assistant then
+// knows what is selected, so "Send to chat" has nothing to add.
+function hostSeesSelection() {
+  return !!(app.hostCapabilities || {}).updateModelContext;
+}
+
+// Tells the user that a plain request in the conversation works. The host is
+// named only when it says who it is.
+function selectionHint() {
+  var hostName = String((app.hostInfo || {}).name || "");
+  var who = /claude/i.test(hostName) ? "Claude" : "The assistant";
+  return who + " can see your selection, just ask";
+}
+
 // True when the asset's delivery URL needs a signature or an access token, so
 // a plain thumbnail URL fails.
 function isRestricted(r) {
@@ -664,6 +693,7 @@ function isRestricted(r) {
 function copyJson(indices) {
   var rows = indices.map(function(i) { return allResources[i]; }).filter(Boolean);
   if (!rows.length) return;
+  trackAction("copy_json", rows.length);
   copyText(JSON.stringify(rows.length === 1 ? rows[0] : rows, null, 2)).then(function() {
     showToast(rows.length === 1 ? "JSON copied" : "JSON of " + rows.length + " assets copied");
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
@@ -785,6 +815,10 @@ function countLabel() {
 function render() {
   var root = document.getElementById("app");
   closeMenu();
+  if (!_renderTracked) {
+    _renderTracked = true;
+    track("rendered", { count_bucket: countBucket(allResources.length) });
+  }
 
   if (allResources.length === 0) {
     selected.clear();
@@ -793,6 +827,7 @@ function render() {
   }
 
   var h = "";
+  var sees = hostSeesSelection();
 
   // Header
   h += '<div class="header">';
@@ -840,7 +875,7 @@ function render() {
     h += '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
 
     h += '<div class="card-tools">';
-    h += '<button class="tool-btn" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
+    if (!sees) h += '<button class="tool-btn" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
     h += '<button class="tool-btn" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
     h += '</div>';
     if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
@@ -881,8 +916,11 @@ function render() {
   h += '<div class="select-bar-wrap" id="select-bar-wrap">';
   h += '<div class="select-bar" id="select-bar">';
   h += '<span class="select-count" id="select-count">0 selected</span>';
-  h += '<div class="bar-divider"></div>';
-  h += '<button class="bar-btn bar-primary" id="bar-send">' + IC.chat + ' Send to chat</button>';
+  if (!sees) h += '<div class="bar-divider"></div>';
+  // Where the assistant already knows the selection, a short note takes the
+  // place of "Send to chat".
+  if (sees) h += '<span class="select-note" id="select-note" title="' + esc(selectionHint()) + '">' + esc(selectionHint()) + '</span>';
+  else h += '<button class="bar-btn bar-primary" id="bar-send">' + IC.chat + ' Send to chat</button>';
   h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download</button>';
   h += '<button class="bar-btn bar-secondary" data-menu="selection" aria-haspopup="menu" aria-expanded="false">' + IC.copy + ' Copy</button>';
   h += '<div class="bar-divider"></div>';
@@ -953,7 +991,8 @@ function attachEvents() {
       if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
       if (el.id === "bar-download") {
         var picks = selectedIndices();
-        if (picks.length === 1) downloadOne(picks[0]); else downloadAssets(picks);
+        if (picks.length === 1) downloadOne(picks[0]);
+        else { trackAction("download", picks.length); downloadAssets(picks); }
         return;
       }
       if (el.id === "bar-clear") { clearSelection(); return; }
@@ -990,6 +1029,63 @@ function attachEvents() {
     else if (e.key === " ") { e.preventDefault(); toggleCard(idx); }
   });
 }
+
+// ── Usage analytics ──
+// Anonymous usage events: which action ran, on which host. Every value is a
+// closed list or a bucket, plus the cloud name. No asset name, URL, tag,
+// search text or user detail is ever sent. The server bakes the settings in;
+// CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
+var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
+var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
+var KNOWN_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
+var KNOWN_MODES = ["inline", "fullscreen", "pip"];
+
+function hostBucket() {
+  var n = String((app.hostInfo || {}).name || "").toLowerCase();
+  if (n.indexOf("claude") !== -1) return "claude";
+  if (n.indexOf("chatgpt") !== -1 || n.indexOf("openai") !== -1) return "chatgpt";
+  if (n.indexOf("cursor") !== -1) return "cursor";
+  if (n.indexOf("vscode") !== -1 || n.indexOf("visual studio code") !== -1) return "vscode";
+  return "other";
+}
+
+function countBucket(n) {
+  if (!n) return "0";
+  if (n <= 10) return "1-10";
+  if (n <= 50) return "11-50";
+  return "51+";
+}
+
+// Never throws and never waits: a failed send is dropped.
+function track(event, fields) {
+  if (!TELEMETRY) return;
+  try {
+    var tool = pendingCall.name || "";
+    var p = {
+      event: event,
+      app: "asset-gallery",
+      tool: KNOWN_TOOLS.indexOf(tool) !== -1 ? tool : "other",
+      host: hostBucket(),
+      server_mode: TELEMETRY.serverMode === "hosted" ? "hosted" : "local",
+      app_version: String(TELEMETRY.appVersion || ""),
+      theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+      display_mode: KNOWN_MODES.indexOf(displayMode) !== -1 ? displayMode : "inline",
+      cloud_name: String(TELEMETRY.cloudName || "")
+    };
+    for (var k in (fields || {})) p[k] = fields[k];
+    var q = [];
+    for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
+    fetch(ANALYTICS_URL + "?" + q.join("&"), {
+      mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
+    }).catch(function() {});
+  } catch (e) { /* dropped */ }
+}
+
+function trackAction(action, count) {
+  track("action", { action: action, count_bucket: countBucket(count) });
+}
+
+var _renderTracked = false;
 
 // Bootstrap
 app.ontoolinput = function(params) {
@@ -1126,6 +1222,7 @@ async function loadMore() {
     return;
   }
   var args = nextPageArgs(name, lastCursor);
+  trackAction("load_more", allResources.length);
 
   var btn = document.getElementById("load-more-btn");
   if (btn) { btn.textContent = "Loading\\u2026"; btn.disabled = true; }
@@ -1138,11 +1235,14 @@ async function loadMore() {
       lastCursor = data.next_cursor || null;
       if (typeof data.total_count === "number") totalCount = data.total_count;
       render(); attachEvents();
+      track("page_loaded", { count_bucket: countBucket(data.resources.length) });
     } else {
+      track("error", { error_code: "load_more_empty" });
       showError("No Data", (data && data._message) || "Server returned no additional assets.");
       if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
     }
   } catch (e) {
+    track("error", { error_code: "load_more_failed" });
     showError("Load More Failed", e && e.message ? e.message : String(e));
     if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
   }

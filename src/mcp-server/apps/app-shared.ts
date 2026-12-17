@@ -700,6 +700,7 @@ class MCPApp {
     // Filled from the ui/initialize result; apps read display modes from it.
     this.hostContext = {};
     this.hostCapabilities = {};
+    this.hostInfo = {};
     this._id = 1;
     this._pending = new Map();
     this._timers = new Map();
@@ -741,6 +742,7 @@ class MCPApp {
     }, INIT_TIMEOUT_MS).then(function(res) {
       self.hostContext = (res && res.hostContext) || {};
       self.hostCapabilities = (res && res.hostCapabilities) || {};
+      self.hostInfo = (res && res.hostInfo) || {};
       console.log(LOG_PREFIX, "initialized, sending initialized notification");
       window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" }, "*");
     });

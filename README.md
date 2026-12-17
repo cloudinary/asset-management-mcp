@@ -177,6 +177,7 @@ The MCP server supports the following environment variables:
 | `CLOUDINARY_URL` | Complete Cloudinary URL (alternative to individual vars) | No |
 | `CLOUDINARY_COLLECT_HEADERS` | Collect API response headers (see below) | No |
 | `CLOUDINARY_MCP_APPS` | Override MCP Apps default (see [MCP Apps](#mcp-apps)) | No |
+| `CLOUDINARY_MCP_TELEMETRY` | Set to `off` to stop the MCP Apps from sending usage analytics (see [Usage analytics](#usage-analytics)) | No |
 
 ### CLOUDINARY_URL Format
 
@@ -248,6 +249,31 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 ```
 
 Precedence: CLI flag > environment variable > built-in default.
+
+#### Usage analytics
+
+The asset gallery app sends anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the app fails.
+
+Each event holds:
+
+- the event type (`rendered`, `action`, `page_loaded`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`
+- the app name, the tool that opened it, and the server version
+- the host (`claude`, `chatgpt`, `vscode`, `cursor` or `other`), the theme and the display mode
+- your cloud name
+- a size bucket (`0`, `1-10`, `11-50`, `51+`) and, for an error, a code from a fixed list
+
+The app never puts an asset name, public ID, URL, folder, tag, search text, error text, API key, user name or email in an event.
+
+Like any web request, the event reaches Cloudinary with the request's own details. The analytics server records the browser type and other request headers (never cookies), the country, and the IP address in an obfuscated form.
+
+To turn it off, set either variable before you start the server:
+
+```bash
+CLOUDINARY_MCP_TELEMETRY=off npx @cloudinary/asset-management-mcp start
+DO_NOT_TRACK=1 npx @cloudinary/asset-management-mcp start
+```
+
+When it is off, the app sends nothing and does not ask the host for network access.
 
 <!-- Start Authentication [security] -->
 

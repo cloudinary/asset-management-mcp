@@ -14,6 +14,12 @@ import { getAssetGalleryHtml } from "./asset-gallery-app.js";
 import { getAssetDetailsHtml } from "./asset-details-app.js";
 import { getAssetUploadHtml } from "./asset-upload-app.js";
 import type { McpApp } from "./config.js";
+import {
+  ANALYTICS_ORIGIN,
+  AppTelemetry,
+  injectTelemetry,
+  resolveAppTelemetry,
+} from "./telemetry.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
 const CSP_RESOURCE_DOMAINS = [
@@ -60,15 +66,23 @@ const APP_SPECS: readonly AppSpec[] = [
   },
 ];
 
-function appResourceContent(uri: URL, html: string) {
+function appResourceContent(uri: URL, html: string, telemetry: AppTelemetry) {
   return {
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: html,
+      text: injectTelemetry(html, telemetry),
       _meta: {
         ui: {
-          csp: { resourceDomains: CSP_RESOURCE_DOMAINS },
+          csp: {
+            resourceDomains: CSP_RESOURCE_DOMAINS,
+            // A host blocks every request from the app to an origin that is
+            // not listed here. The analytics origin is listed only when usage
+            // analytics is on.
+            ...(telemetry.enabled
+              ? { connectDomains: [ANALYTICS_ORIGIN] }
+              : {}),
+          },
           permissions: { clipboardWrite: {} },
         },
       },
@@ -100,7 +114,11 @@ export function registerAppResources(
       scopes: [],
       read: async (_client, uri, vars, _extra) => {
         const tool = String(vars["tool"] ?? "");
-        return appResourceContent(uri, spec.render(tool || undefined));
+        return appResourceContent(
+          uri,
+          spec.render(tool || undefined),
+          resolveAppTelemetry(),
+        );
       },
     });
   }
