@@ -1,0 +1,325 @@
+/*
+ * The asset gallery app, driven in a browser inside the local test host.
+ * Each test guards something that broke once or is costly to get wrong.
+ */
+import { test, expect, type FrameLocator, type Page } from "@playwright/test";
+import { ALL_ASSETS, DEFAULT_ARGS } from "./host/fixtures.mjs";
+
+type HostMessage = { method: string; params: any };
+
+declare global {
+  interface Window {
+    hostLog: HostMessage[];
+    analyticsEvents: string[];
+    __MCP_TELEMETRY__?: unknown;
+  }
+}
+
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+
+// Nothing may leave the machine: not an analytics event, not a request to
+// Cloudinary. The host page stubs analytics; this catches anything it misses.
+let leaks: string[] = [];
+test.beforeEach(async ({ context }) => {
+  leaks = [];
+  await context.route((url) => url.hostname !== "127.0.0.1", (route) => {
+    leaks.push(route.request().url());
+    return route.abort();
+  });
+});
+test.afterEach(() => {
+  expect(leaks, "requests that tried to leave the machine").toEqual([]);
+});
+
+async function openGallery(page: Page, params: Record<string, string> = {}) {
+  await page.goto("/?" + new URLSearchParams(params).toString());
+  const app = page.locator("#app").contentFrame();
+  await expect(app.locator("#gallery-grid .card").first()).toBeVisible();
+  return app;
+}
+
+function hostMessages(page: Page, method: string): Promise<HostMessage[]> {
+  return page.evaluate((m) => window.hostLog.filter((e) => e.method === m), method);
+}
+
+async function analyticsEvents(page: Page) {
+  const urls = await page.evaluate(() => window.analyticsEvents);
+  return urls.map((u) => {
+    expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
+    return Object.fromEntries(new URL(u).searchParams);
+  });
+}
+
+// What the first page's answer said the next cursor is.
+async function firstCursor(page: Page, name: string, args: unknown): Promise<string> {
+  const res = await page.request.post("/call", { data: { name, arguments: args } });
+  const body = JSON.parse((await res.json()).content[0].text);
+  expect(body.next_cursor).toBeTruthy();
+  return body.next_cursor;
+}
+
+// App-only tool the gallery calls to get signed thumbnails for authenticated assets.
+const SIGN_TOOL = "get-signed-thumbnails";
+
+const card = (app: FrameLocator, name: string) =>
+  app.getByRole("option", { name: new RegExp("^" + name) });
+
+test.describe("Load more", () => {
+  test("resends the original search arguments with the cursor", async ({ page }) => {
+    const original = DEFAULT_ARGS["search-assets"];
+    const app = await openGallery(page);
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(24);
+    const cursor = await firstCursor(page, "search-assets", original);
+
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+
+    const all = await hostMessages(page, "tools/call");
+    // The gallery also asks the server once to sign thumbnails for its
+    // authenticated assets, and for nothing else.
+    const signing = all.filter((c) => c.params.name === SIGN_TOOL);
+    expect(signing).toHaveLength(1);
+    expect(signing[0]!.params.arguments.assets.map((a: { type: string }) => a.type)).toEqual(["authenticated"]);
+    const calls = all.filter((c) => c.params.name !== SIGN_TOOL);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.params).toEqual({
+      name: "search-assets",
+      arguments: { request: { ...original.request, next_cursor: cursor, max_results: 30 } },
+    });
+    // A cursor sent alone would bring in assets outside the search.
+    await expect(app.getByText("Archived banner")).toHaveCount(0);
+    await expect(app.locator("#load-more-btn")).toHaveCount(0);
+  });
+
+  test("keeps a list tool's filters too", async ({ page }) => {
+    const args = { max_results: 10, prefix: "spring-catalog/" };
+    const app = await openGallery(page, { tool: "list-images", args: JSON.stringify(args) });
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(10);
+    const cursor = await firstCursor(page, "list-images", args);
+
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(27);
+
+    const calls = (await hostMessages(page, "tools/call")).filter((c) => c.params.name !== SIGN_TOOL);
+    expect(calls.map((c) => c.params)).toEqual([
+      { name: "list-images", arguments: { ...args, next_cursor: cursor, max_results: 30 } },
+    ]);
+  });
+});
+
+test.describe("Count badge and Select all", () => {
+  test("search results: the total is known", async ({ page }) => {
+    const app = await openGallery(page);
+    const badge = app.locator("#count-badge");
+    const selectAll = app.locator("#select-all-btn");
+    const count = app.locator("#select-count");
+
+    await expect(badge).toHaveText("30 assets");
+    await expect(selectAll).toHaveText("Select 24 loaded");
+    await selectAll.click();
+    await expect(selectAll).toHaveText("Deselect all");
+    await expect(count).toHaveText("24 of 30 assets selected");
+    await selectAll.click();
+    await expect(app.locator("#select-bar-wrap")).toBeHidden();
+    await expect(selectAll).toHaveText("Select 24 loaded");
+
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    await expect(badge).toHaveText("30 assets");
+    await expect(selectAll).toHaveText("Select all");
+    await selectAll.click();
+    await expect(count).toHaveText("30 assets selected");
+  });
+
+  test("list results: no total, so the badge shows a plus until the last page", async ({ page }) => {
+    const app = await openGallery(page, { tool: "list-images" });
+    const badge = app.locator("#count-badge");
+    const selectAll = app.locator("#select-all-btn");
+
+    await expect(badge).toHaveText("10+ assets");
+    await expect(selectAll).toHaveText("Select 10 loaded");
+    await selectAll.click();
+    await expect(app.locator("#select-count")).toHaveText("10 images selected");
+
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(31);
+    await expect(badge).toHaveText("31 assets");
+    await expect(selectAll).toHaveText("Select all");
+  });
+});
+
+test("a restricted asset with a failed thumbnail shows a lock; a normal one does not", async ({ page }) => {
+  const app = await openGallery(page);
+  const lamp = card(app, "Unreleased desk lamp");
+  const tote = card(app, "Linen tote bag");
+  const mug = card(app, "Blue ceramic mug");
+
+  await expect(lamp.locator(".lock-placeholder")).toBeVisible();
+  await expect(lamp.locator(".lock-placeholder")).toHaveText("Restricted");
+  await expect(lamp).toHaveAttribute("aria-label", /restricted, no preview$/);
+
+  await expect(tote.locator(".placeholder")).toBeVisible();
+  await expect(tote.locator(".lock-placeholder")).toHaveCount(0);
+  await expect(tote).not.toHaveAttribute("aria-label", /restricted/);
+
+  await expect(mug.locator("img")).toBeVisible();
+  await expect(mug.locator(".lock-placeholder, .placeholder")).toHaveCount(0);
+});
+
+test.describe("Selection and the host", () => {
+  test("a host that takes model context gets the selection, and there is no Send to chat", async ({ page }) => {
+    const app = await openGallery(page);
+    const mug = card(app, "Blue ceramic mug");
+    await mug.locator(".name").click();
+    await expect(mug).toHaveAttribute("aria-selected", "true");
+
+    await expect(app.locator("#select-note")).toHaveText("The assistant can see your selection, just ask");
+    await expect(app.locator("#bar-send")).toHaveCount(0);
+    await expect(app.locator("[data-send]")).toHaveCount(0);
+
+    await expect.poll(() => hostMessages(page, "ui/update-model-context")).toHaveLength(1);
+    const [update] = await hostMessages(page, "ui/update-model-context");
+    expect(update!.params.content[0].type).toBe("text");
+    expect(update!.params.content[0].text).toContain("The user selected this asset");
+    expect(update!.params.content[0].text).toContain("Blue ceramic mug");
+    expect(await hostMessages(page, "ui/message")).toEqual([]);
+  });
+
+  test("a host without it gets Send to chat, which sends a text-only ui/message", async ({ page }) => {
+    const app = await openGallery(page, { modelContext: "0" });
+    const mug = card(app, "Blue ceramic mug");
+    await mug.locator(".name").click();
+
+    await expect(app.locator("#bar-send")).toContainText("Send to chat");
+    await expect(app.locator("#select-note")).toHaveCount(0);
+    await expect(mug.locator("[data-send]")).toHaveCount(1);
+
+    await app.locator("#bar-send").click();
+    await expect.poll(() => hostMessages(page, "ui/message")).toHaveLength(1);
+    const [message] = await hostMessages(page, "ui/message");
+    const content: { type: string; text?: string }[] = message!.params.content;
+    expect(message!.params.role).toBe("user");
+    expect(content.length).toBeGreaterThan(0);
+    expect(content.every((c) => c.type === "text")).toBe(true);
+    const asset = ALL_ASSETS.find((a) => a.display_name === "Blue ceramic mug")!;
+    expect(content[0]!.text).toContain("Blue ceramic mug");
+    expect(content[0]!.text).toContain(asset.secure_url);
+
+    // Give a debounced context update time to show up, if one were sent.
+    await page.waitForTimeout(600);
+    expect(await hostMessages(page, "ui/update-model-context")).toEqual([]);
+  });
+});
+
+test("keyboard: arrows move between cards, one Tab stop, Shift+F10 opens the menu", async ({ page }) => {
+  const app = await openGallery(page);
+  const activeCards = app.locator('#gallery-grid .card[tabindex="0"]');
+  await expect(activeCards).toHaveCount(1);
+
+  // Tab enters the grid on one card, visits its own button, then leaves.
+  await app.locator("#select-all-btn").focus();
+  await page.keyboard.press("Tab");
+  await expect(app.locator("#card-0")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(app.locator("#card-0 [data-menu]")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(app.locator("#load-more-btn")).toBeFocused();
+
+  await app.locator("#card-0").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(app.locator("#card-1")).toBeFocused();
+  await expect(app.locator("#card-1")).toHaveAttribute("tabindex", "0");
+  await expect(app.locator("#card-0")).toHaveAttribute("tabindex", "-1");
+
+  // Cards per row come from the layout, the same way a user sees them.
+  const cols = await app.locator("#gallery-grid").evaluate((grid) => {
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>(".card"));
+    return cards.filter((c) => c.offsetTop === cards[0]!.offsetTop).length;
+  });
+  expect(cols).toBeGreaterThan(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(app.locator(`#card-${1 + cols}`)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(app.locator("#card-1")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(app.locator("#card-0")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(app.locator("#card-23")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(app.locator("#card-0")).toBeFocused();
+  await expect(activeCards).toHaveCount(1);
+
+  await page.keyboard.press("Shift+F10");
+  const menu = app.getByRole("menu", { name: "Actions" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(app.locator("#card-0 [data-menu]")).toBeFocused();
+  await expect(app.locator("#card-0 [data-menu]")).toHaveAttribute("aria-expanded", "false");
+});
+
+test.describe("Usage analytics", () => {
+  // Values from the fixtures that must never appear in an event.
+  const forbidden = [
+    ...new Set(ALL_ASSETS.flatMap((a) => [
+      a.display_name, a.public_id, a.asset_id, a.secure_url, ...a.tags,
+    ])),
+    DEFAULT_ARGS["search-assets"].request.expression,
+  ].map((s) => s.toLowerCase());
+
+  test("events fire for render and actions, and carry no asset details", async ({ page }) => {
+    const app = await openGallery(page);
+    await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["event"])).toContain("rendered");
+
+    await app.locator("#select-all-btn").click();
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["action"]))
+      .toEqual(expect.arrayContaining(["select_all", "load_more"]));
+
+    const events = await analyticsEvents(page);
+    for (const event of events) {
+      for (const [key, value] of Object.entries(event)) {
+        const v = String(value).toLowerCase();
+        for (const f of forbidden) expect(v.includes(f), `${key}=${value} holds "${f}"`).toBe(false);
+      }
+    }
+  });
+
+  test("with CLOUDINARY_MCP_TELEMETRY=off no event fires", async ({ page }) => {
+    const app = await openGallery(page, { telemetry: "off" });
+    expect(await app.locator("body").evaluate(() => window.__MCP_TELEMETRY__)).toEqual({ enabled: false });
+
+    await app.locator("#select-all-btn").click();
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    // Events are sent at once; a short wait covers any late one.
+    await page.waitForTimeout(500);
+    expect(await analyticsEvents(page)).toEqual([]);
+  });
+
+  test("the CSP lists the analytics origin only while analytics is on", async ({ request }) => {
+    const on = await (await request.get("/resource?tool=search-assets")).json();
+    const off = await (await request.get("/resource?tool=search-assets&telemetry=off")).json();
+    expect(on._meta.ui.csp.connectDomains).toEqual(["https://analytics-api.cloudinary.com"]);
+    expect(off._meta.ui.csp).not.toHaveProperty("connectDomains");
+    expect(off._meta.ui.csp.resourceDomains).toEqual(on._meta.ui.csp.resourceDomains);
+  });
+});
+
+test("gallery layout matches the light-theme snapshot", async ({ page }) => {
+  // Fonts render differently on each system and only a macOS snapshot is
+  // stored, so the comparison would fail elsewhere for no real reason.
+  test.skip(process.platform !== "darwin", "layout snapshot exists for macOS only");
+  const app = await openGallery(page, { theme: "light" });
+  await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toBeVisible();
+  await expect(card(app, "Linen tote bag").locator(".placeholder")).toBeVisible();
+  // Every thumbnail in view has finished loading or failing.
+  await expect.poll(() => app.locator("#gallery-grid").evaluate((grid) =>
+    Array.from(grid.querySelectorAll("img"))
+      .filter((img) => img.getBoundingClientRect().top < window.innerHeight)
+      .every((img) => img.complete))).toBe(true);
+
+  await expect(page.locator("#app")).toHaveScreenshot("gallery-light.png");
+});

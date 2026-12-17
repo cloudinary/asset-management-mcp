@@ -472,6 +472,22 @@ npm run build
 npm start
 ```
 
+### Browser Tests for the MCP Apps
+
+The tests in `tests/apps` open the built asset gallery in a local fake chat host and drive it with [Playwright](https://playwright.dev). They use fixed mock assets, so they need no Cloudinary account, and no request leaves your machine: analytics events are caught in the page and never sent.
+
+```bash
+# Once: download the browser (skip if Playwright's Chromium is already installed)
+npx playwright install chromium
+
+# Builds the server first, then runs the tests against bin/
+npm run test:apps
+```
+
+To look at the gallery yourself, run `node tests/apps/host/server.mjs` and open `http://127.0.0.1:4518`. The header switches the tool, the host's support for model context, analytics and the theme.
+
+The layout snapshot test runs on macOS only, where its stored image was made; other systems skip it. After an intended layout change, update the image with `npm run test:apps -- --update-snapshots` and check it before you commit it.
+
 ### Project Structure
 
 ```ini
@@ -499,6 +515,7 @@ asset-management-mcp/
 │   │       └── asset-upload-app.ts   # Upload UI
 │   ├── funcs/              # API function implementations
 │   └── models/             # Type definitions
+├── tests/apps/             # Browser tests for the MCP Apps (manual)
 ├── .github/
 │   └── workflows/          # CI/CD workflows
 └── .speakeasy/             # Speakeasy configuration

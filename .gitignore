@@ -16,3 +16,5 @@ bun.lock
 /node_modules
 .DS_Store
 *.mp4
+/tests/apps/test-results
+/tests/apps/playwright-report
