@@ -91,6 +91,14 @@ body {
 }
 .thumb .placeholder { color: var(--cld-text3); font-size: 28px; }
 .thumb .audio-placeholder { color: var(--cld-text3); font-size: 32px; font-weight: 700; }
+.thumb .lock-placeholder {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  color: var(--app-text2); font-size: 11px; font-weight: 600;
+}
+.thumb .lock-placeholder svg {
+  width: 26px; height: 26px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
 .thumb.link:hover { opacity: 0.9; }
 
 /* Selection checkbox */
@@ -272,6 +280,7 @@ app.onhostcontextchanged = function(ctx) {
 
 IC.more = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
 IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+IC.lock = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
 function assetName(r) {
@@ -638,6 +647,17 @@ function playMedia(idx) {
 // copyOnly is the selection bar's "Copy" button: the two URL choices, for
 // one asset or many. The bar has its own Download, and Open in Console is on
 // the card.
+// True when the asset's delivery URL needs a signature or an access token, so
+// a plain thumbnail URL fails.
+function isRestricted(r) {
+  if (!r) return false;
+  if (r.type === "authenticated" || r.type === "private") return true;
+  if (r.access_mode === "authenticated") return true;
+  return Array.isArray(r.access_control) && r.access_control.some(function(rule) {
+    return rule && rule.access_type !== "anonymous";
+  });
+}
+
 // The asset as the tool returned it: one object for one asset, a list for
 // several. It holds the fields of the list or search result, not the full
 // details.
@@ -804,7 +824,7 @@ function render() {
     h += '<div class="card" id="card-' + i + '" tabindex="0" role="option" aria-selected="false" aria-label="' + esc(name) + '">';
     h += '<div class="thumb">';
     if (thumb) {
-      h += '<img src="' + esc(thumb) + '" alt="" loading="lazy" data-audio="' + (audio ? "1" : "") + '">';
+      h += '<img src="' + esc(thumb) + '" alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '">';
       if (audio) {
         h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play"><div class="audio-icon">\\u266B</div></div>';
       } else if (rt === "video") {
@@ -887,11 +907,21 @@ function render() {
   for (var ii = 0; ii < imgs.length; ii++) {
     imgs[ii].addEventListener("error", function() {
       this.style.display = "none";
+      var thumbEl = this.parentElement;
       var isAudio = this.getAttribute("data-audio") === "1";
-      var ph = isAudio
-        ? '<div class="audio-placeholder">\\u266B</div>'
-        : '<span class="placeholder">\\u{1F5BC}</span>';
-      this.parentElement.insertAdjacentHTML("afterbegin", ph);
+      var ph;
+      if (isRestricted(allResources[Number(this.getAttribute("data-idx"))])) {
+        // A restricted asset has no public preview. Say so, and drop the
+        // Play button: the player would fail the same way.
+        ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
+        var play = thumbEl.querySelector(".playable");
+        if (play) play.remove();
+      } else {
+        ph = isAudio
+          ? '<div class="audio-placeholder">\\u266B</div>'
+          : '<span class="placeholder">\\u{1F5BC}</span>';
+      }
+      thumbEl.insertAdjacentHTML("afterbegin", ph);
     });
   }
 
