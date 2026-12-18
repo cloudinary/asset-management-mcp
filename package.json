@@ -25,8 +25,8 @@
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.1",
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@modelcontextprotocol/server": "2.3.1",
-    "@modelcontextprotocol/server-legacy": "2.3.1",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server-legacy": "2.5.0",
     "@stricli/core": "^1.1.2",
     "express": "^5.3.0",
     "zod": "^4.6.6"

@@ -22,13 +22,14 @@
     "collections",
     "mcp"
   ],
+  "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Cloudinary",
     "shortDescription": "Manage your images and videos",
     "longDescription": "Run your Cloudinary image and video library from ChatGPT. Ask in plain words: find an asset, resize it for every channel, tag it, share it.\n\nIn Cloudinary, an asset is more than a file. It carries its tags, its metadata, and its links to related assets. ChatGPT can check all of that before it acts, so it finds the right asset, keeps related ones together, and files new uploads in the right place.\n\nThings to ask for\n\n\"Search Cloudinary for the hero shots from our summer campaign.\" Search by tag, folder, or date.\n\"Resize this Cloudinary banner for Instagram, a product page, and an email header.\" One original, every size you need, each with its own link.\n\"Upload this image to Cloudinary from a link and tag it for the spring launch.\" New files land named, tagged, and in the right folder, so your team finds them later.\n\"In Cloudinary, link the cropped versions to the original product photo.\" Related assets stay connected, so finding one brings up the rest.\n\"Put the approved shots in a Cloudinary collection for the agency.\" Group assets and share them on a public page.\n\"Use Cloudinary to put this sneaker on a marble counter, then turn it into a short clip.\" Create images and videos with AI, saved straight to your library.\n\nResults show up in a visual gallery right in the chat, so you can browse and open an asset's details without leaving the conversation.\n\nBuilt for marketers, designers, and content teams who handle a lot of images and video. Sign in to your Cloudinary account, or create one, when you connect.",
     "developerName": "Cloudinary",
-    "category": "Creativity",
+    "category": "Developer Tools",
     "capabilities": [
       "Search your library by tag, folder, or date",
       "Resize, crop, and convert images and videos for any channel",

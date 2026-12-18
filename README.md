@@ -249,6 +249,12 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 
 Precedence: CLI flag > environment variable > built-in default.
 
+### Skills
+
+The server serves the [Cloudinary skills](https://github.com/cloudinary-devs/skills) through the MCP skills extension (`io.modelcontextprotocol/skills`), so hosts that support it can discover and load them from the server.
+
+The skills are named in `src/mcp-server/skills.json`. The build downloads their latest version and bundles it into the server, so a release carries the skills as they were when it was built.
+
 <!-- Start Authentication [security] -->
 
 ## Authentication
@@ -483,6 +489,8 @@ The ChatGPT plugin package lives in `plugins/cloudinary`:
 - `.codex-plugin/plugin.json`: listing text, starter prompts, review test cases and release notes
 - `.mcp.json`: the hosted MCP server and its OAuth settings
 - `assets/`: the plugin icon
+
+The build also adds the Cloudinary skills named in `src/mcp-server/skills.json`. They are not kept in this repo: the script downloads the latest version from [cloudinary-devs/skills](https://github.com/cloudinary-devs/skills) on every build and prints the commit it used.
 
 Build the ZIP to upload to the [ChatGPT plugin portal](https://platform.openai.com/plugins):
 
