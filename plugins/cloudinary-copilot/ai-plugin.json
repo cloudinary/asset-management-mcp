@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/plugin/v2.4/schema.json",
+  "schema_version": "v2.4",
+  "name_for_human": "Cloudinary",
+  "namespace": "cloudinary",
+  "description_for_human": "Find, transform, organize and create images and videos in your Cloudinary account.",
+  "description_for_model": "Use for any request about the user's Cloudinary media library: searching, uploading, tagging, organizing, transforming, sharing or generating images and videos, managing collections, and checking account usage.",
+  "privacy_policy_url": "https://cloudinary.com/privacy",
+  "legal_info_url": "https://cloudinary.com/tou",
+  "functions": [],
+  "runtimes": [
+    {
+      "type": "RemoteMCPServer",
+      "auth": {
+        "type": "OAuthPluginVault",
+        "reference_id": "${{CLOUDINARY_OAUTH_CONFIGURATION_ID}}"
+      },
+      "spec": {
+        "url": "https://asset-management.mcp.cloudinary.com/mcp"
+      },
+      "run_for_functions": ["*"]
+    }
+  ]
+}

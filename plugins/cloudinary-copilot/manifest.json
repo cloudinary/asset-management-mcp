@@ -1,0 +1,33 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.30/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.30",
+  "version": "1.0.0",
+  "id": "b12ab87f-9ee2-42e3-94bb-3c5985e21e16",
+  "developer": {
+    "name": "Cloudinary",
+    "websiteUrl": "https://cloudinary.com/",
+    "privacyUrl": "https://cloudinary.com/privacy",
+    "termsOfUseUrl": "https://cloudinary.com/tou"
+  },
+  "name": {
+    "short": "Cloudinary",
+    "full": "Cloudinary"
+  },
+  "description": {
+    "short": "Find, transform, organize and create images and videos in Cloudinary.",
+    "full": "Your whole media library, one conversation away.\n\nCloudinary is where thousands of brands store, manage and deliver their images and videos. Connect your account and run all of it by asking: find the right asset in seconds, get it in any size or format, and share it with a link that loads fast everywhere.\n\nThings to ask for\n\n\"Find the hero shots from our summer campaign.\" Search by tag, folder or date, or just describe what is in the picture.\n\"Make this banner fit Instagram, a product page and an email header.\" One original, every version you need, each with its own ready-to-share link.\n\"Add this image from a link and tag it for the spring launch.\" New files land organized: in the right folder, named, tagged and easy to find later.\n\"Put the approved shots in a collection for the agency.\" Group assets and share them through a public page.\n\"Show this product photo on a marble counter.\" Create new images with AI, from a description or from images you already have, saved straight to your library.\n\"Turn this still into a short clip.\" Bring an image to life as video.\n\"How much storage are we using?\" Check your usage at any time.\n\nBuilt for marketers, designers and developers who would rather ask than click. Sign in with your Cloudinary account to get started.\n\nImages and videos created with AI can be inaccurate or unexpected; review them before you use them. To report harmful AI-generated content, contact Cloudinary Support."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#3448C5",
+  "copilotAgents": {
+    "declarativeAgents": [
+      {
+        "id": "cloudinary",
+        "file": "declarativeAgent.json"
+      }
+    ]
+  }
+}
