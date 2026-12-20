@@ -59,6 +59,7 @@
  *   result=none                          send the tool input, but no result yet
  *   result=cancel                        cancel the call instead of answering
  *   modelContext=0                       host without ui/update-model-context
+ *   message=0                            host without ui/message
  *   telemetry=off                        server started with analytics off
  *   theme=dark                           host theme (default light)
  */
@@ -68,6 +69,7 @@ const config = {
   tool: q.get("tool") || "search-assets",
   args: null,
   modelContext: q.get("modelContext") !== "0",
+  message: q.get("message") !== "0",
   telemetry: q.get("telemetry") === "off" ? "off" : "on",
   theme: q.get("theme") === "dark" ? "dark" : "light",
   result: q.get("result") || "",
@@ -105,7 +107,8 @@ function log(title, body) {
 function post(msg) { frame.contentWindow.postMessage(Object.assign({ jsonrpc: "2.0" }, msg), "*"); }
 
 function hostCapabilities() {
-  const caps = { openLinks: {}, serverTools: {}, message: { text: {} } };
+  const caps = { openLinks: {}, serverTools: {} };
+  if (config.message) caps.message = { text: {} };
   if (config.modelContext) caps.updateModelContext = { text: {}, image: {} };
   return caps;
 }
@@ -143,7 +146,8 @@ window.addEventListener("message", async (ev) => {
   if (!m || m.jsonrpc !== "2.0" || !m.method) return;
   window.hostLog.push({ method: m.method, params: m.params });
   const reply = (result) => post({ id: m.id, result });
-  const fail = (message) => post({ id: m.id, error: { code: -32000, message } });
+  // JSON-RPC 2.0: -32601 is "Method not found".
+  const unsupported = () => post({ id: m.id, error: { code: -32601, message: "Method not supported by this host: " + m.method } });
 
   switch (m.method) {
     case "ui/initialize":
@@ -169,10 +173,11 @@ window.addEventListener("message", async (ev) => {
       log("tools/call " + m.params.name, m.params.arguments);
       return reply(await callTool(m.params));
     case "ui/message":
+      if (!config.message) return unsupported();
       log("ui/message", (m.params.content || []).map((c) => c.type === "text" ? c.text : "[" + c.type + "]").join("\n"));
       return reply({});
     case "ui/update-model-context":
-      if (!config.modelContext) return fail("Method not supported by this host: " + m.method);
+      if (!config.modelContext) return unsupported();
       log("ui/update-model-context", (m.params.content || []).map((c) => c.type === "text" ? c.text : "[" + c.type + "]").join("\n"));
       return reply({});
     case "ui/open-link":
@@ -181,7 +186,7 @@ window.addEventListener("message", async (ev) => {
     case "ui/request-display-mode":
       return reply({ mode: "inline" });
     default:
-      if (m.id != null) fail("Method not supported by this host: " + m.method);
+      if (m.id != null) unsupported();
   }
 });
 

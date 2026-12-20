@@ -41,7 +41,7 @@ var displayMode = "inline";
 var pendingCall = { name: "get-asset-details", args: null };
 var _renderTracked = false;
 
-var app = new MCPApp({ name: "Cloudinary Asset Details", version: "1.0.0" });
+var app = createApp({ name: "Cloudinary Asset Details", version: "1.0.0" });
 // No theme switch: the screen follows the host's theme, or the system's when
 // the host sends none, like the gallery.
 setupHostContext(app);
@@ -53,7 +53,7 @@ function renderPage(r) {
   showDetailsView(r);
   if (!_renderTracked) { _renderTracked = true; track("rendered", { count_bucket: countBucket(1) }); }
   requestAnimationFrame(function() {
-    app.reportSize(Math.max(contentHeight(), MIN_HEIGHT));
+    app.sendSizeChanged({ height: Math.max(contentHeight(), MIN_HEIGHT) });
   });
 }
 
@@ -89,7 +89,7 @@ async function fetchDirect() {
   closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching asset details\\u2026</div>';
   try {
-    showData(ingestResult(await app.callServerTool({ name: pendingCall.name, arguments: args })));
+    showData(ingestResult(await app.callServerTool({ name: pendingCall.name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS })));
   } catch (e) {
     showPersistentError("Fetch Failed", e && e.message ? e.message : String(e));
   }
@@ -113,11 +113,11 @@ app.ontoolresult = function(result) {
   showFetchPrompt();
 };
 
-app.connect().then(function() {
+app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
   // The host sends its theme and style variables in the ui/initialize
   // result; apply them the same way as a later change.
-  app.onhostcontextchanged(app.hostContext);
+  onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));

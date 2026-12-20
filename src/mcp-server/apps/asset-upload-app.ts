@@ -66,7 +66,7 @@ var pendingCall = { name: UPLOAD_TOOL, args: null };
 var screen = "loading";         // loading, stopped, done
 var _renderTracked = false;
 
-var app = new MCPApp({ name: "Cloudinary Upload", version: "1.0.0" });
+var app = createApp({ name: "Cloudinary Upload", version: "1.0.0" });
 // No theme switch: the screen follows the host's theme, like the other apps.
 setupHostContext(app);
 followHost(app, BODY_PADDING);
@@ -193,11 +193,11 @@ app.ontoolresult = function(result) {
   handleResult(ingestResult(result));
 };
 
-app.connect().then(function() {
+app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
   // The host sends its theme and style variables in the ui/initialize
   // result; apply them the same way as a later change.
-  app.onhostcontextchanged(app.hostContext);
+  onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));

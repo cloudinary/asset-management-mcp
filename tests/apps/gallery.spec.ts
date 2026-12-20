@@ -82,7 +82,10 @@ test.describe("Load more", () => {
     expect(signing[0]!.params.arguments.assets.map((a: { type: string }) => a.type)).toEqual(["authenticated"]);
     const calls = all.filter((c) => c.params.name !== SIGN_TOOL);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.params).toEqual({
+    // The SDK adds _meta.progressToken to a tool call; the test is about
+    // the tool and its arguments.
+    const { name, arguments: sent } = calls[0]!.params;
+    expect({ name, arguments: sent }).toEqual({
       name: "search-assets",
       arguments: { request: { ...original.request, next_cursor: cursor, max_results: 30 } },
     });
@@ -101,7 +104,7 @@ test.describe("Load more", () => {
     await expect(app.locator("#gallery-grid .card")).toHaveCount(27);
 
     const calls = (await hostMessages(page, "tools/call")).filter((c) => c.params.name !== SIGN_TOOL);
-    expect(calls.map((c) => c.params)).toEqual([
+    expect(calls.map((c) => ({ name: c.params.name, arguments: c.params.arguments }))).toEqual([
       { name: "list-images", arguments: { ...args, next_cursor: cursor, max_results: 30 } },
     ]);
   });
@@ -309,6 +312,23 @@ test.describe("Selection and the host", () => {
     expect(update!.params.content[0].text).toContain("The user selected this asset");
     expect(update!.params.content[0].text).toContain("Blue ceramic mug");
     expect(await hostMessages(page, "ui/message")).toEqual([]);
+  });
+
+  test("a host that answers ui/message with 'method not found' gets Send to chat greyed out, with the reason", async ({ page }) => {
+    const app = await openGallery(page, { modelContext: "0", message: "0" });
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    const send = app.locator("#bar-send");
+    await expect(send).not.toHaveAttribute("aria-disabled", "true");
+
+    await send.click();
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    await expect(send).toHaveAttribute("title", /does not accept messages from the app/);
+    // No red error: the toast says what to do instead.
+    await expect(app.locator("#error-toast")).toHaveCount(0);
+
+    // A greyed control sends nothing more.
+    await send.click({ force: true });
+    expect(await hostMessages(page, "ui/message")).toHaveLength(1);
   });
 
   test("a host without it gets Send to chat, which sends a text-only ui/message", async ({ page }) => {

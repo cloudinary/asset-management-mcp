@@ -3,6 +3,7 @@
  * Each export is a raw string fragment to be interpolated into the
  * final HTML template literal of each app.
  */
+import { APP_SDK_JS } from "./app-sdk-bundle.js";
 
 // ── CSS: CLDS Design Tokens (light + dark) ──────────────────────────
 export const SHARED_CSS_TOKENS = /* css */ `
@@ -271,99 +272,25 @@ var IC = {
 };
 `;
 
-// ── JS: MCPApp client class ─────────────────────────────────────────
+// ── JS: host bridge (the official MCP Apps SDK) ─────────────────────
+// APP_SDK_JS is @modelcontextprotocol/ext-apps, bundled at build time by
+// scripts/build-app-sdk.mjs. It defines window.McpApp, the SDK's App class.
 export const SHARED_JS_MCP_CLIENT = /* js */ `
+${APP_SDK_JS}
+
 var RPC_TIMEOUT_MS = 15000;
 var TOOL_CALL_TIMEOUT_MS = 30000;
 var INIT_TIMEOUT_MS = 10000;
 
-class MCPApp {
-  constructor(info) {
-    this.info = info;
-    this.ontoolresult = null;
-    this.ontoolinput = null;
-    this.ontoolcancelled = null;
-    this.onhostcontextchanged = null;
-    // Filled from the ui/initialize result; apps read display modes from it.
-    this.hostContext = {};
-    this.hostCapabilities = {};
-    this.hostInfo = {};
-    this._id = 1;
-    this._pending = new Map();
-    this._timers = new Map();
-  }
-  connect() {
-    console.log(LOG_PREFIX, "connecting…");
-    window.addEventListener("message", (ev) => {
-      const m = ev.data;
-      if (!m || m.jsonrpc !== "2.0") return;
-      if (m.method) console.log(LOG_PREFIX, "recv notification:", m.method);
-      else if (m.id != null) console.log(LOG_PREFIX, "recv response id=" + m.id);
+// The apps report their own height (setupResize) and register no tools of
+// their own, so the SDK's automatic resize and WebMCP bridge stay off.
+function createApp(info, capabilities) {
+  return new McpApp(info, capabilities || {}, { autoResize: false, webMcpBridge: false });
+}
 
-      if (m.method === "ui/notifications/tool-result" && this.ontoolresult)
-        this.ontoolresult(m.params);
-      else if (m.method === "ui/notifications/tool-input" && this.ontoolinput)
-        this.ontoolinput(m.params);
-      else if (m.method === "ui/notifications/tool-cancelled" && this.ontoolcancelled)
-        this.ontoolcancelled(m.params);
-      else if (m.method === "ui/notifications/host-context-changed" && this.onhostcontextchanged)
-        this.onhostcontextchanged(m.params);
-      else if (m.id != null && this._pending.has(m.id)) {
-        clearTimeout(this._timers.get(m.id));
-        this._timers.delete(m.id);
-        var cb = this._pending.get(m.id);
-        this._pending.delete(m.id);
-        if (m.error) {
-          console.warn(LOG_PREFIX, "rpc error id=" + m.id, m.error);
-          cb.reject(m.error);
-        } else {
-          cb.resolve(m.result);
-        }
-      }
-    });
-    var self = this;
-    return this._rpc("ui/initialize", {
-      protocolVersion: "2026-01-26",
-      appInfo: { name: this.info.name, version: this.info.version },
-      appCapabilities: this.info.appCapabilities || {},
-    }, INIT_TIMEOUT_MS).then(function(res) {
-      self.hostContext = (res && res.hostContext) || {};
-      self.hostCapabilities = (res && res.hostCapabilities) || {};
-      self.hostInfo = (res && res.hostInfo) || {};
-      console.log(LOG_PREFIX, "initialized, sending initialized notification");
-      window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" }, "*");
-    });
-  }
-  // timeoutMs is optional: an upload can take longer than other calls.
-  callServerTool(params, timeoutMs) {
-    console.log(LOG_PREFIX, "calling tool:", params.name);
-    return this._rpc("tools/call", params, timeoutMs || TOOL_CALL_TIMEOUT_MS);
-  }
-  _rpc(method, params, timeoutMs) {
-    var self = this;
-    var id = this._id++;
-    var ms = timeoutMs || RPC_TIMEOUT_MS;
-    console.log(LOG_PREFIX, "rpc →", method, "id=" + id, "timeout=" + ms + "ms");
-    return new Promise(function(resolve, reject) {
-      self._pending.set(id, { resolve: resolve, reject: reject });
-      var timer = setTimeout(function() {
-        if (self._pending.has(id)) {
-          self._pending.delete(id);
-          self._timers.delete(id);
-          var err = new Error("RPC timeout after " + ms + "ms: " + method + " (id=" + id + ")");
-          console.error(LOG_PREFIX, err.message);
-          reject(err);
-        }
-      }, ms);
-      self._timers.set(id, timer);
-      window.parent.postMessage({ jsonrpc: "2.0", id: id, method: method, params: params }, "*");
-    });
-  }
-  reportSize(height) {
-    window.parent.postMessage({
-      jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: height },
-    }, "*");
-  }
+// True when the SDK gave up waiting for the host's answer.
+function isTimeout(e) {
+  return !!e && e.code === "REQUEST_TIMEOUT";
 }
 `;
 
@@ -523,7 +450,7 @@ function showPersistentError(title, msg) {
   if (msg) h += '<div class="prompt-desc">' + esc(msg) + '</div>';
   h += '</div>';
   root.innerHTML = h;
-  requestAnimationFrame(function() { app.reportSize(document.documentElement.scrollHeight); });
+  requestAnimationFrame(function() { app.sendSizeChanged({ height: document.documentElement.scrollHeight }); });
 }
 
 function renderParamsList(args) {
@@ -554,7 +481,7 @@ function showReadyPrompt(pendingCall, fetchFn) {
   h += '</div>';
   root.innerHTML = h;
   document.getElementById("ready-fetch-btn").addEventListener("click", function() { fetchFn(); });
-  requestAnimationFrame(function() { app.reportSize(document.documentElement.scrollHeight); });
+  requestAnimationFrame(function() { app.sendSizeChanged({ height: document.documentElement.scrollHeight }); });
 }
 
 function showCancelledPrompt(pendingCall, fetchFn) {
@@ -570,7 +497,7 @@ function showCancelledPrompt(pendingCall, fetchFn) {
   h += '</div>';
   root.innerHTML = h;
   document.getElementById("cancelled-fetch-btn").addEventListener("click", function() { fetchFn(); });
-  requestAnimationFrame(function() { app.reportSize(document.documentElement.scrollHeight); });
+  requestAnimationFrame(function() { app.sendSizeChanged({ height: document.documentElement.scrollHeight }); });
 }
 
 function ingestResult(params) {
@@ -707,20 +634,28 @@ export const SHARED_JS_HOST_CONTEXT = /* js */ `
 // host sends none.
 var _hostTheme = null;
 
+// What the app does with the host's context: the one from ui/initialize and
+// each later change. followHost and the gallery add their own steps to it.
+var onHostContext = function() {};
+
 function applyTheme() {
   var effective = _hostTheme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   document.documentElement.setAttribute("data-theme", effective);
 }
 
 function setupHostContext(app) {
-  app.onhostcontextchanged = function(ctx) {
+  onHostContext = function(ctx) {
     if (ctx.theme) {
       _hostTheme = ctx.theme;
       applyTheme();
     }
     if (ctx.styles && ctx.styles.variables) {
       var vars = ctx.styles.variables;
-      for (var k in vars) document.documentElement.style.setProperty(k, vars[k]);
+      // The SDK lists every style variable of the spec and leaves the ones
+      // the host did not send undefined: set only the ones it sent.
+      for (var k in vars) {
+        if (vars[k] != null) document.documentElement.style.setProperty(k, vars[k]);
+      }
     }
     if (ctx.styles && ctx.styles.css && ctx.styles.css.fonts) {
       var el = document.getElementById("host-fonts");
@@ -734,6 +669,8 @@ function setupHostContext(app) {
     }
   };
 
+  app.onhostcontextchanged = function(ctx) { onHostContext(ctx); };
+
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function() {
     applyTheme();
   });
@@ -743,10 +680,10 @@ function setupHostContext(app) {
 
 // For an app with its own padding (details, upload): the shared handler sets
 // the padding to the safe-area insets alone, so keep the app's padding on top.
-// Also keeps app.hostContext and the app's displayMode up to date.
+// Also keeps the app's displayMode up to date.
 function followHost(app, bodyPadding) {
-  var shared = app.onhostcontextchanged;
-  app.onhostcontextchanged = function(ctx) {
+  var shared = onHostContext;
+  onHostContext = function(ctx) {
     shared(ctx);
     if (ctx.safeAreaInsets) {
       var s = ctx.safeAreaInsets;
@@ -754,7 +691,6 @@ function followHost(app, bodyPadding) {
         return (bodyPadding + (v || 0)) + "px";
       }).join(" ");
     }
-    for (var k in ctx) app.hostContext[k] = ctx[k];
     if (ctx.displayMode) displayMode = ctx.displayMode;
   };
 }
@@ -775,7 +711,7 @@ function setupResize(app, minHeight, measure) {
     cancelAnimationFrame(_raf);
     _raf = requestAnimationFrame(function() {
       var h = measure ? measure() : document.documentElement.scrollHeight;
-      app.reportSize(Math.max(h, minHeight));
+      app.sendSizeChanged({ height: Math.max(h, minHeight) });
     });
   }
   var ro = new ResizeObserver(report);
@@ -876,7 +812,7 @@ var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
 var KNOWN_MODES = ["inline", "fullscreen", "pip"];
 
 function hostBucket() {
-  var n = String((app.hostInfo || {}).name || "").toLowerCase();
+  var n = String((app.getHostVersion() || {}).name || "").toLowerCase();
   if (n.indexOf("claude") !== -1) return "claude";
   if (n.indexOf("chatgpt") !== -1 || n.indexOf("openai") !== -1) return "chatgpt";
   if (n.indexOf("cursor") !== -1) return "cursor";
@@ -1264,7 +1200,7 @@ function signPreview(r) {
         version: r.version, format: r.format, is_audio: isAudioResource(r)
       }]
     },
-  }).then(function(res) {
+  }, { timeout: TOOL_CALL_TIMEOUT_MS }).then(function(res) {
     var data = ingestResult(res);
     var u = data && Array.isArray(data.urls) ? data.urls[0] : null;
     return typeof u === "string" && u.indexOf("https://") === 0 ? u : "";
@@ -1704,7 +1640,7 @@ function copyAndSay(text, msg, action, anchor) {
 }
 
 function openLink(url) {
-  return app._rpc("ui/open-link", { url: url }).catch(function(e) {
+  return app.openLink({ url: url }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
     track("error", { error_code: "open_link_failed" });
     showError("Could Not Open the Link", e && e.message ? e.message : String(e));
   });
@@ -1825,7 +1761,7 @@ async function loadMoreDerived(btn) {
     var res = await app.callServerTool({
       name: "get-asset-details",
       arguments: { asset_id: r.asset_id, derived_next_cursor: cursor },
-    });
+    }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
     var more = data && Array.isArray(data.derived) ? data.derived : [];
     var list = document.getElementById("derived-list");

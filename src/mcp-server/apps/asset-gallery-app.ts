@@ -3,7 +3,7 @@
  * gallery. Attached to list-images, list-videos, list-files, and
  * search-assets tools.
  *
- * Shares CLDS tokens, the MCPApp client and helpers with the other apps
+ * Shares CLDS tokens, the host bridge (MCP Apps SDK) and helpers with the other apps
  * via app-shared.ts.
  */
 
@@ -261,17 +261,16 @@ var pendingCall = {
   args: null,
 };
 var selected = new Set();
-var app = new MCPApp({
-  name: "Cloudinary Asset Gallery",
-  version: "1.0.0",
-  appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-});
+var app = createApp(
+  { name: "Cloudinary Asset Gallery", version: "1.0.0" },
+  { availableDisplayModes: ["inline", "fullscreen"] }
+);
 // The gallery has no theme switch: it follows the host's theme, or the
 // system's when the host sends none.
 setupHostContext(app);
 
-var _sharedHostContextChanged = app.onhostcontextchanged;
-app.onhostcontextchanged = function(ctx) {
+var _sharedHostContextChanged = onHostContext;
+onHostContext = function(ctx) {
   _sharedHostContextChanged(ctx);
   // The shared handler sets the body padding to the safe-area insets alone,
   // which is 0 on a desktop host. Keep the gallery's own padding on top.
@@ -281,7 +280,6 @@ app.onhostcontextchanged = function(ctx) {
       return (BODY_PADDING + (v || 0)) + "px";
     }).join(" ");
   }
-  for (var k in ctx) app.hostContext[k] = ctx[k];
   if (ctx.displayMode) applyDisplayMode(ctx.displayMode);
 };
 
@@ -424,7 +422,7 @@ function openInConsole(idx) {
   var r = allResources[idx];
   if (!r || !r.public_id) return;
   trackAction("open_in_console", 1);
-  app._rpc("ui/open-link", { url: consoleUrl(r) }).catch(function(e) {
+  app.openLink({ url: consoleUrl(r) }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
     track("error", { error_code: "open_link_failed" });
     showError("Open in Console Failed", e && e.message ? e.message : String(e));
   });
@@ -438,7 +436,7 @@ function downloadOne(idx, skipped) {
   var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
   trackAction("download", 1);
-  app._rpc("ui/open-link", { url: dl });
+  app.openLink({ url: dl }, { timeout: RPC_TIMEOUT_MS });
   showToast("Downloading " + assetName(r) + skippedNote(skipped), toastTime(skipped));
 }
 
@@ -471,7 +469,7 @@ async function downloadAssets(indices, skipped) {
         resource_type: "all",
         RequestBody: requestBody,
       },
-    });
+    }, { timeout: TOOL_CALL_TIMEOUT_MS });
 
     var data = ingestResult(res);
     if (data && (data._error || data._parseError)) {
@@ -484,7 +482,7 @@ async function downloadAssets(indices, skipped) {
       return;
     }
     try { await copyText(archiveUrl); } catch (e) { /* ignore */ }
-    app._rpc("ui/open-link", { url: archiveUrl });
+    app.openLink({ url: archiveUrl }, { timeout: RPC_TIMEOUT_MS });
     showToast("Archive saved as raw in Cloudinary \\u2014 opening URL (" + picks.length + " asset" + (picks.length > 1 ? "s" : "") + ")" + skippedNote(skipped), toastTime(skipped));
   } catch (e) {
     showError("Archive Failed", unwrapApiError(e && e.message ? e.message : String(e)));
@@ -578,7 +576,7 @@ function sendToChat(indices, request) {
   var text = buildAssetMessage(indices, request);
   trackAction("send_to_chat", indices.length);
   showToast("Check the message box to send it");
-  app._rpc("ui/message", { role: "user", content: [{ type: "text", text: text }] }, MESSAGE_TIMEOUT_MS).then(function(res) {
+  app.sendMessage({ role: "user", content: [{ type: "text", text: text }] }, { timeout: MESSAGE_TIMEOUT_MS }).then(function(res) {
     if (res && res.isError) {
       track("error", { error_code: "message_rejected" });
       showError("Send to Chat Failed", "The assistant did not take the message. If another message is waiting in the message box, send or clear it, wait a moment and try again.");
@@ -586,7 +584,7 @@ function sendToChat(indices, request) {
   }).catch(function(e) {
     var msg = e && e.message ? e.message : "";
     // No answer in time: the host can still have the message.
-    if (msg.indexOf("timeout") !== -1) return;
+    if (isTimeout(e)) return;
     // The host has no ui/message: grey the button out and say why, with no
     // red error. A denial (-32000) can be one-off, so it keeps the error.
     if (e && e.code === JSONRPC_METHOD_NOT_FOUND) {
@@ -642,7 +640,7 @@ function contextImage(r) {
 }
 
 function syncSelectionContext() {
-  var caps = (app.hostCapabilities || {}).updateModelContext;
+  var caps = (app.getHostCapabilities() || {}).updateModelContext;
   if (!caps) return;
   // Only a real change is sent; a fresh gallery with nothing selected is not.
   var key = selectedIndices().map(function(i) { return (allResources[i] || {}).asset_id || i; }).join(",");
@@ -659,7 +657,7 @@ function syncSelectionContext() {
     Promise.all(picks.map(contextImage)).then(function(blocks) {
       if (seq !== _contextSeq) return;
       var images = blocks.filter(Boolean);
-      return app._rpc("ui/update-model-context", { content: [{ type: "text", text: text }].concat(images) });
+      return app.updateModelContext({ content: [{ type: "text", text: text }].concat(images) }, { timeout: RPC_TIMEOUT_MS });
     }).catch(function(e) {
       // The selection still works without it; "Send to chat" is the fallback.
       console.warn("[gallery] model context update failed:", e && e.message ? e.message : e);
@@ -801,13 +799,13 @@ function menuKeydown(e) {
 // True when the host takes the selection as model context. The assistant then
 // knows what is selected, so "Send to chat" has nothing to add.
 function hostSeesSelection() {
-  return !!(app.hostCapabilities || {}).updateModelContext;
+  return !!(app.getHostCapabilities() || {}).updateModelContext;
 }
 
 // Tells the user that a plain request in the conversation works. The host is
 // named only when it says who it is.
 function selectionHint() {
-  var hostName = String((app.hostInfo || {}).name || "");
+  var hostName = String((app.getHostVersion() || {}).name || "");
   var who = /claude/i.test(hostName) ? "Claude" : "The assistant";
   return who + " can see your selection, just ask";
 }
@@ -886,7 +884,7 @@ function signPendingThumbs() {
         version: p.version, format: p.format, is_audio: isAudioResource(p)
       };
     }) },
-  }).then(function(res) {
+  }, { timeout: TOOL_CALL_TIMEOUT_MS }).then(function(res) {
     var data = ingestResult(res);
     return data && Array.isArray(data.urls) ? data.urls : [];
   }, function(e) {
@@ -1184,7 +1182,7 @@ function render() {
   signPendingThumbs();
 
   requestAnimationFrame(function() {
-    app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));
+    app.sendSizeChanged({ height: Math.max(document.documentElement.scrollHeight, MIN_HEIGHT) });
   });
 }
 
@@ -1281,7 +1279,6 @@ var _renderTracked = false;
 
 // Bootstrap
 app.ontoolinput = function(params) {
-  if (params.name) pendingCall.name = params.name;
   if (params.arguments) pendingCall.args = params.arguments;
   showReadyPrompt(pendingCall, fetchDirect);
 };
@@ -1388,10 +1385,10 @@ async function fetchDirect() {
   closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching assets\\u2026</div>';
   requestAnimationFrame(function() {
-    app.reportSize(Math.max(document.documentElement.scrollHeight, MIN_HEIGHT));
+    app.sendSizeChanged({ height: Math.max(document.documentElement.scrollHeight, MIN_HEIGHT) });
   });
   try {
-    var res = await app.callServerTool({ name: name, arguments: args });
+    var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
     if (data && data._error) {
       showPersistentError("Error", data._message || JSON.stringify(data));
@@ -1420,7 +1417,7 @@ async function loadMore() {
   if (btn) { btn.textContent = "Loading\\u2026"; btn.disabled = true; }
 
   try {
-    var res = await app.callServerTool({ name: name, arguments: args });
+    var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
     if (data && data.resources) {
       allResources = allResources.concat(data.resources);
@@ -1456,11 +1453,11 @@ document.addEventListener("keydown", function(e) {
   }
 });
 
-app.connect().then(function() {
+app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
   // The host sends its theme, style variables and display modes in the
   // ui/initialize result; apply them the same way as a later change.
-  app.onhostcontextchanged(app.hostContext);
+  onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
