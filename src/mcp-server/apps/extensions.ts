@@ -22,10 +22,24 @@ import {
 } from "./telemetry.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
-const CSP_RESOURCE_DOMAINS = [
-  "https://res.cloudinary.com",
-  "https://*.cloudinary.com",
-];
+// Exact hosts, not *.cloudinary.com. resourceDomains also covers scripts and
+// styles, and res.cloudinary.com serves customer uploads, so a wildcard
+// would let a script load from any cloud.
+// - res.cloudinary.com: the shared CDN that delivers most assets.
+// - <cloud_name>-res.cloudinary.com: the delivery host of an account with a
+//   private CDN distribution. The apps load secure_url as the API returns it,
+//   so this host has to be listed for those accounts.
+// A custom delivery hostname (CNAME) is not covered, as before.
+const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
+
+export function cspResourceDomains(cloudName: string | undefined): string[] {
+  const name = (cloudName ?? "").trim().toLowerCase();
+  // A cloud name that is not a valid hostname label adds no host.
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(name)) {
+    return [SHARED_DELIVERY_ORIGIN];
+  }
+  return [SHARED_DELIVERY_ORIGIN, `https://${name}-res.cloudinary.com`];
+}
 
 type AppSpec = {
   app: McpApp;
@@ -66,7 +80,12 @@ const APP_SPECS: readonly AppSpec[] = [
   },
 ];
 
-function appResourceContent(uri: URL, html: string, telemetry: AppTelemetry) {
+function appResourceContent(
+  uri: URL,
+  html: string,
+  telemetry: AppTelemetry,
+  cloudName: string | undefined,
+) {
   return {
     contents: [{
       uri: uri.toString(),
@@ -75,7 +94,7 @@ function appResourceContent(uri: URL, html: string, telemetry: AppTelemetry) {
       _meta: {
         ui: {
           csp: {
-            resourceDomains: CSP_RESOURCE_DOMAINS,
+            resourceDomains: cspResourceDomains(cloudName),
             // A host blocks every request from the app to an origin that is
             // not listed here. The analytics origin is listed only when usage
             // analytics is on.
@@ -118,6 +137,7 @@ export function registerAppResources(
           uri,
           spec.render(tool || undefined),
           resolveAppTelemetry(client._options.cloud_name),
+          client._options.cloud_name,
         );
       },
     });
