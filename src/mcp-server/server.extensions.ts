@@ -24,11 +24,11 @@ export function registerMCPExtensions(
   const enabledApps = new Set(mcpApps);
   registerAppResources(register, enabledApps);
 
-  // App-only tool for the gallery's thumbnails and the details screen's
-  // preview. Local mode only: a hosted server signs in with OAuth and has no
-  // API secret to sign with.
+  // App-only tool for the gallery's thumbnails and the preview of the details
+  // screen and of the upload screen's result. Local mode only: a hosted server
+  // signs in with OAuth and has no API secret to sign with.
   const appsThatSign = enabledApps.has("asset-gallery") ||
-    enabledApps.has("asset-details");
+    enabledApps.has("asset-details") || enabledApps.has("asset-upload");
   if (appsThatSign && !isRemoteMCP()) {
     register.tool(tool$getSignedThumbnails);
   }

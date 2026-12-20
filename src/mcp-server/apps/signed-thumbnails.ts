@@ -1,7 +1,7 @@
 /*
  * App-only tool that signs preview URLs for assets of the `authenticated`
- * delivery type: the asset gallery's card thumbnails and the asset details
- * screen's large preview.
+ * delivery type: the asset gallery's card thumbnails, and the large preview
+ * of the asset details screen and of the upload screen's result.
  *
  * A preview is the asset's delivery URL with a transformation added. For an
  * authenticated asset that URL needs a signature, and the signature needs the
@@ -22,8 +22,8 @@ export const SIGNED_THUMBNAILS_TOOL = "get-signed-thumbnails";
 const THUMB_W = 300;
 const THUMB_H = 225;
 
-// The details screen's preview (previewUrl in asset-details-app.ts): the
-// longest side, and the size of an audio waveform.
+// The details view's preview (previewUrl in SHARED_JS_DETAILS_VIEW,
+// app-shared.ts): the longest side, and the size of an audio waveform.
 const PREVIEW_MAX = 1000;
 const WAVEFORM_W = 1000;
 const WAVEFORM_H = 200;
@@ -89,9 +89,9 @@ function thumbnailTransformation(asset: ThumbAsset, format: string): string | nu
 }
 
 /**
- * The transformation of the details screen's preview: the whole asset within
+ * The transformation of the details view's preview: the whole asset within
  * a fixed box, never cropped. Keep it in step with previewUrl in
- * asset-details-app.ts.
+ * SHARED_JS_DETAILS_VIEW (app-shared.ts).
  */
 function previewTransformation(asset: ThumbAsset, format: string): string | null {
   const limit = `c_limit,w_${PREVIEW_MAX},h_${PREVIEW_MAX}`;
@@ -160,16 +160,16 @@ const signArgs = {
     "Assets as the list, search or details result returned them",
   ),
   variant: z.enum(SIGN_VARIANTS).optional().describe(
-    "thumbnail: the gallery card (the default). preview: the larger preview of the asset details screen.",
+    "thumbnail: the gallery card (the default). preview: the larger preview of the asset details view.",
   ),
 };
 
 export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
   name: SIGNED_THUMBNAILS_TOOL,
   description:
-    "Used by the asset gallery and asset details apps only. Returns signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
-  // Same scope as the tools that open the gallery and the details screen,
-  // so it exists wherever they do.
+    "Used by the asset gallery, asset details and asset upload apps only. Returns signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
+  // Same scope as the tools that open the gallery and the details screen.
+  // upload-asset needs librarian too, so it exists wherever that does.
   scopes: ["librarian"],
   args: signArgs,
   annotations: {

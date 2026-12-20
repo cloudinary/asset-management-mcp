@@ -263,11 +263,8 @@ var app = new MCPApp({
   appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
 });
 // The gallery has no theme switch: it follows the host's theme, or the
-// system's when the host sends none. Drop a choice saved by older versions.
-renderThemeToggle = function() {};
+// system's when the host sends none.
 setupHostContext(app);
-_themeOverride = null;
-applyTheme();
 
 var _sharedHostContextChanged = app.onhostcontextchanged;
 app.onhostcontextchanged = function(ctx) {

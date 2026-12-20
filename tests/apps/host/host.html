@@ -33,7 +33,7 @@
 <header>
   <h1>MCP Apps test host</h1>
   <label>tool <select id="tool">
-    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option>
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option>
   </select></label>
   <label><input type="checkbox" id="modelContext"> host takes model context</label>
   <label><input type="checkbox" id="telemetry"> analytics on</label>
@@ -53,8 +53,11 @@
  * apps. Everything is set from the query string so a test can open the
  * exact host it needs:
  *   tool=search-assets|list-images|...   the tool the assistant called
- *                                        (get-asset-details opens the details app)
+ *                                        (get-asset-details opens the details
+ *                                        app, upload-asset the upload app)
  *   args=<json>                          its arguments (default: /defaults)
+ *   result=none                          send the tool input, but no result yet
+ *   result=cancel                        cancel the call instead of answering
  *   modelContext=0                       host without ui/update-model-context
  *   telemetry=off                        server started with analytics off
  *   theme=dark                           host theme (default light)
@@ -67,6 +70,7 @@ const config = {
   modelContext: q.get("modelContext") !== "0",
   telemetry: q.get("telemetry") === "off" ? "off" : "on",
   theme: q.get("theme") === "dark" ? "dark" : "light",
+  result: q.get("result") || "",
 };
 const frame = $("app");
 
@@ -151,6 +155,8 @@ window.addEventListener("message", async (ev) => {
       });
     case "ui/notifications/initialized": {
       post({ method: "ui/notifications/tool-input", params: { arguments: config.args } });
+      if (config.result === "none") return;
+      if (config.result === "cancel") return post({ method: "ui/notifications/tool-cancelled", params: { reason: "user" } });
       const result = await callTool({ name: config.tool, arguments: config.args });
       return post({ method: "ui/notifications/tool-result", params: result });
     }

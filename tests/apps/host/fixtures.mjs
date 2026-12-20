@@ -26,6 +26,8 @@ export const DEFAULT_ARGS = {
   "list-files": { max_results: 10 },
   // The details screen opens on the asset with every kind of data.
   "get-asset-details": { asset_id: assetId(60) },
+  // No file: like the real tool, the mock refuses the call.
+  "upload-asset": {},
 };
 
 // Thumbnails that answer with an error status, like a real failed preview.
@@ -204,6 +206,75 @@ function detailsAssets() {
 
 export const DETAILS = detailsAssets();
 
+// ── Upload ─────────────────────────────────────────────────────────
+// The folders search-folders knows, and the asset the upload mock "saves".
+export const FOLDERS = ["spring-catalog", "spring-catalog/kitchen", "archive", "brand-assets"];
+export const UPLOADED_ASSET_ID = assetId(90);
+export const UPLOAD_VERSION = 1767225600 + 90 * 3600;
+
+function searchFolders(args) {
+  const q = ((/name:(.*)\*$/.exec(args.expression || "") || [])[1] || "").toLowerCase();
+  const folders = FOLDERS
+    .filter((path) => path.split("/").pop().startsWith(q))
+    .map((path) => ({ name: path.split("/").pop(), path }));
+  return { content: [{ type: "text", text: JSON.stringify({ folders, total_count: folders.length }) }] };
+}
+
+// Answers upload-asset the way Cloudinary does, from the arguments alone:
+// nothing is stored and no file is fetched.
+function mockUpload(args, origin) {
+  const req = args.upload_request || {};
+  if (typeof req.file !== "string" || !req.file) {
+    const issues = [{ code: "invalid_type", expected: "string", received: "undefined", path: ["upload_request", "file"], message: "Required" }];
+    return { isError: true, content: [{ type: "text", text: `MCP error -32602: Input validation error: Invalid arguments for tool upload-asset: ${JSON.stringify(issues)}` }] };
+  }
+  if (req.file.startsWith("file://")) {
+    const p = req.file.slice("file://".length);
+    return { isError: true, content: [{ type: "text", text: `Failed to read file: ${p}. ENOENT: no such file or directory, open '${p}'` }] };
+  }
+  if (req.async === true) {
+    return { content: [{ type: "text", text: JSON.stringify({ status: "pending", batch_id: "batch-0412" }) }] };
+  }
+  const isData = req.file.startsWith("data:");
+  const mime = isData ? (/^data:([^;,]+)/.exec(req.file) || [])[1] || "" : "";
+  const fileName = isData ? "" : decodeURIComponent(req.file.split("?")[0].split("/").pop() || "");
+  const dot = fileName.lastIndexOf(".");
+  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const rt = args.resource_type && args.resource_type !== "auto" ? args.resource_type
+    : mime.startsWith("video/") ? "video" : "image";
+  const type = req.type || "upload";
+  const format = req.format || (dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "") || mime.split("/")[1] || "png";
+  const folder = typeof req.asset_folder === "string" ? req.asset_folder : "";
+  const name = req.display_name || base || "upload";
+  const publicId = req.public_id || (folder ? folder + "/" : "") + slug(name);
+  const tags = Array.isArray(req.tags) ? req.tags : (req.tags ? String(req.tags).split(",").map((t) => t.trim()) : []);
+  const bytes = isData ? Math.floor((req.file.length - req.file.indexOf(",") - 1) * 3 / 4) : 21_504;
+  const sig = type === "authenticated" ? "s--Q2xkVGVzdA--/" : "";
+  const asset = {
+    asset_id: UPLOADED_ASSET_ID,
+    public_id: publicId,
+    version: UPLOAD_VERSION,
+    version_id: "9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a49",
+    signature: "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+    width: 320,
+    height: 200,
+    format,
+    resource_type: rt,
+    created_at: new Date(Date.UTC(2026, 11, 20, 9, 30)).toISOString(),
+    tags,
+    bytes,
+    type,
+    etag: "5d41402abc4b2a76b9719d911017c592",
+    placeholder: false,
+    url: `${origin.replace("https:", "http:")}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${publicId}.${format}`,
+    secure_url: `${origin}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${publicId}.${format}`,
+    asset_folder: folder,
+    display_name: name,
+    original_filename: base || slug(name),
+  };
+  return { content: [{ type: "text", text: JSON.stringify(asset) }] };
+}
+
 export const CATALOG = catalogAssets();
 export const OTHERS = otherAssets();
 export const ALL_ASSETS = [...CATALOG, ...OTHERS];
@@ -226,6 +297,8 @@ function withOrigin(a, origin) {
 
 /** Answers a tools/call the way the server would, from the fixtures. */
 export function mockToolCall(name, args, origin) {
+  if (name === "search-folders") return searchFolders(args);
+  if (name === "upload-asset") return mockUpload(args, origin);
   if (name === "get-asset-details") {
     const found = Object.values(DETAILS).find((a) => a.asset_id === args.asset_id);
     if (!found) return { isError: true, content: [{ type: "text", text: `Resource not found - ${args.asset_id}` }] };

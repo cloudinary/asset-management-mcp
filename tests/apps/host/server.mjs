@@ -1,5 +1,5 @@
 /*
- * Local MCP Apps host for the apps' browser tests (gallery and details).
+ * Local MCP Apps host for the apps' browser tests (gallery, details and upload).
  *
  * It starts the built server (bin/mcp-server.js) over stdio, reads the
  * app HTML from it with resources/read, and serves host.html: a fake chat
@@ -72,7 +72,7 @@ async function startServer(telemetry) {
 }
 
 // The app each tool opens, as the server registers it.
-const APP_OF_TOOL = { "get-asset-details": "asset-details" };
+const APP_OF_TOOL = { "get-asset-details": "asset-details", "upload-asset": "asset-upload" };
 
 async function readApp(tool, telemetry) {
   const client = telemetry === "off" ? servers.off : servers.on;

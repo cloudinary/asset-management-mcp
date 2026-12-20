@@ -1,30 +1,32 @@
 /*
- * MCP App for uploading assets to Cloudinary.
- * Attached to the upload-asset tool.
+ * MCP App for uploading assets to Cloudinary. Attached to the upload-asset
+ * tool.
  *
- * Features:
- *  - Schema-driven form: fields are auto-generated from the Zod schema
- *    at build time via z.toJSONSchema(), grouped into collapsible sections.
- *  - Staged upload: file/URL is staged first with an explicit Upload button.
- *  - File prepopulation: display_name, format, resource_type inferred from
- *    the staged file metadata.
- *  - Folder picker: combobox with search-folders tool for autocomplete.
+ * Screens: choose a file (a drop zone, or a link); ready (the file, then
+ * Name, Folder and Tags, and every other upload option inside one closed
+ * "More options" row); uploading; error (with retry); and done, which shows
+ * the uploaded asset in the same details view as the details app
+ * (SHARED_JS_DETAILS_VIEW). Colors, font and theme follow the host.
  *
- * Shares CLDS tokens, MCPApp client, helpers, and detail renderers
- * with the gallery/details apps via app-shared.ts.
+ * The options are generated at build time from the upload Zod schema, so the
+ * form offers every field the upload-asset tool takes. When the assistant
+ * calls the tool, its values fill the form; a file:// path the server can't
+ * read asks the user to drop that file instead.
  */
 
 import { toJSONSchema } from "zod";
 import {
   SHARED_CSS_TOKENS,
   SHARED_CSS_COMPONENTS,
+  SHARED_CSS_HOST_COLORS,
+  SHARED_CSS_DETAILS,
   SHARED_JS_ICONS,
   SHARED_JS_MCP_CLIENT,
   SHARED_JS_HELPERS,
-  SHARED_JS_TOOLTIPS,
-  SHARED_JS_MODAL,
-  SHARED_JS_DETAIL_RENDERERS,
   SHARED_JS_HOST_CONTEXT,
+  SHARED_JS_ASSET_ACTIONS,
+  SHARED_JS_TELEMETRY,
+  SHARED_JS_DETAILS_VIEW,
 } from "./app-shared.js";
 import { UploadRequest$zodSchema } from "../../models/uploadrequest.js";
 import { UploadResourceType$zodSchema } from "../../models/uploadresourcetype.js";
@@ -50,1041 +52,1231 @@ const rtCopy = { ...rtJsonSchema };
 delete rtCopy["$schema"];
 allSchemaProperties["resource_type"] = rtCopy;
 
-const SCHEMA_JSON = JSON.stringify(allSchemaProperties);
+// "<" is escaped so a description can never close the script element.
+const SCHEMA_JSON = JSON.stringify(allSchemaProperties).replace(/</g, "\\u003c");
 
 // ── CSS ─────────────────────────────────────────────────────────────
+// Buttons, rows, tags and the details view come from SHARED_CSS_DETAILS.
 const UPLOAD_CSS = /* css */ `
-.upload-header {
-  display: flex; align-items: center; gap: 10px;
-  margin-bottom: var(--cld-sp-md); padding-bottom: var(--cld-sp-sm);
-  border-bottom: 1px solid var(--cld-border);
+body { padding: var(--cld-sp-lg); }
+/* Success text: the light token is too pale for small text on white. */
+:root { --app-ok: #1d7a0a; }
+[data-theme="dark"] { --app-ok: var(--cld-success); }
+input, select, textarea { font: inherit; }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+.drop:focus-visible, [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--cld-accent); outline-offset: 2px;
 }
-.upload-header h1 {
-  font-size: var(--cld-font-sm); font-weight: 600; color: var(--cld-text);
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
 }
-.upload-header-icon { display: flex; align-items: center; justify-content: center; }
-.upload-header-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.upload-result .detail-section { padding: 14px 16px; }
-.upload-result .detail-section:first-child { padding-top: 0; }
-
-.upload-another {
-  margin-top: 16px; text-align: center;
+.upload {
+  max-width: 860px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: var(--cld-sp-lg);
 }
+.upload.pick { gap: var(--cld-sp-md); }
+.title { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--app-text); }
+.btn-secondary {
+  padding: 0 var(--cld-sp-md); border: 1px solid var(--app-border);
+  background: transparent; color: var(--app-text);
+}
+.btn-secondary:hover { background: var(--app-sunken); }
+.btn-plain {
+  width: 40px; height: 40px; border: 0; border-radius: var(--cld-radius); flex: none;
+  background: transparent; color: var(--app-text2);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.btn-plain:hover { background: var(--app-bg); color: var(--app-text); }
+
+/* ── Drop zone ── */
+.drop {
+  border: 1.5px dashed color-mix(in srgb, var(--app-text2) 60%, transparent);
+  border-radius: var(--cld-radius); padding: 32px var(--cld-sp-md);
+  display: flex; flex-direction: column; align-items: center; gap: var(--cld-sp-xs);
+  text-align: center; cursor: pointer;
+}
+.drop:hover, .drop.dragover {
+  border-color: var(--cld-accent);
+  background: color-mix(in srgb, var(--cld-accent) 8%, transparent);
+}
+.drop svg.ic { width: 28px; height: 28px; stroke-width: 1.6; color: var(--app-text2); }
+.drop-title { font-weight: 600; color: var(--app-text); overflow-wrap: anywhere; }
+.drop-hint { font-size: 13px; color: var(--app-text2); }
+.drop .btn { margin-top: var(--cld-sp-xs); pointer-events: none; }
+
+/* ── Fields ── */
+.label { display: block; font-size: 12px; color: var(--app-text2); padding-bottom: 4px; }
+.input {
+  width: 100%; height: 40px; padding: 0 12px; border-radius: var(--cld-radius);
+  border: 1px solid var(--app-border); background: transparent; color: var(--app-text);
+}
+.input::placeholder, .tag-input::placeholder { color: var(--app-text2); }
+.url-row { display: flex; gap: var(--cld-sp-xs); }
+.url-row .input { flex: 1 1 auto; min-width: 0; }
+.fields { display: flex; flex-direction: column; gap: var(--cld-sp-md); }
+.pair { display: flex; flex-wrap: wrap; gap: var(--cld-sp-md); }
+.pair > .field { flex: 1 1 240px; min-width: 0; }
+
+/* Folder: a text field with a list of existing folders over the form. The
+   list floats, so closing it never moves the button under the pointer; the
+   form below it is taller than the list, so the frame never cuts it. */
+.combo { position: relative; }
+.combo .input { padding-right: 36px; }
+.combo-chevron { position: absolute; right: 12px; top: 12px; color: var(--app-text2); pointer-events: none; }
+.combo-chevron svg.ic { width: 16px; height: 16px; }
+.combo-list {
+  position: absolute; z-index: 100; left: 0; right: 0; top: calc(100% + 4px);
+  list-style: none; max-height: 196px; overflow-y: auto;
+  border: 1px solid var(--app-border); border-radius: var(--cld-radius);
+  background: var(--app-bg); padding: 4px; box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+}
+.combo-item {
+  padding: 8px 12px; border-radius: var(--cld-radius-sm); cursor: pointer;
+  color: var(--app-text); overflow-wrap: anywhere;
+}
+.combo-item:hover, .combo-item.active { background: var(--app-sunken); }
+
+/* Tags: chips with a remove button, then the field that adds one. */
+.tag-box {
+  min-height: 40px; padding: 4px 8px; border-radius: var(--cld-radius);
+  border: 1px solid var(--app-border); cursor: text;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--cld-sp-xs);
+}
+.tag-box:focus-within { outline: 2px solid var(--cld-accent); outline-offset: 2px; }
+.tag-box .tags { display: flex; flex-wrap: wrap; gap: var(--cld-sp-xs); }
+.tag-box .tag { display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.tag-x {
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: inherit;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.tag-x:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.tag-x svg.ic { width: 12px; height: 12px; }
+.tag-input {
+  flex: 1 1 120px; min-width: 80px; height: 30px; padding: 0 4px;
+  border: 0; background: transparent; color: var(--app-text);
+}
+.tag-input:focus-visible { outline: none; }
+
+/* ── The file ── */
+.file-row {
+  display: flex; align-items: center; gap: var(--cld-sp-sm); padding: var(--cld-sp-sm);
+  border-radius: var(--cld-radius); background: var(--app-sunken);
+}
+.file-thumb {
+  width: 64px; height: 48px; border-radius: var(--cld-radius-sm); flex: none; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--app-bg); color: var(--app-text2);
+}
+.file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.file-thumb svg.ic { width: 24px; height: 24px; stroke-width: 1.6; }
+.file-text { min-width: 0; flex: 1 1 auto; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; }
+.file-meta { font-size: 13px; color: var(--app-text2); }
+
+/* ── More options ── */
+.opt {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: var(--cld-sp-md); padding: 6px 0;
+}
+.opt > label { color: var(--app-text2); min-width: 0; overflow-wrap: anywhere; }
+.ctl {
+  width: 220px; flex: none; height: 32px; padding: 0 10px; border-radius: var(--cld-radius);
+  border: 1px solid var(--app-border); background: var(--app-bg); color: var(--app-text);
+}
+.opt.wide { flex-direction: column; align-items: stretch; gap: 4px; }
+.opt.wide .ctl {
+  width: 100%; height: auto; min-height: 56px; padding: 6px 10px; resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+}
+@media (max-width: 520px) {
+  .opt { flex-direction: column; align-items: stretch; gap: 4px; }
+  .ctl { width: 100%; }
+}
+
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--cld-sp-xs); }
+
+/* ── Uploading ── The app gets no progress events, so the bar moves without
+   claiming a percentage. */
+.progress { position: relative; height: 6px; border-radius: 3px; background: var(--app-border); overflow: hidden; }
+.progress-fill {
+  position: absolute; top: 0; bottom: 0; left: -35%; width: 35%;
+  border-radius: 3px; background: var(--cld-accent);
+  animation: upload-slide 1.4s ease-in-out infinite;
+}
+@keyframes upload-slide { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill { animation: none; left: 0; width: 100%; opacity: 0.6; }
+}
+.progress-wrap { display: flex; flex-direction: column; gap: var(--cld-sp-xs); }
+.progress-text { font-size: 13px; color: var(--app-text2); }
+
+/* ── Alerts ── */
+.alert {
+  display: flex; gap: var(--cld-sp-sm); padding: var(--cld-sp-sm); border-radius: var(--cld-radius);
+  border: 1px solid color-mix(in srgb, var(--cld-error) 45%, transparent);
+  background: color-mix(in srgb, var(--cld-error) 9%, transparent);
+}
+.alert > svg.ic { width: 20px; height: 20px; color: var(--cld-error); }
+.alert-quiet { border-color: var(--app-border); background: var(--app-sunken); }
+.alert-quiet > svg.ic { color: var(--app-text2); }
+.alert-body { min-width: 0; }
+.alert-title { font-weight: 600; color: var(--app-text); }
+.alert-text { font-size: 13px; color: var(--app-text2); overflow-wrap: anywhere; }
+.alert-path {
+  margin-top: 4px; font-size: 12px; color: var(--app-text2); overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* ── Done ── */
+.done-status { display: flex; align-items: center; gap: var(--cld-sp-xs); font-size: 13px; color: var(--app-ok); }
+.done-status svg.ic { width: 18px; height: 18px; }
+.quiet { color: var(--app-text2); }
+.quiet-small { font-size: 13px; color: var(--app-text2); overflow-wrap: anywhere; }
 `;
 
 // ── JS ──────────────────────────────────────────────────────────────
 const UPLOAD_JS = /* js */ `
 var LOG_PREFIX = "[upload]";
 var MIN_HEIGHT = 120;
+var BODY_PADDING = 20;          // px around the screen; matches the CSS
+var UPLOAD_TOOL = "upload-asset";
 var UPLOAD_TOOL_TIMEOUT_MS = 120000;
+var TRACK_APP = "asset-upload";
+var TRACK_TOOLS = [UPLOAD_TOOL];
+var displayMode = "inline";
+var pendingCall = { name: UPLOAD_TOOL, args: null };
 
-/* ── Schema & config (generated at build time) ── */
+/* ── Schema & form layout (the schema is generated at build time) ── */
 var UPLOAD_SCHEMA = ${SCHEMA_JSON};
 
-var FIELD_CONFIG = {
-  exclude: ["file", "api_key", "signature", "timestamp", "callback",
-            "eval", "on_success"],
-  sections: [
-    { id: "basic", label: "Basic", open: true,
-      fields: ["display_name", "format", "asset_folder", "tags"] },
-    { id: "naming", label: "Naming & Behavior",
-      fields: ["public_id", "context", "use_filename", "unique_filename",
-               "overwrite", "use_filename_as_display_name",
-               "unique_display_name", "public_id_prefix",
-               "use_asset_folder_as_public_id_prefix",
-               "filename_override", "discard_original_filename",
-               "backup", "allowed_formats", "invalidate",
-               "metadata", "folder"] },
-    { id: "delivery", label: "Delivery & Access",
-      fields: ["resource_type", "type", "access_mode", "access_control",
-               "upload_preset", "headers", "return_delete_token"] },
-    { id: "transforms", label: "Transformations",
-      fields: ["transformation", "eager", "eager_async",
-               "eager_notification_url", "responsive_breakpoints"] },
-    { id: "ai", label: "AI & Analysis",
-      fields: ["moderation", "detection", "ocr", "auto_tagging",
-               "background_removal", "categorization", "raw_convert",
-               "auto_transcription", "auto_chaptering",
-               "media_metadata", "quality_analysis", "accessibility_analysis",
-               "cinemagraph_analysis", "colors", "faces", "phash",
-               "visual_search"] }
-  ]
+// Never shown. The file is chosen above the form; the rest is for code.
+// A value the assistant sent for one of them is still passed on.
+var EXCLUDED = ["file", "api_key", "signature", "timestamp", "callback", "eval", "on_success"];
+// The three fields on show. Every other field goes in More options.
+var MAIN_FIELDS = ["display_name", "asset_folder", "tags"];
+// More options, grouped. A schema field not listed lands in "Other", so no
+// field the tool takes is ever left out.
+var OPTION_GROUPS = [
+  { title: "Name and ID", fields: ["public_id", "public_id_prefix", "use_asset_folder_as_public_id_prefix",
+    "use_filename", "unique_filename", "use_filename_as_display_name", "unique_display_name",
+    "filename_override", "discard_original_filename", "overwrite", "folder"] },
+  { title: "Type and access", fields: ["resource_type", "type", "format", "allowed_formats", "access_mode",
+    "access_control", "backup", "invalidate", "upload_preset", "headers", "return_delete_token"] },
+  { title: "Metadata", fields: ["context", "metadata", "clear_invalid", "ai_generated",
+    "custom_coordinates", "face_coordinates", "regions"] },
+  { title: "Transformations", fields: ["transformation", "eager", "eager_async", "eager_notification_url",
+    "responsive_breakpoints"] },
+  { title: "Analysis and add-ons", fields: ["moderation", "detection", "ocr", "auto_tagging", "categorization",
+    "background_removal", "raw_convert", "auto_transcription", "auto_chaptering", "media_metadata",
+    "quality_analysis", "accessibility_analysis", "cinemagraph_analysis", "colors", "faces", "phash",
+    "visual_search"] },
+];
+var LABELS = {
+  display_name: "Name", asset_folder: "Folder", tags: "Tags", type: "Delivery type",
+  folder: "Folder (fixed folder mode)", filename_override: "File name for downloads",
+  ocr: "OCR", phash: "Perceptual hash", headers: "Response headers",
 };
 
+var OPTIONS = (function() {
+  var used = {};
+  MAIN_FIELDS.concat(EXCLUDED).forEach(function(k) { used[k] = true; });
+  var groups = [];
+  OPTION_GROUPS.forEach(function(g) {
+    var keys = g.fields.filter(function(k) { return UPLOAD_SCHEMA[k] && !used[k]; });
+    keys.forEach(function(k) { used[k] = true; });
+    if (keys.length) groups.push({ title: g.title, keys: keys });
+  });
+  var rest = Object.keys(UPLOAD_SCHEMA).filter(function(k) { return !used[k]; });
+  if (rest.length) groups.push({ title: "Other", keys: rest });
+  return groups;
+})();
+var OPTION_KEYS = OPTIONS.reduce(function(all, g) { return all.concat(g.keys); }, []);
+
 /* ── State ── */
-var pendingCall = { name: null, args: null };
-var capturedArgs = {};
-var state = "idle";
-var uploadOrigin = "user";
-var pendingLocalFile = null;
-var stagedFile = null;
-var lastResult = null;
-var folderCache = [];
-var folderDebounce = null;
+var screen = "loading";         // loading, pick, ready, uploading, error, local, cancelled, done
+var capturedArgs = {};          // the form's values: upload_request fields plus resource_type
+var staged = null;              // the file on the Ready screen
+var lastUpload = null;          // what Try again sends again
+var uploadOrigin = "app";       // "assistant" when the assistant asked for this upload
+var pendingLocalFile = null;    // the file name of a file:// path the assistant sent
+var auto = { name: "", format: "", type: "" };  // what the last file filled in
+var optsOpen = false;
+var _renderTracked = false;
+var _uploadSeq = 0;
+var folderCache = [], folderTimer = null, folderActive = -1, _folderSeq = 0, _folderErrorTracked = false;
 
 var app = new MCPApp({ name: "Cloudinary Upload", version: "1.0.0" });
+// No theme switch: the screen follows the host's theme, like the other apps.
 setupHostContext(app);
+followHost(app, BODY_PADDING);
+attachDetailsEvents();
 
-/* ── Schema helpers ── */
-function humanize(key) {
-  return key.replace(/_/g, " ").replace(/\\b[a-z]/g, function(c) {
-    return c.toUpperCase();
-  });
-}
-
-function getFieldType(prop) {
-  if (!prop) return "text";
-  if (prop.enum) return "select";
-  if (prop.type === "boolean") return "checkbox";
-  if (prop.type === "number" || prop.type === "integer") return "number";
-  if (prop.type === "string") return "text";
-  if (prop.type === "array") return "textarea";
-  if (prop.anyOf || prop.oneOf) {
-    var subs = prop.anyOf || prop.oneOf;
-    for (var i = 0; i < subs.length; i++) {
-      if (subs[i].type === "boolean") return "checkbox";
-    }
-    return "textarea";
-  }
-  return "text";
+/* ── Small helpers ── */
+function labelFor(key) {
+  if (LABELS[key]) return LABELS[key];
+  var s = key.replace(/_/g, " ").replace(/\\bid\\b/g, "ID").replace(/\\burl\\b/g, "URL").replace(/\\bcdn\\b/g, "CDN").replace(/\\bai\\b/g, "AI");
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function shortDesc(desc) {
   if (!desc) return "";
-  var first = desc.split("\\n")[0];
-  return first.length > 120 ? first.substring(0, 117) + "..." : first;
+  var first = String(desc).split("\\n")[0];
+  return first.length > 160 ? first.substring(0, 157) + "\\u2026" : first;
 }
 
-/* ── Field renderers ── */
-function helpIcon(desc) {
-  if (!desc) return "";
-  return ' <span class="help-toggle" tabindex="0">?<span class="help-bubble">' + esc(shortDesc(desc)) + "</span></span>";
+function extOf(name) {
+  var base = String(name || "").split("?")[0].split("#")[0];
+  var dot = base.lastIndexOf(".");
+  return dot > 0 && dot < base.length - 1 ? base.substring(dot + 1).toLowerCase() : "";
 }
 
-function renderField(key, prop) {
-  var id = "f-" + key;
-  var label = humanize(key);
-  var ft = getFieldType(prop);
-  var desc = (prop && prop.description) || "";
-  var val = capturedArgs[key];
+function nameFromUrl(url) {
+  var path = String(url).split("?")[0].split("#")[0].split("/").pop() || "";
+  try { return decodeURIComponent(path); } catch (e) { return path; }
+}
 
-  var h = "";
+var EXT_KINDS = {
+  image: ["jpg", "jpeg", "png", "gif", "webp", "avif", "svg", "bmp", "tif", "tiff", "heic", "heif", "ico"],
+  video: ["mp4", "mov", "webm", "mkv", "avi", "m4v", "ogv"],
+  audio: ["mp3", "wav", "aac", "m4a", "ogg", "flac", "opus"],
+  document: ["pdf"],
+};
+// One closed list, also used in analytics: image, video, audio, document, file.
+function kindOf(mime, ext) {
+  var m = String(mime || "").toLowerCase();
+  if (m.indexOf("image/") === 0) return "image";
+  if (m.indexOf("video/") === 0) return "video";
+  if (m.indexOf("audio/") === 0) return "audio";
+  if (m === "application/pdf") return "document";
+  for (var k in EXT_KINDS) if (EXT_KINDS[k].indexOf(ext) !== -1) return k;
+  return "file";
+}
 
-  if (ft === "checkbox") {
-    var checked = val != null ? !!val : (prop.default === true);
-    h += '<div class="upload-field upload-field-check">';
-    h += "<label>";
-    h += '<input id="' + id + '" type="checkbox"' + (checked ? " checked" : "") + ">";
-    h += "<span>" + esc(label) + "</span>";
-    h += "</label>" + helpIcon(desc) + "</div>";
-  } else if (ft === "select") {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<select id="' + id + '">';
-    h += '<option value="">(default)</option>';
-    var opts = prop.enum || [];
-    for (var i = 0; i < opts.length; i++) {
-      var sel = val === opts[i] ? " selected" : "";
-      h += '<option value="' + esc(opts[i]) + '"' + sel + ">" + esc(opts[i]) + "</option>";
-    }
-    h += "</select></div>";
-  } else if (ft === "number") {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<input id="' + id + '" type="number" step="any" value="' + esc(val != null ? String(val) : "") + '">';
-    h += "</div>";
-  } else if (ft === "textarea") {
-    var tv = val != null ? (typeof val === "string" ? val : JSON.stringify(val, null, 2)) : "";
-    h += '<div class="upload-field full-width">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<textarea id="' + id + '" rows="2" placeholder="JSON or text">' + esc(tv) + "</textarea>";
-    h += "</div>";
+function sizeBucket(bytes) {
+  if (!bytes) return "unknown";
+  if (bytes < 1048576) return "under_1mb";
+  if (bytes < 10485760) return "1_10mb";
+  if (bytes < 62914560) return "10_60mb";
+  return "over_60mb";
+}
+
+// Moves the focus only while the user is working in the app, so a result
+// that arrives later never pulls the focus out of the chat.
+function focusIfActive(el) {
+  if (el && document.hasFocus()) el.focus();
+}
+
+function show(html) {
+  closeMenu();
+  document.getElementById("app").innerHTML = html;
+  trackRendered();
+}
+
+function trackRendered() {
+  if (_renderTracked) return;
+  _renderTracked = true;
+  track("rendered", { screen: screen });
+}
+
+/* ── The form's values ── */
+function enumValues(prop) {
+  if (!prop) return null;
+  if (prop.enum) return prop.enum;
+  var subs = prop.anyOf || prop.oneOf;
+  if (!subs) return null;
+  var all = [];
+  for (var i = 0; i < subs.length; i++) {
+    if (!subs[i].enum) return null;
+    all = all.concat(subs[i].enum);
+  }
+  return all;
+}
+
+function fieldType(prop) {
+  if (!prop) return "text";
+  if (enumValues(prop)) return "select";
+  if (prop.type === "boolean") return "bool";
+  if (prop.type === "number" || prop.type === "integer") return "number";
+  if (prop.type === "string") return "text";
+  var subs = prop.anyOf || prop.oneOf || [];
+  for (var i = 0; i < subs.length; i++) if (subs[i].type === "boolean") return "bool";
+  return "json";                // lists, objects and mixed values: JSON or plain text
+}
+
+// Reads one control into capturedArgs. An empty control sends nothing, so
+// the account's own default applies.
+function readControl(el) {
+  var key = el.dataset.key, t = el.dataset.type, v = el.value;
+  if (!key) return;
+  if (t === "bool") {
+    if (v === "true") capturedArgs[key] = true;
+    else if (v === "false") capturedArgs[key] = false;
+    else delete capturedArgs[key];
+  } else if (t === "number") {
+    var n = parseFloat(v);
+    if (!isNaN(n)) capturedArgs[key] = n; else delete capturedArgs[key];
+  } else if (t === "json") {
+    var s = v.trim();
+    if (!s) delete capturedArgs[key];
+    else { try { capturedArgs[key] = JSON.parse(s); } catch (e) { capturedArgs[key] = s; } }
+  } else if (t === "select") {
+    if (v) capturedArgs[key] = v; else delete capturedArgs[key];
   } else {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<input id="' + id + '" type="text" value="' + esc(val != null ? String(val) : "") + '">';
-    h += "</div>";
-  }
-  return h;
-}
-
-function renderFolderField(prop) {
-  var id = "f-asset_folder";
-  var val = capturedArgs.asset_folder || "";
-  var desc = (prop && prop.description) || "";
-  var h = '<div class="upload-field" id="folder-field-wrap">';
-  h += '<label for="' + id + '">Asset Folder' + helpIcon(desc) + "</label>";
-  h += '<div class="combo-wrap">';
-  h += '<input id="' + id + '" type="text" value="' + esc(val) + '" autocomplete="off" placeholder="Type to search or create...">';
-  h += '<div class="combo-dropdown" id="folder-dropdown"></div>';
-  h += "</div></div>";
-  return h;
-}
-
-function renderFormSections() {
-  var h = "";
-  var rendered = {};
-  var sections = FIELD_CONFIG.sections;
-
-  for (var s = 0; s < sections.length; s++) {
-    var sec = sections[s];
-    var fieldsHtml = "";
-
-    for (var f = 0; f < sec.fields.length; f++) {
-      var key = sec.fields[f];
-      if (FIELD_CONFIG.exclude.indexOf(key) >= 0) continue;
-      var prop = UPLOAD_SCHEMA[key];
-      if (!prop) continue;
-
-      if (key === "asset_folder") {
-        fieldsHtml += renderFolderField(prop);
-      } else {
-        fieldsHtml += renderField(key, prop);
-      }
-      rendered[key] = true;
-    }
-    if (!fieldsHtml) continue;
-
-    if (sec.open) {
-      h += '<div class="upload-form">' + fieldsHtml + "</div>";
-    } else {
-      h += '<details class="upload-section">';
-      h += "<summary>" + esc(sec.label) + "</summary>";
-      h += '<div class="upload-form">' + fieldsHtml + "</div>";
-      h += "</details>";
-    }
-  }
-
-  var otherHtml = "";
-  var allKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var k = 0; k < allKeys.length; k++) {
-    var okey = allKeys[k];
-    if (rendered[okey] || FIELD_CONFIG.exclude.indexOf(okey) >= 0) continue;
-    otherHtml += renderField(okey, UPLOAD_SCHEMA[okey]);
-    rendered[okey] = true;
-  }
-  if (otherHtml) {
-    h += '<details class="upload-section">';
-    h += "<summary>Other</summary>";
-    h += '<div class="upload-form">' + otherHtml + "</div>";
-    h += "</details>";
-  }
-
-  return h;
-}
-
-/* ── Dynamic form collection ── */
-function collectFormArgs() {
-  var allKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var i = 0; i < allKeys.length; i++) {
-    var key = allKeys[i];
-    if (FIELD_CONFIG.exclude.indexOf(key) >= 0) continue;
-    var prop = UPLOAD_SCHEMA[key];
-    var ft = getFieldType(prop);
-    var el = document.getElementById("f-" + key);
-    if (!el) continue;
-
-    if (ft === "checkbox") {
-      if (el.checked) capturedArgs[key] = true;
-      else delete capturedArgs[key];
-    } else if (ft === "number") {
-      var n = parseFloat(el.value);
-      if (!isNaN(n)) capturedArgs[key] = n;
-      else delete capturedArgs[key];
-    } else if (ft === "textarea") {
-      var tv = el.value.trim();
-      if (tv) {
-        try { capturedArgs[key] = JSON.parse(tv); }
-        catch (e) { capturedArgs[key] = tv; }
-      } else { delete capturedArgs[key]; }
-    } else {
-      var sv = (ft === "select") ? el.value : el.value.trim();
-      if (sv) capturedArgs[key] = sv;
-      else delete capturedArgs[key];
-    }
+    var s2 = v.trim();
+    if (s2) capturedArgs[key] = s2; else delete capturedArgs[key];
   }
 }
 
-/* ── Extract args from tool input ── */
+// The assistant's arguments, as form values. Fields the form doesn't show
+// are kept and sent as they came.
 function extractUploadArgs(args) {
-  if (!args) return {};
   var out = {};
   if (args.resource_type) out.resource_type = args.resource_type;
-  var ua = args.upload_request || {};
-  var schemaKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var i = 0; i < schemaKeys.length; i++) {
-    var k = schemaKeys[i];
-    if (k === "resource_type") continue;
-    if (ua[k] !== undefined && ua[k] !== null && ua[k] !== "") out[k] = ua[k];
-  }
+  var req = args.upload_request || {};
+  Object.keys(UPLOAD_SCHEMA).forEach(function(k) {
+    if (k === "file" || k === "resource_type") return;
+    if (req[k] !== undefined && req[k] !== null && req[k] !== "") out[k] = req[k];
+  });
   return out;
 }
 
-/* ── File prepopulation ── */
-var prevStagedName = "";
-
-function prepopulateFromFile(file) {
-  var name = file.name || "";
-  var dot = name.lastIndexOf(".");
-  var base = dot > 0 ? name.substring(0, dot) : name;
-  var ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : "";
-  var mime = (file.type || "").toLowerCase();
-
-  var canOverwrite = !capturedArgs.display_name || capturedArgs.display_name === prevStagedName;
-  if (base && canOverwrite) capturedArgs.display_name = base;
-  capturedArgs.format = ext || undefined;
-  if (!ext) delete capturedArgs.format;
-  prevStagedName = base;
-
-  if (mime.startsWith("image/")) capturedArgs.resource_type = "image";
-  else if (mime.startsWith("video/") || mime.startsWith("audio/")) capturedArgs.resource_type = "video";
-  else if (mime === "application/pdf") capturedArgs.resource_type = "image";
-  else capturedArgs.resource_type = "auto";
+// A new file fills in the name, format and resource type, unless the user or
+// the assistant chose them.
+function fillFromFile(fileName, mime) {
+  var dot = fileName.lastIndexOf(".");
+  var base = dot > 0 ? fileName.substring(0, dot) : fileName;
+  var ext = extOf(fileName);
+  if (base && (!capturedArgs.display_name || capturedArgs.display_name === auto.name)) capturedArgs.display_name = base;
+  auto.name = base;
+  if (!capturedArgs.format || capturedArgs.format === auto.format) {
+    if (ext) capturedArgs.format = ext; else delete capturedArgs.format;
+  }
+  auto.format = ext;
+  if (mime == null) return;     // a link: Cloudinary works the type out
+  var m = mime.toLowerCase();
+  var rt = m.indexOf("image/") === 0 || m === "application/pdf" ? "image"
+    : (m.indexOf("video/") === 0 || m.indexOf("audio/") === 0) ? "video" : "auto";
+  var cur = capturedArgs.resource_type;
+  if (!cur || cur === "auto" || cur === auto.type) capturedArgs.resource_type = rt;
+  auto.type = rt;
 }
 
-function prepopulateFromUrl(url) {
-  var path = url.split("?")[0].split("/").pop() || "";
-  var decoded = "";
-  try { decoded = decodeURIComponent(path); } catch (e) { decoded = path; }
-  var dot = decoded.lastIndexOf(".");
-  var base = dot > 0 ? decoded.substring(0, dot) : decoded;
-  var ext = dot > 0 ? decoded.substring(dot + 1).toLowerCase() : "";
-
-  var canOverwrite = !capturedArgs.display_name || capturedArgs.display_name === prevStagedName;
-  if (base && canOverwrite) capturedArgs.display_name = base;
-  capturedArgs.format = ext || undefined;
-  if (!ext) delete capturedArgs.format;
-  prevStagedName = base;
+// Removing a file takes back only what it filled in.
+function clearFileValues() {
+  if (auto.name && capturedArgs.display_name === auto.name) delete capturedArgs.display_name;
+  if (auto.format && capturedArgs.format === auto.format) delete capturedArgs.format;
+  if (auto.type && capturedArgs.resource_type === auto.type) delete capturedArgs.resource_type;
+  auto = { name: "", format: "", type: "" };
 }
 
-/* ── Folder picker ── */
-var folderHighlight = -1;
+function tagList() {
+  var t = capturedArgs.tags;
+  if (Array.isArray(t)) return t.map(String).filter(Boolean);
+  if (typeof t === "string") return t.split(",").map(function(s) { return s.trim(); }).filter(Boolean);
+  return [];
+}
 
-function setupFolderPicker() {
-  var input = document.getElementById("f-asset_folder");
-  if (!input) return;
+function setTags(list) {
+  if (list.length) capturedArgs.tags = list; else delete capturedArgs.tags;
+}
 
-  input.addEventListener("focus", function() {
-    fetchFolders("");
-  });
+/* ── Shared pieces of the screens ── */
+function titleHtml(text) {
+  return '<h1 class="title" id="screen-title" tabindex="-1">' + esc(text) + '</h1>';
+}
 
-  input.addEventListener("input", function() {
-    clearTimeout(folderDebounce);
-    folderHighlight = -1;
-    var q = input.value.trim();
-    folderDebounce = setTimeout(function() { fetchFolders(q); }, 300);
-  });
+function dropZoneHtml(titleHtmlText, hint) {
+  return '<div class="drop" id="drop-zone" role="button" tabindex="0" aria-labelledby="drop-browse" aria-describedby="drop-title drop-hint">' +
+    icon(IC.upload) +
+    '<div class="drop-title" id="drop-title">' + titleHtmlText + '</div>' +
+    '<div class="drop-hint" id="drop-hint">' + esc(hint) + '</div>' +
+    '<span class="btn btn-secondary" id="drop-browse">Browse files</span>' +
+    '</div><input type="file" id="file-input" hidden>';
+}
 
-  input.addEventListener("blur", function() {
-    setTimeout(hideFolderDropdown, 200);
-  });
+// "PNG image, 320×200, 21 KB" or "JPG image from a link".
+function fileMeta(item) {
+  var ext = extOf(item.name);
+  var kind = kindOf(item.mime, ext);
+  var first = ext ? ext.toUpperCase() + " " + kind : kind.charAt(0).toUpperCase() + kind.slice(1);
+  var via = { link: " from a link", local: " from a local path", bucket: " from a storage bucket", ftp: " from an FTP server" };
+  var parts = [first + (via[item.via] || "")];
+  if (item.width && item.height) parts.push(item.width + "\\u00d7" + item.height);
+  if (item.size) parts.push(fmtBytes(item.size));
+  return parts.join(", ");
+}
 
-  input.addEventListener("keydown", function(e) {
-    var dropdown = document.getElementById("folder-dropdown");
-    if (!dropdown || dropdown.style.display === "none") return;
-    var items = dropdown.querySelectorAll(".combo-item");
-    if (!items.length) return;
+function isImageData(item) {
+  return !!item.dataUri && /^data:image\\/(png|jpe?g|gif|webp|avif|bmp|svg\\+xml)[;,]/i.test(item.dataUri);
+}
 
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      folderHighlight = Math.min(folderHighlight + 1, items.length - 1);
-      updateFolderHighlight(items);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      folderHighlight = Math.max(folderHighlight - 1, 0);
-      updateFolderHighlight(items);
-    } else if (e.key === "Enter" && folderHighlight >= 0 && items[folderHighlight]) {
-      e.preventDefault();
-      input.value = items[folderHighlight].dataset.value || "";
-      hideFolderDropdown();
-    } else if (e.key === "Escape") {
-      hideFolderDropdown();
+function fileRowHtml(item, removable) {
+  if (!item) return "";
+  var h = '<div class="file-row">';
+  h += '<div class="file-thumb" id="file-thumb">' + (isImageData(item) ? '<img id="file-thumb-img" alt="" hidden>' : icon(item.via === "link" ? IC.link : IC.file)) + '</div>';
+  h += '<div class="file-text"><div class="file-name">' + esc(item.name) + '</div>';
+  h += '<div class="file-meta" id="file-meta">' + esc(fileMeta(item)) + '</div></div>';
+  if (removable) {
+    h += '<button type="button" class="btn-plain" id="remove-file" aria-label="Remove this file" title="Remove this file">' + icon(IC.x) + '</button>';
+  }
+  return h + '</div>';
+}
+
+// The thumbnail and the size of a picture come from the file itself, in the
+// browser: nothing is fetched.
+function wireFileRow(item) {
+  var img = document.getElementById("file-thumb-img");
+  if (!img || !item) return;
+  img.addEventListener("load", function() {
+    img.hidden = false;
+    if (!item.width && img.naturalWidth) {
+      item.width = img.naturalWidth;
+      item.height = img.naturalHeight;
+      var meta = document.getElementById("file-meta");
+      if (meta) meta.textContent = fileMeta(item);
     }
   });
+  img.addEventListener("error", function() {
+    var box = document.getElementById("file-thumb");
+    if (box) box.innerHTML = icon(IC.file);
+  });
+  img.src = item.dataUri;
 }
 
-function updateFolderHighlight(items) {
-  for (var i = 0; i < items.length; i++) {
-    items[i].classList.toggle("combo-item-active", i === folderHighlight);
-  }
-  if (items[folderHighlight]) {
-    items[folderHighlight].scrollIntoView({ block: "nearest" });
-  }
+function alertHtml(title, text, quiet, extra) {
+  return '<div class="alert' + (quiet ? " alert-quiet" : "") + '" role="' + (quiet ? "status" : "alert") + '">' +
+    icon(quiet ? IC.info : IC.alertCircle) +
+    '<div class="alert-body"><div class="alert-title">' + esc(title) + '</div>' +
+    '<div class="alert-text">' + esc(text) + '</div>' + (extra || "") + '</div></div>';
 }
 
-function fetchFolders(query) {
-  var args = { max_results: 50 };
-  if (query) args.expression = "name:" + query + "*";
-  app.callServerTool({ name: "search-folders", arguments: args })
-    .then(function(res) {
-      var data = ingestResult(res);
-      folderCache = (data && data.folders) || [];
-      folderHighlight = -1;
-      renderFolderDropdown();
-    })
-    .catch(function(err) {
-      console.warn(LOG_PREFIX, "folder search failed:", err);
-      folderCache = [];
-    });
+/* ── Screen 1: choose a file ── */
+function renderPick() {
+  screen = "pick";
+  staged = null;
+  var h = '<main class="upload pick" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += dropZoneHtml("Drop a file here", "Images, videos, PDFs and other files, up to 60 MB");
+  h += '<div class="field"><label class="label" for="url-input">Or paste a link to a file</label>';
+  h += '<div class="url-row"><input class="input" id="url-input" type="url" inputmode="url" placeholder="https://" autocomplete="off" spellcheck="false">';
+  h += '<button type="button" class="btn btn-secondary" id="url-add">Add</button></div></div>';
+  h += '</main>';
+  show(h);
 }
 
-function renderFolderDropdown() {
-  var dropdown = document.getElementById("folder-dropdown");
-  var input = document.getElementById("f-asset_folder");
-  if (!dropdown || !input) return;
-
-  var query = input.value.trim().toLowerCase();
-  var filtered = folderCache;
-  if (query) {
-    filtered = folderCache.filter(function(f) {
-      return (f.path || f.name || "").toLowerCase().indexOf(query) >= 0;
-    });
-  }
-
-  if (filtered.length === 0) {
-    dropdown.style.display = "none";
-    return;
-  }
-
-  var h = "";
-  for (var i = 0; i < Math.min(filtered.length, 30); i++) {
-    var fp = filtered[i].path || filtered[i].name || "";
-    h += '<div class="combo-item" data-value="' + esc(fp) + '">' + esc(fp) + "</div>";
-  }
-  dropdown.innerHTML = h;
-  dropdown.style.display = "block";
-
-  dropdown.onclick = function(e) {
-    var item = e.target;
-    while (item && !item.classList.contains("combo-item")) item = item.parentElement;
-    if (item && item.dataset.value != null) {
-      input.value = item.dataset.value;
-      dropdown.style.display = "none";
-    }
-  };
-}
-
-function hideFolderDropdown() {
-  var dd = document.getElementById("folder-dropdown");
-  if (dd) dd.style.display = "none";
-}
-
-/* ── Staging ── */
-function stageLocalFile(file) {
-  collectFormArgs();
+function readFile(file, source) {
   var reader = new FileReader();
   reader.onload = function() {
-    stagedFile = { dataUri: reader.result, name: file.name, size: file.size, mime: file.type };
-    prepopulateFromFile(file);
-    renderPicker();
+    var item = { name: file.name || "File", size: file.size, mime: file.type || "", file: reader.result, dataUri: reader.result };
+    track("action", {
+      action: "file_staged", source: source, kind: kindOf(item.mime, extOf(item.name)),
+      size_bucket: sizeBucket(file.size), count_bucket: countBucket(1),
+    });
+    fillFromFile(item.name, item.mime);
+    if (screen === "local") {
+      // The file the assistant asked for: upload it right away, with the
+      // assistant's values.
+      startUpload(item, "local_file");
+    } else {
+      staged = item;
+      renderReady();
+      focusIfActive(document.getElementById("f-display_name"));
+    }
   };
   reader.onerror = function() {
-    showError("Read Error", "Could not read the selected file.");
+    track("error", { error_code: "read_failed" });
+    lastUpload = null;
+    renderError("The file couldn\\u2019t be read", "Your browser couldn\\u2019t open this file. Nothing was uploaded.", false);
   };
   reader.readAsDataURL(file);
 }
 
-function stageUrl(url) {
-  collectFormArgs();
-  var parts = url.split("?")[0].split("/");
-  var fname = parts[parts.length - 1] || url;
-  try { fname = decodeURIComponent(fname); } catch (e) {}
-  stagedFile = { url: url, name: fname };
-  prepopulateFromUrl(url);
-  renderPicker();
+function addUrl() {
+  var input = document.getElementById("url-input");
+  if (!input) return;
+  var url = input.value.trim();
+  if (!url) { input.focus(); return; }
+  var name = nameFromUrl(url) || url;
+  staged = { name: name, file: url, via: "link" };
+  fillFromFile(name, null);
+  track("action", { action: "url_staged", kind: kindOf("", extOf(name)), count_bucket: countBucket(1) });
+  renderReady();
+  focusIfActive(document.getElementById("f-display_name"));
 }
 
-/* ── Main render: picker ── */
-function renderPicker() {
-  state = "idle";
-  var root = document.getElementById("app");
-  var h = "";
-
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.uploadCloud + '</span>';
-  h += "<h1>Upload to Cloudinary</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto">';
-  if (lastResult) {
-    h += '<button class="icon-btn" id="back-to-result-btn">' + IC.chevronLeft + ' Back</button>';
+/* ── Screen 2: ready ── */
+function optionHtml(key) {
+  var prop = UPLOAD_SCHEMA[key] || {};
+  var t = fieldType(prop);
+  var id = "f-" + key;
+  var v = capturedArgs[key];
+  var tip = shortDesc(prop.description);
+  var label = '<label for="' + id + '"' + (tip ? ' title="' + esc(tip) + '"' : "") + '>' + esc(labelFor(key)) + '</label>';
+  var data = ' id="' + id + '" data-key="' + key + '" data-type="' + t + '"';
+  if (t === "json") {
+    var text = v == null ? "" : (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+    return '<div class="opt wide">' + label + '<textarea class="ctl"' + data + ' rows="2" spellcheck="false" placeholder="JSON or text">' + esc(text) + '</textarea></div>';
   }
+  function option(value, text, cur) {
+    return '<option value="' + esc(value) + '"' + (value === cur ? " selected" : "") + '>' + esc(text) + '</option>';
+  }
+  var ctl;
+  if (t === "bool") {
+    var cur = v === true ? "true" : v === false ? "false" : "";
+    var def = prop.default === true ? " (on)" : prop.default === false ? " (off)" : "";
+    ctl = '<select class="ctl"' + data + '>' + option("", "Default" + def, cur) + option("true", "On", cur) + option("false", "Off", cur) + '</select>';
+  } else if (t === "select") {
+    var vals = enumValues(prop).slice();
+    var sel = hasValue(v) ? String(v) : "";
+    // A value the assistant sent that isn't in the list stays as it is.
+    if (sel && vals.indexOf(sel) === -1) vals.push(sel);
+    ctl = '<select class="ctl"' + data + '>' + option("", "Default", sel) +
+      vals.map(function(x) { return option(String(x), String(x), sel); }).join("") + '</select>';
+  } else {
+    ctl = '<input class="ctl"' + data + (t === "number" ? ' type="number" step="any"' : ' type="text"') +
+      ' autocomplete="off" spellcheck="false" value="' + esc(hasValue(v) ? String(v) : "") + '">';
+  }
+  return '<div class="opt">' + label + ctl + '</div>';
+}
+
+// What More options holds that will be sent, or "All defaults".
+function optionsSummary() {
+  var bits = [];
+  OPTION_KEYS.forEach(function(k) {
+    var v = capturedArgs[k];
+    if (!hasValue(v)) return;
+    var label = labelFor(k);
+    if (bits.length) label = label.charAt(0).toLowerCase() + label.slice(1);
+    if (v === true || v === false) bits.push(label + ": " + (v ? "on" : "off"));
+    else if ((typeof v === "string" && v.length <= 24) || typeof v === "number") bits.push(label + ": " + v);
+    else bits.push(label);
+  });
+  return bits.length ? summarize(bits) : "All defaults";
+}
+
+function updateSummary() {
+  var el = document.getElementById("more-sum");
+  if (el) el.textContent = optionsSummary();
+}
+
+function optionsHtml() {
+  var h = '<div class="rows"><div class="row">';
+  h += '<h2><button type="button" class="row-btn" id="more-options" aria-expanded="' + (optsOpen ? "true" : "false") + '" aria-controls="panel-more">';
+  h += icon(IC.chevronRight) + '<span class="row-title">More options</span>';
+  h += '<span class="row-sum" id="more-sum">' + esc(optionsSummary()) + '</span></button></h2>';
+  h += '<div class="panel" id="panel-more" role="region" aria-labelledby="more-options"' + (optsOpen ? "" : " hidden") + '>';
+  OPTIONS.forEach(function(g) {
+    h += '<h3 class="group-title">' + esc(g.title) + '</h3>';
+    g.keys.forEach(function(k) { h += optionHtml(k); });
+  });
+  h += '</div></div></div>';
+  return h;
+}
+
+function renderReady() {
+  screen = "ready";
+  var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += fileRowHtml(staged, true);
+  h += '<div class="fields"><div class="pair">';
+  h += '<div class="field"><label class="label" for="f-display_name">Name</label>';
+  h += '<input class="input" id="f-display_name" data-key="display_name" data-type="text" type="text" autocomplete="off" value="' + esc(capturedArgs.display_name || "") + '"></div>';
+  h += '<div class="field"><label class="label" for="f-asset_folder">Folder</label><div class="combo">';
+  h += '<input class="input" id="f-asset_folder" data-key="asset_folder" data-type="text" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="folder-list" autocomplete="off" spellcheck="false" placeholder="Home" value="' + esc(capturedArgs.asset_folder || "") + '">';
+  h += '<span class="combo-chevron" aria-hidden="true">' + icon(IC.chevronDown) + '</span>';
+  h += '<ul class="combo-list" id="folder-list" role="listbox" aria-label="Folders" hidden></ul></div></div>';
   h += '</div>';
-  h += "</div>";
-
-  if (stagedFile) {
-    h += '<div class="upload-staged">';
-    h += '<div class="upload-staged-icon">' + IC.file + '</div>';
-    h += '<div class="upload-staged-info">';
-    h += '<div class="upload-staged-name">' + esc(stagedFile.name) + "</div>";
-    if (stagedFile.size) {
-      h += '<div class="upload-staged-meta">' + fmtBytes(stagedFile.size);
-      if (stagedFile.mime) h += " \\u00B7 " + esc(stagedFile.mime);
-      h += "</div>";
-    } else if (stagedFile.url) {
-      h += '<div class="upload-staged-meta">Remote URL</div>';
-    }
-    h += "</div>";
-    h += '<button class="upload-staged-clear icon-btn icon-only" id="clear-staged-btn" title="Remove">' + IC.x + '</button>';
-    h += "</div>";
-  } else {
-    h += '<div class="upload-zone" id="drop-zone">';
-    h += '<div class="upload-zone-icon">' + IC.folderOpen + '</div>';
-    h += '<div class="upload-zone-text">Drag & drop a file here</div>';
-    h += '<div class="upload-zone-hint">Images, videos, PDFs, and other files up to 60 MB</div>';
-    h += '<button class="upload-zone-btn" id="browse-btn">Browse Files</button>';
-    h += '<input type="file" id="file-input" style="display:none">';
-    h += "</div>";
-
-    h += '<div class="upload-or">or upload from URL</div>';
-
-    h += '<div class="upload-url-row">';
-    h += '<input class="upload-url-input" id="url-input" type="text" placeholder="https://example.com/image.jpg">';
-    h += '<button class="upload-url-btn" id="url-btn">Add URL</button>';
-    h += "</div>";
-  }
-
-  h += renderFormSections();
-
-  if (stagedFile) {
-    h += '<div class="upload-submit">';
-    h += '<button class="prompt-btn prompt-btn-primary upload-submit-btn" id="upload-btn">Upload to Cloudinary</button>';
-    h += "</div>";
-  }
-
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  var backBtn = document.getElementById("back-to-result-btn");
-  if (backBtn && lastResult) {
-    backBtn.addEventListener("click", function() { renderResult(lastResult); });
-  }
-
-  if (stagedFile) {
-    document.getElementById("clear-staged-btn").addEventListener("click", function() {
-      collectFormArgs();
-      stagedFile = null;
-      if (capturedArgs.display_name === prevStagedName) delete capturedArgs.display_name;
-      delete capturedArgs.format;
-      delete capturedArgs.resource_type;
-      prevStagedName = "";
-      renderPicker();
-    });
-    document.getElementById("upload-btn").addEventListener("click", function() {
-      collectFormArgs();
-      uploadOrigin = "user";
-      var fileData = stagedFile.dataUri || stagedFile.url;
-      renderUploading(stagedFile.name, stagedFile.size ? fmtBytes(stagedFile.size) : "Remote URL");
-      doUpload(fileData, stagedFile.name);
-    });
-  } else {
-    setupDropZone();
-  }
-
-  setupFolderPicker();
+  h += '<div class="field"><label class="label" for="f-tags">Tags</label>';
+  h += '<div class="tag-box" id="tag-box"><ul class="tags" id="tag-list" aria-label="Tags" hidden></ul>';
+  h += '<input class="tag-input" id="f-tags" type="text" autocomplete="off" placeholder="Add a tag" aria-describedby="tags-hint"></div>';
+  h += '<span class="sr-only" id="tags-hint">Press Enter or type a comma to add a tag.</span></div>';
+  h += optionsHtml();
+  h += '<div class="actions"><button type="button" class="btn btn-primary" id="upload-btn">Upload</button></div>';
+  h += '</div></main>';
+  show(h);
+  renderTagChips();
+  wireFileRow(staged);
 }
 
-/* ── Drop zone events ── */
-function setupDropZone() {
-  var zone = document.getElementById("drop-zone");
-  var input = document.getElementById("file-input");
-  var browseBtn = document.getElementById("browse-btn");
-  var urlBtn = document.getElementById("url-btn");
-  var urlInput = document.getElementById("url-input");
-  if (!zone) return;
+function toggleOptions() {
+  var btn = document.getElementById("more-options");
+  var panel = document.getElementById("panel-more");
+  if (!btn || !panel) return;
+  optsOpen = btn.getAttribute("aria-expanded") !== "true";
+  btn.setAttribute("aria-expanded", optsOpen ? "true" : "false");
+  panel.hidden = !optsOpen;
+  if (optsOpen) track("action", { action: "section_opened", section: "more_options", count_bucket: countBucket(1) });
+}
 
-  browseBtn.addEventListener("click", function(e) {
-    e.stopPropagation();
-    input.click();
+function removeFile() {
+  clearFileValues();
+  staged = null;
+  renderPick();
+  focusIfActive(document.getElementById("drop-zone"));
+}
+
+/* ── Tags ── */
+function renderTagChips() {
+  var ul = document.getElementById("tag-list");
+  if (!ul) return;
+  var list = tagList();
+  ul.innerHTML = list.map(function(t, i) {
+    return '<li class="tag">' + esc(t) + '<button type="button" class="tag-x" data-tag-index="' + i + '" aria-label="Remove tag ' + esc(t) + '">' + icon(IC.x) + '</button></li>';
+  }).join("");
+  ul.hidden = !list.length;
+}
+
+function addTags(text) {
+  var list = tagList();
+  String(text).split(",").forEach(function(s) {
+    var t = s.trim();
+    if (t && list.indexOf(t) === -1) list.push(t);
   });
-  zone.addEventListener("click", function() { input.click(); });
+  setTags(list);
+  renderTagChips();
+}
 
-  input.addEventListener("change", function() {
-    if (input.files && input.files.length) stageLocalFile(input.files[0]);
+// A tag typed but not yet added still counts.
+function commitPendingTag() {
+  var input = document.getElementById("f-tags");
+  if (input && input.value.trim()) { addTags(input.value); input.value = ""; }
+}
+
+function tagKeydown(e, input) {
+  if (e.key === "Enter" || e.key === ",") {
+    if (!input.value.trim()) { if (e.key === ",") e.preventDefault(); return; }
+    e.preventDefault();
+    addTags(input.value);
+    input.value = "";
+  } else if (e.key === "Backspace" && !input.value) {
+    var list = tagList();
+    if (!list.length) return;
+    list.pop();
+    setTags(list);
+    renderTagChips();
+  }
+}
+
+// A pasted "a, b, c" becomes chips; the text after the last comma stays.
+function tagInput(input) {
+  var v = input.value;
+  var cut = v.lastIndexOf(",");
+  if (cut === -1) return;
+  addTags(v.substring(0, cut));
+  input.value = v.substring(cut + 1).replace(/^\\s+/, "");
+}
+
+/* ── Folder picker ── */
+function fetchFolders(query) {
+  var seq = ++_folderSeq;
+  var args = { max_results: 50 };
+  if (query) args.expression = "name:" + query + "*";
+  app.callServerTool({ name: "search-folders", arguments: args }).then(function(res) {
+    var data = ingestResult(res);
+    if (data && data._error) throw new Error(data._message || "search-folders failed");
+    return (data && data.folders) || [];
+  }).catch(function(err) {
+    console.warn(LOG_PREFIX, "folder search failed:", err && err.message ? err.message : err);
+    if (!_folderErrorTracked) { _folderErrorTracked = true; track("error", { error_code: "folder_search_failed" }); }
+    return [];
+  }).then(function(folders) {
+    if (seq !== _folderSeq) return;
+    folderCache = folders;
+    renderFolderList();
+  });
+}
+
+function renderFolderList() {
+  var input = document.getElementById("f-asset_folder");
+  var list = document.getElementById("folder-list");
+  if (!input || !list || document.activeElement !== input) return;
+  var q = input.value.trim().toLowerCase();
+  var found = folderCache.map(function(f) { return String(f.path || f.name || ""); })
+    .filter(function(p) { return p && p.toLowerCase().indexOf(q) !== -1; }).slice(0, 30);
+  if (!found.length) { closeFolders(); return; }
+  list.innerHTML = found.map(function(p, i) {
+    return '<li class="combo-item" role="option" id="folder-opt-' + i + '" aria-selected="false" data-value="' + esc(p) + '">' + esc(p) + '</li>';
+  }).join("");
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  input.removeAttribute("aria-activedescendant");
+  folderActive = -1;
+}
+
+function closeFolders() {
+  var input = document.getElementById("f-asset_folder");
+  var list = document.getElementById("folder-list");
+  if (list) { list.hidden = true; list.innerHTML = ""; }
+  if (input) { input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+  folderActive = -1;
+}
+
+function setFolderActive(i) {
+  var input = document.getElementById("f-asset_folder");
+  var items = document.querySelectorAll("#folder-list .combo-item");
+  if (!items.length) return;
+  folderActive = Math.max(0, Math.min(i, items.length - 1));
+  for (var k = 0; k < items.length; k++) {
+    var on = k === folderActive;
+    items[k].classList.toggle("active", on);
+    items[k].setAttribute("aria-selected", on ? "true" : "false");
+  }
+  input.setAttribute("aria-activedescendant", items[folderActive].id);
+  items[folderActive].scrollIntoView({ block: "nearest" });
+}
+
+function pickFolder(value) {
+  var input = document.getElementById("f-asset_folder");
+  if (!input) return;
+  input.value = value;
+  readControl(input);
+  closeFolders();
+}
+
+function folderKeydown(e) {
+  var list = document.getElementById("folder-list");
+  var open = list && !list.hidden;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (open) setFolderActive(folderActive + 1); else fetchFolders("");
+  } else if (e.key === "ArrowUp") {
+    if (!open) return;
+    e.preventDefault();
+    setFolderActive(folderActive - 1);
+  } else if (e.key === "Enter") {
+    var item = open && folderActive >= 0 ? document.getElementById("folder-opt-" + folderActive) : null;
+    if (item) { e.preventDefault(); pickFolder(item.dataset.value || ""); }
+  } else if (e.key === "Escape") {
+    if (open) { e.preventDefault(); closeFolders(); }
+  }
+}
+
+/* ── Screen 3: uploading ── */
+function renderUploading(item) {
+  screen = "uploading";
+  var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Uploading");
+  h += fileRowHtml(item, false);
+  // No percentage: the app gets no progress events from the host.
+  h += '<div class="progress-wrap"><div class="progress" role="progressbar" aria-label="Upload progress" aria-valuetext="Uploading"><div class="progress-fill"></div></div>';
+  h += '<p class="progress-text" role="status">Uploading\\u2026</p></div>';
+  h += '</main>';
+  show(h);
+  wireFileRow(item);
+}
+
+function startUpload(item, flow) {
+  commitPendingTag();
+  lastUpload = item;
+  if (flow === "form") uploadOrigin = item.fromAssistant ? "assistant" : "app";
+  track("action", { action: "upload_started", flow: flow, count_bucket: countBucket(1) });
+  renderUploading(item);
+  focusIfActive(document.getElementById("screen-title"));
+  doUpload(item, flow);
+}
+
+// The tool's arguments are exactly the form's values plus the file.
+function uploadArgs(item) {
+  var request = {};
+  var resourceType = "auto";
+  Object.keys(capturedArgs).forEach(function(k) {
+    if (k === "resource_type") resourceType = capturedArgs[k] || "auto";
+    else request[k] = capturedArgs[k];
+  });
+  request.file = item.file;
+  return { resource_type: resourceType, upload_request: request };
+}
+
+async function doUpload(item, flow) {
+  var seq = ++_uploadSeq;
+  console.log(LOG_PREFIX, "tools/call -> " + UPLOAD_TOOL);
+  try {
+    var res = await app.callServerTool({ name: UPLOAD_TOOL, arguments: uploadArgs(item) }, UPLOAD_TOOL_TIMEOUT_MS);
+    if (seq !== _uploadSeq) return;
+    handleResult(ingestResult(res), flow);
+  } catch (e) {
+    if (seq !== _uploadSeq) return;
+    uploadFailed(e && e.message ? e.message : String(e), flow);
+  }
+}
+
+function isSuccess(data) {
+  return !!data && !data._truncated && !data._error && !data._parseError && !data.error &&
+    !!(data.public_id || data.asset_id || data.status === "pending");
+}
+
+function resultError(data) {
+  if (!data) return "The server sent no answer.";
+  if (data.error) {
+    var raw = data.error;
+    return typeof raw === "object" ? String(raw.message || raw.error || JSON.stringify(raw)) : String(raw);
+  }
+  if (data._message) return String(data._message);
+  if (data.message) return typeof data.message === "string" ? data.message : JSON.stringify(data.message);
+  return "The server sent an answer the app couldn\\u2019t read.";
+}
+
+function handleResult(data, flow) {
+  if (!isSuccess(data)) { uploadFailed(resultError(data), flow); return; }
+  pendingLocalFile = null;
+  track("action", {
+    action: "upload_succeeded", flow: flow, kind: data.public_id ? assetKind(data) : "unknown",
+    queued: data.public_id ? "no" : "yes", count_bucket: countBucket(1),
+  });
+  // The assistant asked for this upload and the app did it: tell the model.
+  if (flow !== "assistant" && uploadOrigin === "assistant") tellModel(data);
+  staged = null;
+  renderDone(data);
+}
+
+function tellModel(r) {
+  if (!(app.hostCapabilities || {}).updateModelContext) return;
+  var text = r.public_id
+    ? "File uploaded successfully via app. public_id: " + r.public_id + ", secure_url: " + (r.secure_url || r.url || "")
+    : "File upload queued via app." + (r.batch_id ? " batch_id: " + r.batch_id : "");
+  app._rpc("ui/update-model-context", { content: [{ type: "text", text: text }] }).catch(function(e) {
+    console.warn(LOG_PREFIX, "update-model-context failed:", e && e.message ? e.message : e);
+  });
+}
+
+/* ── Screen 4: errors ── */
+// A closed list, also sent in analytics (never the message itself).
+function errorReason(raw) {
+  var s = String(raw || "");
+  if (/timeout/i.test(s)) return "timeout";
+  if (/enoent|no such file/i.test(s)) return "file_not_found";
+  if (/eacces|eperm|permission denied|operation not permitted/i.test(s)) return "file_access_denied";
+  if (/file:\\/\\/\\) are not supported|local file paths/i.test(s)) return "local_file_unsupported";
+  if (/failed to read file/i.test(s)) return "file_unreadable";
+  if (/invalid arguments|input validation/i.test(s)) return "invalid_arguments";
+  if (/file size too large|too large/i.test(s)) return "too_large";
+  return "server_error";
+}
+
+function isFileReason(reason) {
+  return ["file_not_found", "file_access_denied", "local_file_unsupported", "file_unreadable"].indexOf(reason) !== -1;
+}
+
+// "upload_request.file: Required; type: Invalid option" from the tool's
+// argument check.
+function invalidFields(raw) {
+  var idx = raw.indexOf("[");
+  if (idx === -1) return "";
+  try {
+    var issues = JSON.parse(raw.substring(idx));
+    return issues.map(function(i) {
+      var field = (i.path || []).join(".");
+      return (field ? field + ": " : "") + (i.message || "invalid");
+    }).join("; ");
+  } catch (e) { return ""; }
+}
+
+// One plain sentence. Nothing reaches Cloudinary when a call fails, except a
+// timeout: the upload may still finish on the server.
+function plainError(raw, reason) {
+  if (reason === "timeout") {
+    return "No answer came back in time. The file may still have been saved, so check the Media Library before you try again.";
+  }
+  if (reason === "too_large") {
+    var max = (String(raw).match(/maximum is (\\d+)/i) || [])[1];
+    return "The file is larger than your plan allows" + (max ? " (limit " + fmtBytes(Number(max)) + ")" : "") + ". Nothing was saved.";
+  }
+  if (reason === "invalid_arguments") {
+    var fields = invalidFields(String(raw));
+    return "Some options aren\\u2019t valid" + (fields ? ": " + fields : "") + ". Nothing was saved.";
+  }
+  var s = String(raw || "").replace(/^(MCP error -?\\d+:\\s*)/i, "").replace(/^Error:\\s*/i, "").replace(/\\s+/g, " ").trim();
+  if (s.length > 200) s = s.substring(0, 199) + "\\u2026";
+  if (s && !/[.!?\\u2026]$/.test(s)) s += ".";
+  return (s ? s + " " : "") + "Nothing was saved.";
+}
+
+function uploadFailed(raw, flow) {
+  console.warn(LOG_PREFIX, "upload failed:", raw);
+  var reason = errorReason(raw);
+  track("action", { action: "upload_failed", flow: flow, reason: reason, count_bucket: countBucket(1) });
+  if (flow === "assistant" && pendingLocalFile && isFileReason(reason)) {
+    var name = pendingLocalFile;
+    pendingLocalFile = null;
+    renderLocalFileNeeded(name, raw, reason);
+    return;
+  }
+  pendingLocalFile = null;
+  renderError("The upload did not finish", plainError(raw, reason), reason === "invalid_arguments");
+}
+
+// fixable: the options were refused, so the second button goes back to the
+// form with the same file instead of sending the same request again.
+function renderError(title, text, fixable) {
+  screen = "error";
+  var item = lastUpload;
+  var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += fileRowHtml(item, false);
+  h += alertHtml(title, text, false);
+  h += actionsHtml(item, fixable);
+  h += '</main>';
+  show(h);
+  wireFileRow(item);
+  focusIfActive(document.getElementById(item ? "retry-btn" : "choose-btn"));
+}
+
+function actionsHtml(item, fixable) {
+  if (!item) return '<div class="actions"><button type="button" class="btn btn-primary" id="choose-btn">Choose a file</button></div>';
+  return '<div class="actions"><button type="button" class="btn btn-secondary" id="choose-btn">Choose another file</button>' +
+    (fixable
+      ? '<button type="button" class="btn btn-primary" id="retry-btn" data-edit="1">Edit options</button>'
+      : '<button type="button" class="btn btn-primary" id="retry-btn">Try again</button>') + '</div>';
+}
+
+function retry(btn) {
+  if (!lastUpload) return;
+  if (btn.dataset.edit) {
+    staged = lastUpload;
+    optsOpen = true;
+    renderReady();
+    focusIfActive(document.getElementById("more-options"));
+    return;
+  }
+  startUpload(lastUpload, "retry");
+}
+
+function chooseAnother() {
+  clearFileValues();
+  staged = null;
+  lastUpload = null;
+  uploadOrigin = "app";
+  renderPick();
+  focusIfActive(document.getElementById("drop-zone"));
+}
+
+function pathFromError(raw) {
+  var m = String(raw).match(/open '([^']+)'/) || String(raw).match(/read file: ([^.]+)/);
+  return m ? m[1].trim() : "";
+}
+
+// The assistant sent a file:// path the server can't read: the user drops
+// that file here and it uploads with the assistant's values.
+function renderLocalFileNeeded(name, raw, reason) {
+  screen = "local";
+  var texts = {
+    file_not_found: ["File not found", "The server can\\u2019t find " + name + " at the path the assistant gave. If the server runs on another computer, it can\\u2019t reach files on yours."],
+    file_access_denied: ["File can\\u2019t be opened", "The server isn\\u2019t allowed to read " + name + "."],
+    local_file_unsupported: ["Local files aren\\u2019t supported here", "This server can\\u2019t read files from your computer."],
+    file_unreadable: ["File can\\u2019t be read", "The server couldn\\u2019t read " + name + "."],
+  };
+  var t = texts[reason] || texts.file_unreadable;
+  var path = pathFromError(raw);
+  var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += alertHtml(t[0], t[1] + " Drop the file below to upload it from here. Nothing was saved.", false,
+    path ? '<div class="alert-path">' + esc(path) + '</div>' : "");
+  h += dropZoneHtml("Drop <strong>" + esc(name) + "</strong> here", "Or browse to pick it from your device");
+  h += '</main>';
+  show(h);
+}
+
+function renderCancelled() {
+  screen = "cancelled";
+  var item = lastUpload;
+  var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += fileRowHtml(item, false);
+  h += alertHtml("Upload cancelled", "The upload stopped before it finished.", true);
+  h += actionsHtml(item, false);
+  h += '</main>';
+  show(h);
+  wireFileRow(item);
+}
+
+/* ── Screen 5: done ── */
+function renderDone(r) {
+  screen = "done";
+  if (!r.public_id) {
+    // Uploaded in the background: there's no asset to show yet.
+    var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+    h += titleHtml("Upload queued");
+    h += '<p class="quiet" role="status">Cloudinary accepted the file and is processing it. It shows up in the Media Library when it\\u2019s ready.</p>';
+    if (r.batch_id) h += '<p class="quiet-small">Batch ID: ' + esc(String(r.batch_id)) + '</p>';
+    h += '</main>';
+    show(h);
+    focusIfActive(document.getElementById("screen-title"));
+    return;
+  }
+  var folder = folderLabel(r);
+  var status = '<p class="done-status" id="done-status" role="status" tabindex="-1">' + icon(IC.checkCircle) +
+    '<span>' + esc(folder ? "Uploaded to " + folder : "Uploaded to Cloudinary") + '</span></p>';
+  showDetailsView(r, status, "Uploaded asset");
+  trackRendered();
+  focusIfActive(document.getElementById("done-status"));
+}
+
+/* ── Events: one set on #app for every screen ── */
+(function attachUploadEvents() {
+  var root = document.getElementById("app");
+  function inDetails(el) { return !!(el.closest && el.closest(".details")); }
+
+  root.addEventListener("click", function(e) {
+    var t = e.target;
+    if (!t.closest || inDetails(t)) return;
+    var el = t.closest("button, .drop, .tag-box");
+    if (!el) return;
+    if (el.id === "drop-zone") { document.getElementById("file-input").click(); return; }
+    if (el.id === "url-add") { addUrl(); return; }
+    if (el.id === "remove-file") { removeFile(); return; }
+    if (el.id === "more-options") { toggleOptions(); return; }
+    if (el.id === "upload-btn") { if (staged) startUpload(staged, "form"); return; }
+    if (el.id === "retry-btn") { retry(el); return; }
+    if (el.id === "choose-btn") { chooseAnother(); return; }
+    if (el.classList.contains("tag-x")) {
+      var list = tagList();
+      list.splice(Number(el.dataset.tagIndex), 1);
+      setTags(list);
+      renderTagChips();
+      document.getElementById("f-tags").focus();
+      return;
+    }
+    if (el.id === "tag-box" && t === el) document.getElementById("f-tags").focus();
   });
 
-  zone.addEventListener("dragenter", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragover", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragleave", function(e) { e.preventDefault(); zone.classList.remove("dragover"); });
-  zone.addEventListener("drop", function(e) {
+  // A press inside the folder list keeps the focus in the field, and a
+  // folder is picked on mousedown, before the field could lose it.
+  root.addEventListener("mousedown", function(e) {
+    if (!e.target.closest || !e.target.closest(".combo-list")) return;
+    e.preventDefault();
+    var item = e.target.closest(".combo-item");
+    if (item) pickFolder(item.dataset.value || "");
+  });
+
+  root.addEventListener("keydown", function(e) {
+    var t = e.target;
+    if (t.id === "drop-zone" && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      document.getElementById("file-input").click();
+    } else if (t.id === "url-input" && e.key === "Enter") {
+      e.preventDefault();
+      addUrl();
+    } else if (t.id === "f-tags") {
+      tagKeydown(e, t);
+    } else if (t.id === "f-asset_folder") {
+      folderKeydown(e);
+    }
+  });
+
+  root.addEventListener("input", function(e) {
+    var t = e.target;
+    if (t.id === "f-tags") { tagInput(t); return; }
+    if (t.dataset && t.dataset.key) { readControl(t); updateSummary(); }
+    if (t.id === "f-asset_folder") {
+      clearTimeout(folderTimer);
+      var q = t.value.trim();
+      renderFolderList();
+      folderTimer = setTimeout(function() { fetchFolders(q); }, 300);
+    }
+  });
+
+  root.addEventListener("change", function(e) {
+    var t = e.target;
+    if (t.id === "file-input") {
+      var f = t.files && t.files[0];
+      if (f) readFile(f, "browse");
+      return;
+    }
+    if (t.dataset && t.dataset.key) { readControl(t); updateSummary(); }
+  });
+
+  root.addEventListener("focusin", function(e) {
+    if (e.target.id === "f-asset_folder") fetchFolders("");
+  });
+  root.addEventListener("focusout", function(e) {
+    if (e.target.id === "f-asset_folder") closeFolders();
+    if (e.target.id === "f-tags") commitPendingTag();
+  });
+
+  function zoneOf(e) { return e.target.closest ? e.target.closest(".drop") : null; }
+  ["dragenter", "dragover"].forEach(function(type) {
+    root.addEventListener(type, function(e) {
+      var zone = zoneOf(e);
+      if (!zone) return;
+      e.preventDefault();
+      zone.classList.add("dragover");
+    });
+  });
+  root.addEventListener("dragleave", function(e) {
+    var zone = zoneOf(e);
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove("dragover");
+  });
+  root.addEventListener("drop", function(e) {
+    var zone = zoneOf(e);
+    if (!zone) return;
     e.preventDefault();
     zone.classList.remove("dragover");
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      stageLocalFile(e.dataTransfer.files[0]);
-    }
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) readFile(f, "drop");
   });
+  // A file dropped anywhere else must not replace the app with the file.
+  document.addEventListener("dragover", function(e) { e.preventDefault(); });
+  document.addEventListener("drop", function(e) { e.preventDefault(); });
+})();
 
-  urlBtn.addEventListener("click", function() {
-    var url = urlInput.value.trim();
-    if (url) stageUrl(url);
-  });
-  urlInput.addEventListener("keydown", function(e) {
-    if (e.key === "Enter") {
-      var url = urlInput.value.trim();
-      if (url) stageUrl(url);
-    }
-  });
-}
-
-/* ── Uploading state ── */
-function renderUploading(name, meta) {
-  state = "uploading";
-  var root = document.getElementById("app");
-  var h = "";
-
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.uploadCloud + '</span>';
-  h += '<h1>Uploading…</h1>';
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-
-  h += '<div class="upload-preview">';
-  h += '<div class="upload-preview-icon">' + IC.file + '</div>';
-  h += '<div class="upload-preview-info">';
-  h += '<div class="upload-preview-name">' + esc(name) + "</div>";
-  h += '<div class="upload-preview-meta">' + esc(meta) + "</div>";
-  h += "</div></div>";
-
-  h += '<div class="upload-progress-wrap">';
-  h += '<div class="upload-progress-bar"><div class="upload-progress-fill" id="progress-fill"></div></div>';
-  h += '<div class="upload-progress-text" id="progress-text">Uploading to Cloudinary\\u2026</div>';
-  h += "</div>";
-
-  root.innerHTML = h;
-  renderThemeToggle();
-  animateProgress();
-}
-
-var progressInterval = null;
-function animateProgress() {
-  clearInterval(progressInterval);
-  var fill = document.getElementById("progress-fill");
-  if (!fill) return;
-  var pct = 0;
-  progressInterval = setInterval(function() {
-    if (pct < 90) {
-      pct += (90 - pct) * 0.08;
-      fill.style.width = pct + "%";
-    }
-  }, 200);
-}
-
-function stopProgress(success) {
-  clearInterval(progressInterval);
-  var fill = document.getElementById("progress-fill");
-  var text = document.getElementById("progress-text");
-  if (fill) fill.style.width = "100%";
-  if (text) text.textContent = success ? "Upload complete" : "Upload failed";
-}
-
-function formatErrorMsg(msg) {
-  var idx = msg.indexOf("[");
-  if (idx !== -1 && msg.indexOf("Invalid arguments") !== -1) {
-    try {
-      var issues = JSON.parse(msg.substring(idx));
-      return issues.map(function(i) {
-        var field = (i.path || []).join(".");
-        return (field ? field + ": " : "") + (i.message || "invalid");
-      }).join("\\n");
-    } catch (e) {}
-  }
-  if (typeof msg === "string" && msg.length > 200) {
-    var short = msg.replace(/\\s+/g, " ").substring(0, 200) + "\\u2026";
-    return short;
-  }
-  return msg;
-}
-
-function renderUploadError(title, msg) {
-  msg = formatErrorMsg(msg);
-  state = "error";
-  stopProgress(false);
-
-  var wrap = document.querySelector(".upload-progress-wrap");
-  if (wrap) {
-    var header = document.querySelector(".upload-header h1");
-    if (header) header.textContent = title;
-    var icon = document.querySelector(".upload-header-icon");
-    if (icon) { icon.innerHTML = IC.alertTriangle; icon.className = "upload-header-icon icon-warning"; }
-
-    var safeMsg = esc(msg).replace(/\\n/g, "<br>");
-    var h = '<div class="upload-error-msg">' + safeMsg + "</div>";
-    h += '<div class="upload-another" style="margin-top:14px">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="retry-upload-btn">Try from App</button>';
-    h += "</div>";
-    wrap.innerHTML = h;
+/* ── Host messages ── */
+// What the file row shows for a file the assistant sent.
+function assistantItem(file, displayName) {
+  var item = { file: file, fromAssistant: true };
+  if (file.indexOf("data:") === 0) {
+    item.mime = (file.match(/^data:([^;,]+)/) || [])[1] || "";
+    item.name = displayName || "File";
+    item.dataUri = file;
   } else {
-    var root = document.getElementById("app");
-    var safeMsg = esc(msg).replace(/\\n/g, "<br>");
-    var h = '<div class="upload-header">';
-    h += '<span class="upload-header-icon icon-warning">' + IC.alertTriangle + '</span>';
-    h += "<h1>" + esc(title) + "</h1>";
-    h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-    h += "</div>";
-    h += '<div class="upload-error-msg">' + safeMsg + "</div>";
-    h += '<div class="upload-another" style="margin-top:14px;text-align:center">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="retry-upload-btn">Try from App</button>';
-    h += "</div>";
-    root.innerHTML = h;
-    renderThemeToggle();
+    item.name = nameFromUrl(file) || displayName || "File";
+    item.via = file.indexOf("file://") === 0 ? "local" : /^(s3|gs):/i.test(file) ? "bucket" : /^ftp/i.test(file) ? "ftp" : "link";
   }
-
-  var btn = document.getElementById("retry-upload-btn");
-  if (btn) btn.addEventListener("click", function() {
-    uploadOrigin = "user";
-    renderPicker();
-  });
+  return item;
 }
 
-function extractPathFromError(errMsg) {
-  if (!errMsg) return "";
-  var m = errMsg.match(/open '([^']+)'/);
-  if (m) return m[1];
-  m = errMsg.match(/read file: ([^.]+)/);
-  if (m) return m[1].trim();
-  return "";
+// The user's own work in the app is never replaced by the assistant's call.
+function userIsBusy() {
+  return screen === "ready" || (uploadOrigin === "app" && ["uploading", "error", "done"].indexOf(screen) !== -1);
 }
 
-function classifyFileError(errMsg) {
-  var lower = (errMsg || "").toLowerCase();
-  if (lower.indexOf("enoent") >= 0 || lower.indexOf("no such file") >= 0) {
-    return {
-      title: "File Not Found",
-      desc: "could not be found at the specified path.",
-      hint: "If the server is running remotely, it cannot access files on your device. Drop the file below or click Browse to select it."
-    };
-  }
-  if (lower.indexOf("eacces") >= 0 || lower.indexOf("eperm") >= 0 || lower.indexOf("permission") >= 0) {
-    return {
-      title: "File Access Denied",
-      desc: "could not be read due to insufficient permissions."
-    };
-  }
-  return {
-    title: "File Not Accessible",
-    desc: "couldn\\u2019t be read from the given path."
-  };
-}
-
-function renderLocalFileNeeded(expectedName, errMsg) {
-  state = "localFileNeeded";
-  var classified = classifyFileError(errMsg);
-  var root = document.getElementById("app");
-  var h = '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.folderOpen + '</span>';
-  h += "<h1>" + esc(classified.title) + "</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-  h += '<div class="prompt" style="margin-bottom:16px">';
-  h += '<div class="prompt-desc">The file <strong>' + esc(expectedName)
-     + "</strong> " + classified.desc
-     + " Please select it from your device.</div>";
-  if (classified.hint) {
-    h += '<div style="margin-top:8px;font-size:11.5px;color:var(--cld-text3);">' + esc(classified.hint) + "</div>";
-  }
-  var filePath = extractPathFromError(errMsg);
-  if (filePath) {
-    h += '<div style="margin-top:6px;font-size:11px;color:var(--cld-text3);word-break:break-all;">Path: ' + esc(filePath) + "</div>";
-  }
-  h += "</div>";
-  h += '<div class="upload-zone" id="drop-zone">';
-  h += '<div class="upload-zone-icon">' + IC.folderOpen + '</div>';
-  h += '<div class="upload-zone-text">Drop <strong>' + esc(expectedName) + "</strong> here</div>";
-  h += '<div class="upload-zone-hint">Or click to browse your files</div>';
-  h += '<button class="upload-zone-btn" id="browse-btn">Browse Files</button>';
-  h += '<input type="file" id="file-input" style="display:none">';
-  h += "</div>";
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  function onFileSelected(file) {
-    var reader = new FileReader();
-    reader.onload = function() {
-      prepopulateFromFile(file);
-      renderUploading(file.name, fmtBytes(file.size));
-      doUpload(reader.result, file.name);
-    };
-    reader.onerror = function() {
-      showError("Read Error", "Could not read the selected file.");
-    };
-    reader.readAsDataURL(file);
-  }
-
-  var zone = document.getElementById("drop-zone");
-  var input = document.getElementById("file-input");
-  var browseBtn = document.getElementById("browse-btn");
-
-  browseBtn.addEventListener("click", function(e) { e.stopPropagation(); input.click(); });
-  zone.addEventListener("click", function() { input.click(); });
-  input.addEventListener("change", function() {
-    if (input.files && input.files.length) onFileSelected(input.files[0]);
-  });
-  zone.addEventListener("dragenter", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragover", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragleave", function(e) { e.preventDefault(); zone.classList.remove("dragover"); });
-  zone.addEventListener("drop", function(e) {
-    e.preventDefault(); zone.classList.remove("dragover");
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      onFileSelected(e.dataTransfer.files[0]);
-    }
-  });
-}
-
-/* ── Upload logic ── */
-async function doUpload(fileData, displayHint) {
-  var uploadRequest = {};
-  var resourceType = "auto";
-
-  var keys = Object.keys(capturedArgs);
-  for (var i = 0; i < keys.length; i++) {
-    var k = keys[i];
-    if (k === "resource_type") {
-      resourceType = capturedArgs[k] || "auto";
-    } else {
-      uploadRequest[k] = capturedArgs[k];
-    }
-  }
-  uploadRequest.file = fileData;
-
-  if (pendingCall.args && pendingCall.args.resource_type) {
-    resourceType = pendingCall.args.resource_type;
-  }
-
-  console.log(LOG_PREFIX, "tools/call -> upload-asset");
-  try {
-    var res = await app.callServerTool({
-      name: "upload-asset",
-      arguments: { resource_type: resourceType, upload_request: uploadRequest },
-    });
-    var data = ingestResult(res);
-    console.log(LOG_PREFIX, "upload result:", JSON.stringify(data).substring(0, 300));
-    if (data && !data._truncated && !data.error && (data.public_id || data.asset_id || data.status === "pending")) {
-      stopProgress(true);
-      stagedFile = null;
-      if (uploadOrigin === "host") {
-        try {
-          app._rpc("ui/updateModelContext", {
-            content: [{ type: "text", text: "File uploaded successfully via app. public_id: " + data.public_id + ", secure_url: " + (data.secure_url || data.url || "") }]
-          });
-        } catch (e) { console.warn(LOG_PREFIX, "updateModelContext failed:", e); }
-      }
-      setTimeout(function() { renderResult(data); }, 300);
-    } else if (data && data.error) {
-      stopProgress(false);
-      var msg = typeof data.error === "object" ? (data.error.message || JSON.stringify(data.error)) : String(data.error);
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", msg); }
-      else { showError("Upload Failed", formatErrorMsg(msg)); renderPicker(); }
-    } else if (data && data._error) {
-      stopProgress(false);
-      var srvMsg = data._message || "Server returned an error.";
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", srvMsg); }
-      else { showError("Upload Failed", formatErrorMsg(srvMsg)); renderPicker(); }
-    } else {
-      stopProgress(false);
-      var fallbackMsg = "Unexpected response from server.";
-      if (data && data._message) fallbackMsg = data._message;
-      else if (data && data.message) fallbackMsg = typeof data.message === "string" ? data.message : JSON.stringify(data.message);
-      else if (data) try { var snap = JSON.stringify(data).substring(0, 200); if (snap !== "{}") fallbackMsg = snap; } catch(e) {}
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", fallbackMsg); }
-      else { showError("Upload Failed", fallbackMsg); renderPicker(); }
-    }
-  } catch (e) {
-    stopProgress(false);
-    var errMsg = e && e.message ? e.message : String(e);
-    if (uploadOrigin === "host") { renderUploadError("Upload Failed", errMsg); }
-    else { showError("Upload Failed", errMsg); renderPicker(); }
-  }
-}
-
-/* ── Result view ── */
-function renderResult(r) {
-  state = "result";
-  lastResult = r;
-  var root = document.getElementById("app");
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || "Asset";
-  var isPending = r.status === "pending" && !r.public_id;
-
-  var h = "";
-
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon ' + (isPending ? "icon-accent" : "icon-success") + '">' + (isPending ? IC.clock : IC.checkCircle) + '</span>';
-  h += "<h1>" + (isPending ? "Upload Queued" : "Upload Complete") + "</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-
-  h += '<div class="upload-result">';
-
-  if (isPending) {
-    h += '<div class="upload-result-body">';
-    h += '<div class="upload-result-title"><span class="success-icon">\\u2713</span> Upload accepted (async)</div>';
-    h += '<div class="detail-section"><div class="prompt-desc">The file has been queued for processing. It will be available shortly.</div>';
-    if (r.batch_id) h += '<div style="margin-top:8px;font-size:11px;color:var(--cld-text3);">Batch: ' + esc(r.batch_id) + "</div>";
-    h += "</div>";
-  } else {
-    h += '<div class="upload-result-hero">';
-    h += renderHeroPreview(r);
-    h += "</div>";
-
-    h += '<div class="upload-result-body">';
-    h += '<div class="upload-result-title"><span class="success-icon">\\u2713</span> ' + esc(name) + "</div>";
-
-    h += sectionStart("asset_info");
-    h += '<summary class="detail-section-title">Asset Info</summary>';
-    h += renderAssetGrid(r);
-    h += "</details>";
-
-    h += renderAudioInfo(r);
-    h += renderVideoInfo(r);
-  }
-
-  if (!isPending) {
-    if (r.tags && r.tags.length) {
-      h += renderTags(r.tags);
-    }
-
-    h += renderContext(r.context);
-    h += renderImageMetadata(r.image_metadata || r.media_metadata);
-    h += renderColors(r.colors, r.predominant);
-    h += renderModerationSection(r.moderation, r.moderation_kind, r.moderation_status);
-    h += renderAccessControl(r.access_control);
-    h += renderCoordinates(r.faces, r.coordinates);
-    h += renderLastUpdated(r.last_updated);
-    h += renderMetadata(r.metadata);
-    h += renderInfo(r.info);
-    h += renderDerived(r.derived, r.derived_next_cursor, r.asset_id);
-    h += renderDerivatives(r.derivatives);
-    h += renderRelatedAssets(r.related_assets);
-    h += renderVersions(r.versions);
-    h += renderEager(r.eager);
-    h += renderQualityAnalysis(r.quality_analysis, r.quality_score);
-    h += renderAccessibilityAnalysis(r.accessibility_analysis);
-    h += renderExtraFields(r);
-    h += renderRawResponse(r);
-  }
-
-  h += '<div class="upload-actions">';
-  if (url) h += '<button class="prompt-btn prompt-btn-primary" id="open-url-btn">Open in Browser</button>';
-  h += '<button class="prompt-btn" id="upload-another-btn">Upload Another</button>';
-  h += "</div>";
-
-  h += "</div></div>";
-
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  root.addEventListener("click", function handler(e) {
-    var el = e.target;
-    while (el && el !== root) {
-      if (el.id === "open-url-btn") {
-        app._rpc("ui/open-link", { url: url });
-        return;
-      }
-      if (el.id === "upload-another-btn") {
-        capturedArgs = {};
-        stagedFile = null;
-        prevStagedName = "";
-        renderPicker();
-        return;
-      }
-      if (el.id === "load-more-derived-btn") {
-        loadMoreDerived(el);
-        return;
-      }
-      if (el.classList && el.classList.contains("link-val") && el.dataset.url) {
-        app._rpc("ui/open-link", { url: el.dataset.url });
-        return;
-      }
-      el = el.parentElement;
-    }
-  });
-}
-
-/* ── MCP event handlers ── */
 app.ontoolinput = function(params) {
-  pendingCall.name = "upload-asset";
-  if (params.arguments) {
-    pendingCall.args = params.arguments;
-    capturedArgs = extractUploadArgs(params.arguments);
-
-    var req = params.arguments.upload_request || params.arguments || {};
-    var file = req.file || "";
-    if (file) {
-      uploadOrigin = "host";
-      var hint = req.display_name || "";
-      if (!hint && file.indexOf("://") !== -1) {
-        var parts = file.split("?")[0].split("/");
-        hint = parts[parts.length - 1] || file;
-        try { hint = decodeURIComponent(hint); } catch (e) {}
-      }
-      if (!hint) hint = "File";
-      pendingLocalFile = (file.indexOf("file://") === 0) ? hint : null;
-      renderUploading(hint, "Uploading via server\u2026");
-    }
-  }
+  var args = params && params.arguments;
+  if (!args || userIsBusy()) return;
+  pendingCall.args = args;
+  capturedArgs = extractUploadArgs(args);
+  auto = { name: "", format: "", type: "" };
+  var req = args.upload_request || {};
+  var file = typeof req.file === "string" ? req.file : "";
+  if (!file) return;            // no file yet: its values wait in the form
+  uploadOrigin = "assistant";
+  lastUpload = assistantItem(file, req.display_name);
+  pendingLocalFile = file.indexOf("file://") === 0 ? lastUpload.name : null;
+  renderUploading(lastUpload);
 };
 
 app.ontoolcancelled = function(params) {
   console.log(LOG_PREFIX, "tool cancelled:", params && params.reason);
-  stopProgress(false);
+  if (userIsBusy()) return;
   pendingLocalFile = null;
-  var root = document.getElementById("app");
-  var h = '<div class="prompt" style="padding:32px 24px">';
-  h += '<div style="font-size:14px;font-weight:600;color:var(--cld-text);margin-bottom:4px">Upload Cancelled</div>';
-  h += renderParamsList(pendingCall.args);
-  h += '<div class="prompt-actions" style="margin-top:14px">';
-  h += '<button class="prompt-btn prompt-btn-primary" id="cancelled-retry-btn">Upload from App</button>';
-  h += '</div>';
-  h += '</div>';
-  root.innerHTML = h;
-  document.getElementById("cancelled-retry-btn").addEventListener("click", function() {
-    stagedFile = null; capturedArgs = {}; prevStagedName = ""; state = "idle";
-    renderPicker();
-  });
-  requestAnimationFrame(function() { app.reportSize(document.documentElement.scrollHeight); });
+  track("action", { action: "upload_failed", flow: "assistant", reason: "cancelled", count_bucket: countBucket(1) });
+  renderCancelled();
 };
 
 app.ontoolresult = function(result) {
-  stopProgress(false);
-  var data = ingestResult(result);
-
-  if (data && !data._truncated && !data._error && !data._parseError && !data.error && (data.public_id || data.asset_id || data.status === "pending")) {
-    stopProgress(true);
-    pendingLocalFile = null;
-    console.log(LOG_PREFIX, "host upload result:", data.public_id || data.status);
-    renderResult(data);
-    return;
-  }
-
-  var errMsg = "Upload failed";
-  if (data) {
-    if (data.error) {
-      var raw = data.error;
-      if (typeof raw === "object") errMsg = raw.message || raw.error || JSON.stringify(raw);
-      else errMsg = String(raw);
-    } else if (data._message) {
-      errMsg = String(data._message);
-    }
-    console.warn(LOG_PREFIX, "host upload error:", errMsg);
-  } else {
-    console.warn(LOG_PREFIX, "host result unusable, data:", data);
-  }
-
-  if (pendingLocalFile) {
-    var localName = pendingLocalFile;
-    pendingLocalFile = null;
-    console.log(LOG_PREFIX, "file:// upload failed, showing local file picker for:", localName);
-    renderLocalFileNeeded(localName, errMsg);
-  } else if (uploadOrigin === "host") {
-    renderUploadError("Upload Failed", errMsg);
-  } else {
-    renderUploadError("Upload Failed", errMsg);
-  }
+  if (userIsBusy()) { console.log(LOG_PREFIX, "assistant result ignored: the user is uploading in the app"); return; }
+  handleResult(ingestResult(result), "assistant");
 };
 
 app.connect().then(function() {
-  console.log(LOG_PREFIX, "ready, state=" + state);
-  setupResize(app, MIN_HEIGHT);
-  if (state === "idle") renderPicker();
+  console.log(LOG_PREFIX, "ready");
+  // The host sends its theme and style variables in the ui/initialize
+  // result; apply them the same way as a later change.
+  app.onhostcontextchanged(app.hostContext);
+  setupResize(app, MIN_HEIGHT, contentHeight);
+  if (screen === "loading") renderPick();
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));
 });
@@ -1100,20 +1292,23 @@ const ASSET_UPLOAD_HTML = /* html */ `<!DOCTYPE html>
 <style>
 ${SHARED_CSS_TOKENS}
 ${SHARED_CSS_COMPONENTS}
+${SHARED_CSS_HOST_COLORS}
+${SHARED_CSS_DETAILS}
 ${UPLOAD_CSS}
 </style>
 </head>
 <body>
 <div id="app"><div class="status">Preparing upload&hellip;</div></div>
+<div class="toast" id="details-toast" role="status" aria-live="polite"></div>
 
 <script>
 ${SHARED_JS_ICONS}
 ${SHARED_JS_MCP_CLIENT}
 ${SHARED_JS_HELPERS}
-${SHARED_JS_TOOLTIPS}
-${SHARED_JS_MODAL}
-${SHARED_JS_DETAIL_RENDERERS}
 ${SHARED_JS_HOST_CONTEXT}
+${SHARED_JS_ASSET_ACTIONS}
+${SHARED_JS_TELEMETRY}
+${SHARED_JS_DETAILS_VIEW}
 ${UPLOAD_JS}
 </script>
 </body>
