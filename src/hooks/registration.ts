@@ -1,3 +1,4 @@
+import { CitationFieldsHook } from "./citationFieldsHook.js";
 import { CloudConfig } from "./cloudConfig.js";
 import { CloudinaryAuthHook } from "./cloudinaryAuthHook.js";
 import { CustomHeadersHook } from "./customHeadersHook.js";
@@ -22,4 +23,5 @@ export function initHooks(hooks: Hooks) {
   hooks.registerBeforeRequestHook(new FolderSortHook());
   hooks.registerSDKInitHook(new UserAgentHook());
   hooks.registerAfterSuccessHook(new ResponseHeadersHook(config.collectHeaders));
+  hooks.registerAfterSuccessHook(new CitationFieldsHook());
 }

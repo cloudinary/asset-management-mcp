@@ -14,6 +14,7 @@ import type {
   StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { cleanSchemaText } from "./tool-text.js";
 
 export type MCPServerContext =
   & ServerContext
@@ -68,7 +69,7 @@ export function mcpInputSchema<Shape extends z.ZodRawShape>(
       jsonSchema: {
         input: (options) => {
           const source = jsonSchemaSource(schema);
-          return source.schema["~standard"].jsonSchema.input({
+          return cleanSchemaText(source.schema["~standard"].jsonSchema.input({
             ...options,
             libraryOptions: {
               ...options.libraryOptions,
@@ -76,7 +77,7 @@ export function mcpInputSchema<Shape extends z.ZodRawShape>(
               override: source.override,
               unrepresentable: "any",
             },
-          });
+          }));
         },
         output: (options) => {
           const source = jsonSchemaSource(schema);

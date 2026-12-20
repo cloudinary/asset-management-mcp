@@ -13,6 +13,7 @@ import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
 import { normalizeArgs, withInputCompat } from "./input-compat.js";
 import { MCPScope, mcpScopes } from "./scopes.js";
+import { withToolText } from "./tool-text.js";
 import {
   mcpInputSchema,
   MCPServerContext,
@@ -152,8 +153,9 @@ export function createRegisterTool(
   const tools: Array<{ name: string; description: string }> = [];
   const toolMap = new Map<string, ToolDefinition<z.ZodRawShape | undefined>>();
   const registerTool = <A extends z.ZodRawShape | undefined>(
-    tool: ToolDefinition<A>,
+    rawTool: ToolDefinition<A>,
   ): void => {
+    const tool = withToolText(rawTool);
     if (allowedTools && !allowedTools.has(tool.name)) {
       return;
     }
