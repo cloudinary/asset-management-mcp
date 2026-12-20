@@ -20,6 +20,10 @@ import {
   injectTelemetry,
   resolveAppTelemetry,
 } from "./telemetry.js";
+import {
+  injectThumbnailsFlag,
+  thumbnailsGatewayOrigin,
+} from "./thumbnail-access.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
 // Exact hosts, not *.cloudinary.com. resourceDomains also covers scripts and
@@ -29,16 +33,25 @@ import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 // - <cloud_name>-res.cloudinary.com: the delivery host of an account with a
 //   private CDN distribution. The apps load secure_url as the API returns it,
 //   so this host has to be listed for those accounts.
+// - the Cloudinary API gateway: only on a hosted server with hosted
+//   thumbnails turned on (see thumbnail-access.ts). The apps load thumbnails
+//   from it.
 // A custom delivery hostname (CNAME) is not covered, as before.
 const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
 
-export function cspResourceDomains(cloudName: string | undefined): string[] {
+export function cspResourceDomains(
+  cloudName: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
   const name = (cloudName ?? "").trim().toLowerCase();
+  const domains = [SHARED_DELIVERY_ORIGIN];
   // A cloud name that is not a valid hostname label adds no host.
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(name)) {
-    return [SHARED_DELIVERY_ORIGIN];
+  if (/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(name)) {
+    domains.push(`https://${name}-res.cloudinary.com`);
   }
-  return [SHARED_DELIVERY_ORIGIN, `https://${name}-res.cloudinary.com`];
+  const gateway = thumbnailsGatewayOrigin(env);
+  if (gateway) domains.push(gateway);
+  return domains;
 }
 
 type AppSpec = {
@@ -90,7 +103,7 @@ function appResourceContent(
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: injectTelemetry(html, telemetry),
+      text: injectThumbnailsFlag(injectTelemetry(html, telemetry)),
       _meta: {
         ui: {
           csp: {

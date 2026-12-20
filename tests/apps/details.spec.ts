@@ -3,7 +3,7 @@
  * Mock data only (host/fixtures.mjs): no account, no request leaves the machine.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { DETAILS } from "./host/fixtures.mjs";
+import { DETAILS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 type Asset = (typeof DETAILS)[keyof typeof DETAILS];
@@ -303,6 +303,65 @@ test.describe("Restricted assets", () => {
         version: asset.version, format: "jpg", is_audio: false,
       }],
     }]);
+  });
+});
+
+// Hosted mode with CLOUDINARY_MCP_HOSTED_THUMBNAILS=on (see gallery.spec.ts).
+test.describe("Hosted preview from the gateway", () => {
+  const hosted = { mode: "hosted" };
+
+  test("an authenticated image and a token-only image show a preview; a video gets its poster", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const signed = await openDetails(page, DETAILS.signed, hosted);
+    const base = new URL(page.url()).origin + GATEWAY_THUMBS_PATH;
+    const still = signed.locator("#preview-still");
+    await expect(still).toBeVisible();
+    const src = new URL((await still.getAttribute("src"))!);
+    expect(src.origin + src.pathname).toBe(`${base}/image/authenticated/v${DETAILS.signed.version}/preview`);
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: DETAILS.signed.public_id, token: THUMB_TOKEN });
+    await expect.poll(() => still.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    await expect(signed.locator(".lock")).toHaveCount(0);
+    const calls = await hostMessages(page, "tools/call");
+    expect(calls.map((c) => c.params.name)).toEqual([THUMBNAIL_ACCESS_TOOL]);
+
+    // What the app hands out holds no token.
+    await openMenuItem(signed, "Copy URL");
+    await openMenuItem(signed, "Copy JSON");
+    await signed.getByRole("button", { name: "Open in Console" }).click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain(THUMB_TOKEN);
+    expect(await page.evaluate(() => JSON.stringify(window.hostLog))).not.toContain(THUMB_TOKEN);
+    expect(await page.evaluate(() => window.analyticsEvents.join("\n"))).not.toContain(THUMB_TOKEN);
+
+    const token = await openDetails(page, DETAILS.tokenOnly, hosted);
+    await expect(token.locator("#preview-still")).toHaveAttribute("src", new RegExp("/image/upload/v\\d+/preview\\?"));
+    await expect(token.locator(".lock")).toHaveCount(0);
+
+    const video = await openDetails(page, DETAILS.video, hosted);
+    await expect(video.locator("video")).toHaveAttribute("poster", new RegExp("/video/upload/v\\d+/preview\\?"));
+  });
+
+  test("when the access tool fails: the delivery preview for a public asset, the lock for a restricted one", async ({ page }) => {
+    await page.route("**/call?*", (route) => {
+      if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
+      return route.fulfill({ json: { isError: true, content: [{ type: "text", text: "Thumbnail access is not available." }] } });
+    });
+    const open = await openDetails(page, DETAILS.rich, hosted);
+    await expect(open.locator("#preview-still")).toHaveAttribute("src", /\/c_limit,w_1000,h_1000,f_auto,q_auto\//);
+    await expect(open.locator("#preview-still")).toBeVisible();
+
+    const signed = await openDetails(page, DETAILS.signed, hosted);
+    await expect(signed.locator(".lock")).toContainText("Restricted");
+  });
+
+  test("with the flag off, a hosted server shows what it showed before", async ({ page }) => {
+    const off = { mode: "hosted-flag-off" };
+    const open = await openDetails(page, DETAILS.rich, off);
+    await expect(open.locator("#preview-still")).toHaveAttribute("src", /\/c_limit,w_1000,h_1000,f_auto,q_auto\//);
+    expect(await hostMessages(page, "tools/call")).toEqual([]);
+    const signed = await openDetails(page, DETAILS.signed, off);
+    await expect(signed.locator(".lock")).toContainText("Restricted");
+    expect((await hostMessages(page, "tools/call")).map((c) => c.params.name)).toEqual([SIGN_TOOL]);
   });
 });
 

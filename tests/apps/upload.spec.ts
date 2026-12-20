@@ -5,7 +5,7 @@
  * that stores nothing, and no request leaves the machine.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { UPLOADED_ASSET_ID, UPLOAD_VERSION } from "./host/fixtures.mjs";
+import { GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, UPLOADED_ASSET_ID, UPLOAD_VERSION } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 
@@ -170,6 +170,38 @@ test.describe("Restricted uploads", () => {
     await expect(app.locator(".lock")).toContainText("Restricted");
     await expect(app.locator(".fact-list dd").last()).toHaveText("Restricted (authenticated)");
     expect(await toolCalls(page, SIGN_TOOL)).toEqual([signArgs]);
+  });
+});
+
+// Hosted mode with CLOUDINARY_MCP_HOSTED_THUMBNAILS=on (see gallery.spec.ts).
+test.describe("Hosted preview from the gateway", () => {
+  const args = {
+    resource_type: "image",
+    upload_request: { file: "https://media.example.com/catalog/oak-board-hero.png", type: "authenticated" },
+  };
+
+  test("an authenticated upload shows its preview from the gateway, with no signing call", async ({ page }) => {
+    const app = await openUpload(page, args, { mode: "hosted" });
+    await expect(app.locator(".done-status")).toBeVisible();
+    const still = app.locator("#preview-still");
+    await expect(still).toBeVisible();
+    const src = new URL((await still.getAttribute("src"))!);
+    expect(src.pathname).toBe(`${GATEWAY_THUMBS_PATH}/image/authenticated/v${UPLOAD_VERSION}/preview`);
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: "oak-board-hero", token: THUMB_TOKEN });
+    await expect(app.locator(".lock")).toHaveCount(0);
+    expect(await toolCalls(page, SIGN_TOOL)).toEqual([]);
+    expect(await toolCalls(page, THUMBNAIL_ACCESS_TOOL)).toEqual([{}]);
+    expect(await page.evaluate(() => JSON.stringify(window.hostLog))).not.toContain(THUMB_TOKEN);
+  });
+
+  test("when the access tool fails, it shows the lock as before", async ({ page }) => {
+    await page.route("**/call?*", (route) => {
+      if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
+      return route.fulfill({ json: { isError: true, content: [{ type: "text", text: "Thumbnail access is not available." }] } });
+    });
+    const app = await openUpload(page, args, { mode: "hosted" });
+    await expect(app.locator(".done-status")).toBeVisible();
+    await expect(app.locator(".lock")).toContainText("Restricted");
   });
 });
 

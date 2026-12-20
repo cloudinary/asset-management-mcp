@@ -11,6 +11,10 @@ import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
 import { registerAppResources } from "./apps/extensions.js";
 import { tool$getSignedThumbnails } from "./apps/signed-thumbnails.js";
+import {
+  hostedThumbnailsEnabled,
+  tool$getThumbnailAccess,
+} from "./apps/thumbnail-access.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
 
@@ -31,6 +35,12 @@ export function registerMCPExtensions(
     enabledApps.has("asset-details") || enabledApps.has("asset-upload");
   if (appsThatSign && !isRemoteMCP()) {
     register.tool(tool$getSignedThumbnails);
+  }
+  // App-only tool for the same previews in hosted mode: the app loads them
+  // from the Cloudinary API gateway with a short-lived thumbnail token. Off
+  // unless CLOUDINARY_MCP_HOSTED_THUMBNAILS=on.
+  if (appsThatSign && hostedThumbnailsEnabled()) {
+    register.tool(tool$getThumbnailAccess);
   }
 
   // Serve the Cloudinary skills

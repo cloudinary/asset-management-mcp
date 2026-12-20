@@ -119,6 +119,9 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   // result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
+  // Hosted mode: ask for thumbnail access now, while the result is on its
+  // way. Does nothing elsewhere.
+  gwRequestAccess().then(function() { if (current) applyGwPreview(current); });
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));
 });

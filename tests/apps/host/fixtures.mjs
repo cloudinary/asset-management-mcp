@@ -8,6 +8,13 @@
 import { Buffer } from "node:buffer";
 
 export const CLOUD = "example-shop";
+
+// Hosted mode: the made-up thumbnail token the mock hands to the app, and the
+// path of the mock gateway's thumbnail route on the local host server.
+export const THUMBNAIL_ACCESS_TOOL = "get-thumbnail-access";
+export const THUMB_TOKEN = "test-thumb-token-7f3a9c";
+export const GATEWAY_PATH = "/gateway";
+export const GATEWAY_THUMBS_PATH = `${GATEWAY_PATH}/cloudinary/res-console/thumbnails/${CLOUD}`;
 export const CATALOG_TAG = "spring-catalog";
 
 const assetId = (i) => (0xa5500 + i).toString(16).padStart(32, "0");
@@ -318,8 +325,30 @@ function withOrigin(a, origin) {
   return { ...a, secure_url: origin + a.secure_url };
 }
 
-/** Answers a tools/call the way the server would, from the fixtures. */
-export function mockToolCall(name, args, origin) {
+// Answers get-thumbnail-access the way the hosted server does: a line of
+// text for the model, and the token in _meta only.
+function thumbnailAccess(origin) {
+  return {
+    content: [{ type: "text", text: "Thumbnail access granted." }],
+    _meta: {
+      thumbnailAccess: {
+        token: THUMB_TOKEN,
+        base_url: origin + GATEWAY_THUMBS_PATH,
+        valid_for: 3600,
+        expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      },
+    },
+  };
+}
+
+/**
+ * Answers a tools/call the way the server would, from the fixtures.
+ * hostedThumbnails: the server registered get-thumbnail-access (hosted mode
+ * with hosted thumbnails on). Without it that tool is unknown, as on any
+ * other server.
+ */
+export function mockToolCall(name, args, origin, hostedThumbnails = false) {
+  if (name === THUMBNAIL_ACCESS_TOOL && hostedThumbnails) return thumbnailAccess(origin);
   if (name === "search-folders") return searchFolders(args);
   if (name === "upload-asset") return mockUpload(args, origin);
   if (name === "get-asset-details") {

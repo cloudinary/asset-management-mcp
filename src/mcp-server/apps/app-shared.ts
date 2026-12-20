@@ -616,7 +616,7 @@ function openModal(headerHtml, bodyHtml) {
 
 function modalHeader(name, url, sub, resource) {
   var h = '<div class="modal-header">';
-  var thumb = thumbUrl(url, 60, 60, resource);
+  var thumb = gwThumbUrl(resource, GW_CARD_VARIANT) || thumbUrl(url, 60, 60, resource);
   if (thumb) h += '<img class="modal-header-thumb" src="' + esc(thumb) + '">';
   h += '<div class="modal-header-info">';
   h += '<h2>' + esc(name) + "</h2>";
@@ -796,6 +796,79 @@ var LINKS_OFF_ATTRS = ' aria-disabled="true" aria-describedby="links-off-reason"
 // can make (the get-signed-thumbnails tool).
 function needsSignedThumb(r) {
   return !!r && r.type === "authenticated" && !!r.public_id && r.resource_type !== "raw";
+}
+
+// ── Gateway thumbnails (hosted mode) ──
+// A hosted server with hosted thumbnails turned on bakes a flag into the
+// page. The app then asks the server once for thumbnail access (an app-only
+// tool) and loads every thumbnail from the Cloudinary API gateway, with a
+// short-lived token in the image URL. The token is kept in memory only and is
+// used for nothing but an image address: it never goes into a message, a
+// link, copied text, the model context, an analytics event or a log.
+// Without the flag, or when the request fails, the apps show what they showed
+// before: the delivery URL, a signed URL, or the lock.
+var GW_THUMBS = !!(window.__MCP_THUMBNAILS__ && window.__MCP_THUMBNAILS__.gateway);
+var GW_TOOL = "get-thumbnail-access";
+// Ready-made sizes of the thumbnail service: a card, and the large preview.
+var GW_CARD_VARIANT = "grid_landscape";
+var GW_PREVIEW_VARIANT = "preview";
+var GW_REFRESH_MARGIN_MS = 60000;   // ask again this long before the token expires
+var GW_RETRY_MS = 60000;            // after a failure, wait before asking again
+var _gwAccess = null;               // { token, base, until }
+var _gwRequest = null;
+var _gwFailedAt = 0;
+
+function gwReady() { return !!_gwAccess && Date.now() < _gwAccess.until; }
+
+// "ready": gateway URLs can be built. "pending": access is on its way, or is
+// worth asking for (gwRequestAccess). "off": use the delivery URL.
+function gwState() {
+  if (!GW_THUMBS) return "off";
+  if (gwReady()) return "ready";
+  if (_gwRequest) return "pending";
+  return _gwFailedAt && Date.now() - _gwFailedAt < GW_RETRY_MS ? "off" : "pending";
+}
+
+// Resolves to true once gateway URLs can be built. Never rejects.
+function gwRequestAccess() {
+  var state = gwState();
+  if (state !== "pending") return Promise.resolve(state === "ready");
+  if (_gwRequest) return _gwRequest;
+  var call;
+  try {
+    call = app.callServerTool({ name: GW_TOOL, arguments: {} }, { timeout: TOOL_CALL_TIMEOUT_MS });
+  } catch (e) {
+    call = Promise.reject(e);
+  }
+  _gwRequest = call.then(function(res) {
+    var a = res && !res.isError && res._meta ? res._meta.thumbnailAccess : null;
+    var ms = a ? Number(a.valid_for) * 1000 : 0;
+    if (!a || typeof a.token !== "string" || !a.token || !(ms > 0)) return false;
+    if (typeof a.base_url !== "string" || !/^https?:[/][/]/.test(a.base_url)) return false;
+    _gwAccess = {
+      token: a.token,
+      base: a.base_url.replace(/[/]+$/, ""),
+      until: Date.now() + ms - Math.min(GW_REFRESH_MARGIN_MS, ms / 2)
+    };
+    return true;
+  }, function() { return false; }).then(function(ok) {
+    _gwRequest = null;
+    _gwFailedAt = ok ? 0 : Date.now();
+    // The answer itself is never logged: it holds the token.
+    if (!ok) console.warn(LOG_PREFIX, "thumbnail access is not available; using delivery URLs");
+    return ok;
+  });
+  return _gwRequest;
+}
+
+// The asset's thumbnail on the gateway, or "" when there is none to build.
+function gwThumbUrl(r, variant) {
+  if (!gwReady() || !r || !r.public_id || r.resource_type === "raw") return "";
+  var rt = r.resource_type || "image", type = r.type || "upload";
+  if (!/^[a-z0-9_]+$/.test(rt) || !/^[a-z0-9_]+$/.test(type)) return "";
+  var version = /^[0-9]+$/.test(String(r.version || "")) ? "v" + r.version : "v1";
+  return _gwAccess.base + "/" + rt + "/" + type + "/" + version + "/" + variant +
+    "?public_id=" + encodeURIComponent(r.public_id) + "&token=" + encodeURIComponent(_gwAccess.token);
 }
 `;
 
@@ -1126,9 +1199,14 @@ function lockHtml() {
     '<div class="lock-title">Restricted</div><div class="lock-note">' + note + '</div></div>';
 }
 
+// How the preview on screen uses the gateway: "1" when its still came from
+// it, "pending" while it waits for thumbnail access, "" when it does not.
+var _previewGw = "";
+
 function previewHtml(r) {
   var url = assetUrl(r);
   var name = assetName(r);
+  _previewGw = "";
   if (!url || r.resource_type === "raw") {
     var fmt = String(r.format || "file").toUpperCase();
     return '<div class="no-preview"><div class="file-icon">' + fileTypeIcon(r.format) +
@@ -1137,7 +1215,12 @@ function previewHtml(r) {
   // An authenticated asset waits for its signed preview, see signPreview. Its
   // own URL carries a signature, so the player uses it as is.
   var auth = needsSignedThumb(r);
-  var still = auth ? "" : previewUrl(r);
+  // Hosted mode: the still comes from the gateway, or waits for the access
+  // that is on its way (applyGwPreview).
+  var gw = gwState();
+  var gwStill = gw === "ready" ? gwThumbUrl(r, GW_PREVIEW_VARIANT) : "";
+  _previewGw = gwStill ? "1" : (gw === "pending" ? "pending" : "");
+  var still = gwStill || (auth || _previewGw ? "" : previewUrl(r));
   var media = auth ? url : mediaUrl(url, r);
   if (isAudioResource(r)) {
     var h = '<div class="audio-wrap">';
@@ -1172,8 +1255,12 @@ function wirePreview(r) {
   var player = document.getElementById("preview-player");
   // An image failure matters only where the image is the preview; a missing
   // waveform leaves a working audio player.
-  if (still && !player) still.addEventListener("error", function() { previewFailed(r); });
-  if (still && player) still.addEventListener("error", function() { still.hidden = true; });
+  if (still && !player) still.addEventListener("error", function() {
+    if (_previewGw === "1") legacyPreview(r); else previewFailed(r);
+  });
+  if (still && player) still.addEventListener("error", function() {
+    if (_previewGw === "1") legacyPreview(r); else still.hidden = true;
+  });
   if (player) {
     // A restricted asset that won't play shows the lock instead of a dead
     // player. Any other asset keeps the player and its own error state.
@@ -1184,7 +1271,47 @@ function wirePreview(r) {
       trackAction("play", 1);
     });
   }
-  if (needsSignedThumb(r) && (still || player)) signPreview(r);
+  if (_previewGw === "pending") {
+    gwRequestAccess().then(function() { applyGwPreview(r); });
+  } else if (!_previewGw && needsSignedThumb(r) && (still || player)) {
+    signPreview(r);
+  }
+}
+
+// Thumbnail access arrived, or did not: show the gateway still, or the
+// preview as it was before gateway thumbnails.
+function applyGwPreview(r) {
+  if (current !== r || _previewGw !== "pending") return;
+  var src = gwThumbUrl(r, GW_PREVIEW_VARIANT);
+  if (!src) { legacyPreview(r); return; }
+  _previewGw = "1";
+  var still = document.getElementById("preview-still");
+  var player = document.getElementById("preview-player");
+  if (player && player.tagName === "VIDEO") { player.poster = src; return; }
+  if (still) { still.hidden = false; still.src = src; }
+}
+
+// The preview without the gateway: the delivery URL, or a signed URL for an
+// authenticated asset. A failure from here on ends in the lock or the
+// placeholder, as in local mode.
+function legacyPreview(r) {
+  _previewGw = "";
+  if (current !== r) return;
+  var still = document.getElementById("preview-still");
+  var player = document.getElementById("preview-player");
+  if (needsSignedThumb(r)) {
+    if (still || player) signPreview(r);
+    return;
+  }
+  var src = previewUrl(r);
+  if (player && player.tagName === "VIDEO") {
+    if (src) player.poster = src;
+    return;
+  }
+  if (!still) return;
+  if (src) { still.hidden = false; still.src = src; }
+  else if (player) still.hidden = true;
+  else previewFailed(r);
 }
 
 // The server signs the preview URL of an authenticated asset; the app never

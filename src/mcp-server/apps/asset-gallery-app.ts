@@ -688,7 +688,7 @@ function playMedia(idx) {
     body += '<audio controls autoplay preload="metadata" src="' + esc(src) + '"></audio>';
     body += "</div>";
   } else {
-    var poster = auth ? signedThumb(r) : thumbUrl(url, 600, 340, r);
+    var poster = gwThumbUrl(r, GW_PREVIEW_VARIANT) || (auth ? signedThumb(r) : thumbUrl(url, 600, 340, r));
     body += '<video class="media-modal-video" controls autoplay preload="metadata"';
     if (poster) body += ' poster="' + esc(poster) + '"';
     body += '><source src="' + esc(src) + '"></video>';
@@ -901,6 +901,34 @@ function signPendingThumbs() {
   });
 }
 
+// ── Gateway thumbnails (hosted mode) ──
+// gwState, gwRequestAccess and gwThumbUrl come from SHARED_JS_ASSET_ACTIONS.
+// Cards drawn while thumbnail access is on its way wait for it here.
+function applyGwThumbs() {
+  var imgs = document.querySelectorAll('.thumb img[data-gw="pending"]');
+  for (var i = 0; i < imgs.length; i++) {
+    var r = allResources[Number(imgs[i].getAttribute("data-idx"))];
+    var src = r ? gwThumbUrl(r, GW_CARD_VARIANT) : "";
+    if (src) { imgs[i].setAttribute("data-gw", "1"); imgs[i].hidden = false; imgs[i].src = src; }
+    else gwThumbFallback(imgs[i]);
+  }
+}
+
+// The card goes back to what it showed before gateway thumbnails: the
+// delivery URL, or a signed URL for an authenticated asset. A failure from
+// here on ends in the lock or the placeholder (thumbFailed).
+function gwThumbFallback(img) {
+  img.removeAttribute("data-gw");
+  var r = allResources[Number(img.getAttribute("data-idx"))];
+  var thumb = r ? thumbUrl(r.secure_url || r.url || "", 300, 225, r) : "";
+  if (!thumb) { thumbFailed(img); return; }
+  if (!needsSignedThumb(r)) { img.hidden = false; img.src = thumb; return; }
+  var s = signedThumb(r);
+  if (s) { img.hidden = false; img.src = s; }
+  else if (s === false) thumbFailed(img);
+  else { img.hidden = true; img.setAttribute("data-sign", "pending"); signPendingThumbs(); }
+}
+
 // The asset as the tool returned it: one object for one asset, a list for
 // several. It holds the fields of the list or search result, not the full
 // details.
@@ -1065,12 +1093,17 @@ function render() {
 
   // Grid: thumbnail, name, format, dimensions, size, tags and date
   h += '<div class="grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
+  // Hosted mode: thumbnails come from the gateway ("ready"), or wait for the
+  // access that is on its way ("pending", see applyGwThumbs).
+  var gw = gwState();
   for (var i = 0; i < allResources.length; i++) {
     var r = allResources[i];
     var url = r.secure_url || r.url || "";
     var thumb = thumbUrl(url, 300, 225, r);
+    var gwSrc = thumb && gw === "ready" ? gwThumbUrl(r, GW_CARD_VARIANT) : "";
+    var gwWait = !!thumb && gw === "pending";
     // An authenticated asset waits for its signed thumbnail, see signPendingThumbs.
-    var signedSrc = thumb && needsSignedThumb(r) ? signedThumb(r) : null;
+    var signedSrc = thumb && !gwSrc && !gwWait && needsSignedThumb(r) ? signedThumb(r) : null;
     var name = assetName(r);
     var rt = r.resource_type || "";
     var audio = isAudioResource(r);
@@ -1085,7 +1118,9 @@ function render() {
     h += '<div class="thumb">';
     if (thumb) {
       var imgAttrs = 'alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '"';
-      if (signedSrc === null) h += '<img src="' + esc(thumb) + '" ' + imgAttrs + '>';
+      if (gwSrc) h += '<img src="' + esc(gwSrc) + '" data-gw="1" ' + imgAttrs + '>';
+      else if (gwWait) h += '<img hidden data-gw="pending" ' + imgAttrs + '>';
+      else if (signedSrc === null) h += '<img src="' + esc(thumb) + '" ' + imgAttrs + '>';
       else if (signedSrc) h += '<img src="' + esc(signedSrc) + '" ' + imgAttrs + '>';
       else h += '<img hidden data-sign="pending" ' + imgAttrs + '>';
       if (audio) {
@@ -1177,9 +1212,16 @@ function render() {
   // Image error fallback
   var imgs = root.querySelectorAll(".thumb img");
   for (var ii = 0; ii < imgs.length; ii++) {
-    imgs[ii].addEventListener("error", function() { thumbFailed(this); });
+    imgs[ii].addEventListener("error", function() {
+      // A gateway thumbnail that fails gets one more try, on the delivery URL.
+      if (this.getAttribute("data-gw") === "1") gwThumbFallback(this);
+      else thumbFailed(this);
+    });
   }
-  signPendingThumbs();
+  if (gw === "pending") gwRequestAccess().then(applyGwThumbs);
+  // With gateway thumbnails nothing needs a signature, unless one fails
+  // (gwThumbFallback).
+  else if (gw === "off") signPendingThumbs();
 
   requestAnimationFrame(function() {
     app.sendSizeChanged({ height: Math.max(document.documentElement.scrollHeight, MIN_HEIGHT) });
@@ -1459,6 +1501,9 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   // ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT);
+  // Hosted mode: ask for thumbnail access now, while the first result is on
+  // its way. Does nothing elsewhere.
+  gwRequestAccess().then(applyGwThumbs);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
 });

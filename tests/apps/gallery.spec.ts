@@ -3,7 +3,7 @@
  * Each test guards something that broke once or is costly to get wrong.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { ALL_ASSETS, DEFAULT_ARGS } from "./host/fixtures.mjs";
+import { ALL_ASSETS, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 
@@ -451,6 +451,220 @@ test.describe("Usage analytics", () => {
     expect(on._meta.ui.csp.connectDomains).toEqual(["https://analytics-api.cloudinary.com"]);
     expect(off._meta.ui.csp).not.toHaveProperty("connectDomains");
     expect(off._meta.ui.csp.resourceDomains).toEqual(on._meta.ui.csp.resourceDomains);
+  });
+});
+
+// Hosted mode with CLOUDINARY_MCP_HOSTED_THUMBNAILS=on: the app asks the
+// server once for thumbnail access and loads every thumbnail from the gateway
+// (a mock one on the test host), with the token in the image URL.
+test.describe("Hosted thumbnails from the gateway", () => {
+  const hosted = { mode: "hosted" };
+  const accessCalls = async (page: Page) =>
+    (await hostMessages(page, "tools/call")).filter((c) => c.params.name === THUMBNAIL_ACCESS_TOOL);
+  // Every request the page made for a thumbnail on the mock gateway.
+  const gatewayRequests = (page: Page) => {
+    const seen: string[] = [];
+    page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith(GATEWAY_THUMBS_PATH + "/")) seen.push(r.url()); });
+    return seen;
+  };
+  const loaded = (img: ReturnType<FrameLocator["locator"]>) =>
+    img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
+
+  test("with the flag on, every thumbnail loads from the gateway, restricted assets too", async ({ page }) => {
+    const seen = gatewayRequests(page);
+    const app = await openGallery(page, hosted);
+    const base = new URL(page.url()).origin + GATEWAY_THUMBS_PATH;
+    const lamp = ALL_ASSETS.find((a) => a.display_name === "Unreleased desk lamp")!;
+
+    // An authenticated asset: a lock in local mode, a thumbnail here.
+    const lampImg = card(app, "Unreleased desk lamp").locator(".thumb img");
+    await expect(lampImg).toBeVisible();
+    await expect.poll(() => loaded(lampImg)).toBe(true);
+    const src = new URL((await lampImg.getAttribute("src"))!);
+    expect(src.origin + src.pathname).toBe(`${base}/image/authenticated/v${lamp.version}/grid_landscape`);
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: lamp.public_id, token: THUMB_TOKEN });
+    await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toHaveCount(0);
+
+    // Every card that has a thumbnail took it from the gateway: no delivery
+    // URL, so no transformation is counted.
+    const srcs = await app.locator("#gallery-grid .thumb img").evaluateAll((imgs) =>
+      imgs.filter((i) => (i as HTMLElement).style.display !== "none").map((i) => i.getAttribute("src") || ""));
+    expect(srcs.length).toBeGreaterThan(20);
+    for (const u of srcs) expect(u.startsWith(base + "/"), u).toBe(true);
+    await expect(card(app, "Walnut chair spin").locator(".thumb img")).toHaveAttribute("src", /\/video\/upload\/v\d+\/grid_landscape\?/);
+    // A file has no thumbnail, as before.
+    await expect(card(app, "Spring price list").locator(".thumb img")).toHaveCount(0);
+
+    // A thumbnail the gateway cannot serve falls back to the delivery URL,
+    // and ends on the plain placeholder when that fails too.
+    const tote = card(app, "Linen tote bag");
+    await expect(tote.locator(".placeholder")).toBeVisible();
+    await expect(tote.locator(".lock-placeholder")).toHaveCount(0);
+
+    // One request for access covers the first page and the next one.
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    expect(await accessCalls(page)).toHaveLength(1);
+    expect((await accessCalls(page))[0]!.params.arguments).toEqual({});
+    // Nothing is signed: the hosted server has no signing tool.
+    expect((await hostMessages(page, "tools/call")).filter((c) => c.params.name === SIGN_TOOL)).toEqual([]);
+    expect(seen.length).toBeGreaterThan(20);
+  });
+
+  test("an asset that needs an access token gets its thumbnail too", async ({ page }) => {
+    const app = await openGallery(page, { ...hosted, args: JSON.stringify({ request: { expression: "tags=embargo", max_results: 24 } }) });
+    const img = card(app, "Embargoed lookbook").locator(".thumb img");
+    await expect(img).toBeVisible();
+    await expect.poll(() => loaded(img)).toBe(true);
+    await expect(card(app, "Embargoed lookbook").locator(".lock-placeholder")).toHaveCount(0);
+  });
+
+  test("the token reaches no message, model context, link, analytics event or copied text", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const copied: string[] = [];
+    const clip = async () => { copied.push(await page.evaluate(() => navigator.clipboard.readText())); };
+    // The token did reach the app: it is in the thumbnail addresses.
+    const app = await openGallery(page, hosted);
+    await expect(card(app, "Blue ceramic mug").locator(".thumb img")).toHaveAttribute("src", new RegExp("token=" + THUMB_TOKEN));
+
+    // Selection goes to the model context, with a picture of the asset.
+    const mug = card(app, "Blue ceramic mug");
+    await mug.locator(".name").click();
+    await card(app, "Unreleased desk lamp").locator(".name").click();
+    await expect.poll(async () => (await hostMessages(page, "ui/update-model-context")).length).toBeGreaterThan(0);
+
+    // Every copy of the selection.
+    for (const name of ["Original URLs", "Optimized URLs", "JSON"]) {
+      await app.locator('[data-menu="selection"]').click();
+      const item = app.getByRole("menu", { name: "Copy" }).getByRole("menuitem", { name });
+      if (await item.count()) { await item.click(); await clip(); } else await page.keyboard.press("Escape");
+    }
+    await app.locator("#bar-download").click();
+
+    // Every action of one card's menu.
+    for (const name of ["Copy URL", "Copy optimized URL", "Download", "Open in Console"]) {
+      await mug.hover();
+      await mug.getByRole("button", { name: "More actions" }).click();
+      await app.getByRole("menu", { name: "Actions" }).getByRole("menuitem", { name, exact: true }).click();
+      if (name.startsWith("Copy")) await clip();
+    }
+    // The player, with its poster from the gateway.
+    await card(app, "Walnut chair spin").locator("[data-play]").click({ force: true });
+    await expect(app.locator(".media-modal-video")).toHaveAttribute("poster", new RegExp("/preview\\?.*token=" + THUMB_TOKEN));
+    await page.keyboard.press("Escape");
+
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(600);
+
+    // Everything the app sent to the host, whatever the method.
+    const sent = await page.evaluate(() => JSON.stringify(window.hostLog));
+    expect(sent).toContain("ui/update-model-context");
+    expect(sent).toContain("ui/open-link");
+    expect(sent).not.toContain(THUMB_TOKEN);
+    expect(sent).not.toContain(GATEWAY_THUMBS_PATH);
+    const events = await page.evaluate(() => window.analyticsEvents.join("\n"));
+    expect(events).toContain("mcp_app_event");
+    expect(events).not.toContain(THUMB_TOKEN);
+    expect(copied.length).toBeGreaterThanOrEqual(3);
+    expect(copied.join("\n")).not.toContain(THUMB_TOKEN);
+    expect(copied.join("\n")).not.toContain(GATEWAY_THUMBS_PATH);
+  });
+
+  test("Send to chat carries no token either", async ({ page }) => {
+    const app = await openGallery(page, { ...hosted, modelContext: "0" });
+    await expect(card(app, "Blue ceramic mug").locator(".thumb img")).toHaveAttribute("src", new RegExp("token=" + THUMB_TOKEN));
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await card(app, "Unreleased desk lamp").locator(".name").click();
+    await app.locator("#bar-send").click();
+    await expect.poll(() => hostMessages(page, "ui/message")).toHaveLength(1);
+    const sent = await page.evaluate(() => JSON.stringify(window.hostLog));
+    expect(sent).not.toContain(THUMB_TOKEN);
+    expect(sent).not.toContain(GATEWAY_THUMBS_PATH);
+  });
+
+  test("when the access tool fails, public assets use the delivery URL and restricted ones show the lock", async ({ page }) => {
+    const seen = gatewayRequests(page);
+    await page.route("**/call?*", (route) => {
+      if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
+      return route.fulfill({ json: { isError: true, content: [{ type: "text", text: "Thumbnail access is not available." }] } });
+    });
+    const app = await openGallery(page, hosted);
+    const mugImg = card(app, "Blue ceramic mug").locator(".thumb img");
+    await expect(mugImg).toHaveAttribute("src", /\/image\/upload\/c_fill,g_auto,w_300,h_225,f_auto,q_auto\//);
+    await expect.poll(() => loaded(mugImg)).toBe(true);
+    await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toBeVisible();
+    await expect(card(app, "Linen tote bag").locator(".placeholder")).toBeVisible();
+    expect(seen).toEqual([]);
+    // Asked once, not once per card or per render.
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    expect(await accessCalls(page)).toHaveLength(1);
+  });
+
+  test("an answer with the token outside _meta is not used", async ({ page }) => {
+    const seen = gatewayRequests(page);
+    await page.route("**/call?*", (route) => {
+      if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
+      const access = { token: THUMB_TOKEN, base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, valid_for: 3600 };
+      return route.fulfill({ json: { content: [{ type: "text", text: JSON.stringify({ thumbnailAccess: access }) }], structuredContent: { thumbnailAccess: access } } });
+    });
+    const app = await openGallery(page, hosted);
+    await expect(card(app, "Blue ceramic mug").locator(".thumb img")).toHaveAttribute("src", /\/image\/upload\/c_fill/);
+    expect(seen).toEqual([]);
+  });
+
+  test("a token the gateway rejects falls back the same way", async ({ page }) => {
+    await page.route("**/call?*", (route) => {
+      if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
+      return route.fulfill({ json: {
+        content: [{ type: "text", text: "Thumbnail access granted." }],
+        _meta: { thumbnailAccess: { token: "expired-token", base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, valid_for: 3600 } },
+      } });
+    });
+    const app = await openGallery(page, hosted);
+    const mugImg = card(app, "Blue ceramic mug").locator(".thumb img");
+    await expect(mugImg).toHaveAttribute("src", /\/image\/upload\/c_fill/);
+    await expect.poll(() => loaded(mugImg)).toBe(true);
+    await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toBeVisible();
+  });
+
+  test("the CSP lists the gateway host only on a hosted server with the flag on, and the page holds no token", async ({ request, baseURL }) => {
+    const csp = async (query: string) => (await (await request.get("/resource?tool=search-assets" + query)).json())._meta.ui.csp;
+    const local = await csp("");
+    const on = await csp("&mode=hosted");
+    const off = await csp("&mode=hosted-flag-off");
+    expect(on.resourceDomains).toEqual([...local.resourceDomains, new URL(baseURL!).origin]);
+    expect(off.resourceDomains).toEqual(local.resourceDomains);
+    // The flag does not depend on analytics, and no connect domain is added.
+    const quiet = await csp("&mode=hosted&telemetry=off");
+    expect(quiet.resourceDomains).toEqual(on.resourceDomains);
+    expect(quiet).not.toHaveProperty("connectDomains");
+
+    const html = async (query: string) => (await request.get("/app?tool=search-assets" + query)).text();
+    const flag = 'window.__MCP_THUMBNAILS__={"gateway":true}';
+    expect(await html("&mode=hosted")).toContain(flag);
+    expect(await html("&mode=hosted&telemetry=off")).toContain(flag);
+    expect(await html("&mode=hosted-flag-off")).not.toContain("window.__MCP_THUMBNAILS__=");
+    expect(await html("")).not.toContain("window.__MCP_THUMBNAILS__=");
+    // Without the flag the two hosted pages differ from the local one only in
+    // what analytics already put there (the server mode).
+    expect((await html("&mode=hosted-flag-off&telemetry=off"))).toBe(await html("&telemetry=off"));
+    expect(await html("&mode=hosted")).not.toContain(THUMB_TOKEN);
+  });
+
+  test("with the flag off, a hosted server behaves as before: no access call, delivery thumbnails, the lock", async ({ page }) => {
+    const seen = gatewayRequests(page);
+    const app = await openGallery(page, { mode: "hosted-flag-off" });
+    await expect(card(app, "Blue ceramic mug").locator(".thumb img")).toHaveAttribute("src", /\/image\/upload\/c_fill,g_auto,w_300,h_225,f_auto,q_auto\//);
+    await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toBeVisible();
+    await expect(card(app, "Linen tote bag").locator(".placeholder")).toBeVisible();
+    await app.locator("#load-more-btn").click();
+    await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
+    expect(await accessCalls(page)).toEqual([]);
+    expect(seen).toEqual([]);
+    // The calls are the ones local mode makes: one page, one signing request.
+    const names = (await hostMessages(page, "tools/call")).map((c) => c.params.name).sort();
+    expect(names).toEqual([SIGN_TOOL, "search-assets"]);
   });
 });
 

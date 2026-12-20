@@ -61,6 +61,10 @@
  *   modelContext=0                       host without ui/update-model-context
  *   message=0                            host without ui/message
  *   telemetry=off                        server started with analytics off
+ *   mode=hosted                          a hosted server with hosted thumbnails on:
+ *                                        the mock answers get-thumbnail-access and
+ *                                        serves thumbnails from a mock gateway
+ *   mode=hosted-flag-off                 a hosted server with hosted thumbnails off
  *   theme=dark                           host theme (default light)
  */
 const $ = (id) => document.getElementById(id);
@@ -71,6 +75,7 @@ const config = {
   modelContext: q.get("modelContext") !== "0",
   message: q.get("message") !== "0",
   telemetry: q.get("telemetry") === "off" ? "off" : "on",
+  mode: q.get("mode") || "local",
   theme: q.get("theme") === "dark" ? "dark" : "light",
   result: q.get("result") || "",
 };
@@ -90,6 +95,7 @@ $("reload").addEventListener("click", () => {
   const p = new URLSearchParams({ tool: $("tool").value, theme: $("theme").value });
   if (!$("modelContext").checked) p.set("modelContext", "0");
   if (!$("telemetry").checked) p.set("telemetry", "off");
+  if (config.mode !== "local") p.set("mode", config.mode);
   location.search = p.toString();
 });
 
@@ -131,7 +137,9 @@ function hostContext() {
 }
 
 async function callTool(params) {
-  const r = await fetch("/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
+  // The plain address in local mode, so a test can route "**/call".
+  const path = config.mode === "local" ? "/call" : "/call?mode=" + encodeURIComponent(config.mode);
+  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
   return r.json();
 }
 
@@ -195,7 +203,7 @@ window.addEventListener("message", async (ev) => {
   config.args = q.get("args") ? JSON.parse(q.get("args")) : (defaults[config.tool] || {});
   $("bubble").innerHTML = "The assistant called <code></code>";
   $("bubble").querySelector("code").textContent = config.tool + " " + JSON.stringify(config.args);
-  const p = new URLSearchParams({ tool: config.tool, telemetry: config.telemetry });
+  const p = new URLSearchParams({ tool: config.tool, telemetry: config.telemetry, mode: config.mode });
   frame.srcdoc = await (await fetch("/app?" + p)).text();
 })();
 </script>

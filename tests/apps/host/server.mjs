@@ -17,7 +17,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, TOKEN_ONLY, mockToolCall } from "./fixtures.mjs";
+import {
+  BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, GATEWAY_PATH, GATEWAY_THUMBS_PATH, THUMB_TOKEN, TOKEN_ONLY, mockToolCall,
+} from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -26,12 +28,21 @@ const PORT = Number(process.env.PORT || 4518);
 
 await checkBuild();
 
-// One server per analytics setting: the setting is read when the HTML is
-// served, so "off" needs its own process.
-const servers = {
-  on: await startServer(true),
-  off: await startServer(false),
-};
+// One server per setting: analytics and the server mode are read from the
+// environment when the HTML is served, so each combination needs its own
+// process. Modes:
+//   local             API key mode, as a user runs it (the default)
+//   hosted            a hosted server with hosted thumbnails turned on
+//   hosted-flag-off   a hosted server as it ships: hosted thumbnails off
+// The two local servers start now; a hosted one starts when first asked for.
+const MODES = ["local", "hosted", "hosted-flag-off"];
+const servers = new Map();
+function server(mode, telemetry) {
+  const key = `${mode}:${telemetry}`;
+  if (!servers.has(key)) servers.set(key, startServer(mode, telemetry === "on"));
+  return servers.get(key);
+}
+await Promise.all([server("local", "on"), server("local", "off")]);
 
 async function checkBuild() {
   const built = await stat(serverBin).catch(() => null);
@@ -50,16 +61,26 @@ async function checkBuild() {
   }
 }
 
-async function startServer(telemetry) {
+async function startServer(mode, telemetry) {
   // Drop the caller's Cloudinary settings so a real account is never used
   // and its cloud name never reaches an analytics event.
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK") continue;
+    if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK" || k === "OAUTH_WRAPPER_ORIGIN") continue;
     env[k] = v;
   }
   env.CLOUDINARY_CLOUD_NAME = CLOUD;
   env.CLOUDINARY_MCP_TELEMETRY = telemetry ? "on" : "off";
+  if (mode !== "local") {
+    // What makes a server "hosted" (src/hooks/runtimeMode.ts). No sign-in
+    // happens here: the app's tool calls are answered by the mock.
+    env.OAUTH_WRAPPER_ORIGIN = "https://mcp.example.com";
+  }
+  if (mode === "hosted") {
+    env.CLOUDINARY_MCP_HOSTED_THUMBNAILS = "on";
+    // The mock gateway below, so no thumbnail request leaves this machine.
+    env.CLOUDINARY_MCP_THUMBNAILS_GATEWAY_URL = `http://127.0.0.1:${PORT}${GATEWAY_PATH}`;
+  }
 
   const client = new Client({ name: "gallery-test-host", version: "0.0.1" });
   await client.connect(new StdioClientTransport({
@@ -74,8 +95,8 @@ async function startServer(telemetry) {
 // The app each tool opens, as the server registers it.
 const APP_OF_TOOL = { "get-asset-details": "asset-details", "upload-asset": "asset-upload" };
 
-async function readApp(tool, telemetry) {
-  const client = telemetry === "off" ? servers.off : servers.on;
+async function readApp(tool, telemetry, mode) {
+  const client = await server(mode, telemetry);
   const app = APP_OF_TOOL[tool] || "asset-gallery";
   const out = await client.readResource({ uri: `ui://cloudinary/${app}/${tool}.html` });
   return out.contents[0];
@@ -123,6 +144,39 @@ function mediaResponse(pathname) {
   return { code: 200, type: "image/svg+xml", body: svg };
 }
 
+// ── Mock gateway (hosted mode) ─────────────────────────────────────
+// The thumbnail route of the Cloudinary API gateway:
+//   GET <GATEWAY_THUMBS_PATH>/<resource_type>/<type>/v<version>/<variant>?public_id=...&token=...
+// It answers any asset, restricted or not, when the token is the mock's own,
+// and 401 otherwise. A drawing with a square, so a test can tell it from a
+// delivery thumbnail (a circle).
+function gatewayResponse(url) {
+  const parts = url.pathname.slice(GATEWAY_THUMBS_PATH.length + 1).split("/");
+  const [rt, type, version, variant] = parts;
+  const publicId = url.searchParams.get("public_id") || "";
+  if (parts.length !== 4 || !/^v\d+$/.test(version) || !publicId) {
+    return { code: 400, type: "application/json", body: '{"error":"Invalid path parameter"}' };
+  }
+  if (url.searchParams.get("token") !== THUMB_TOKEN) {
+    return { code: 401, type: "application/json", body: '{"error":"Thumbnail fetch failed"}' };
+  }
+  if (BROKEN_THUMBNAILS.includes(publicId)) {
+    return { code: 404, type: "application/json", body: '{"error":"Thumbnail fetch failed"}' };
+  }
+  const [w, h] = variant === "preview" ? [700, 525] : [640, 400];
+  let hash = 0;
+  for (const ch of publicId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  const side = Math.min(w, h) / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
+    + `<rect width="100%" height="100%" fill="hsl(${hue} 45% 72%)"/>`
+    + `<rect x="${(w - side) / 2}" y="${(h - side) / 2}" width="${side}" height="${side}" fill="hsl(${hue} 50% 45%)"/>`
+    + (rt === "video" ? `<rect x="0" y="${h - 8}" width="${w}" height="8" fill="hsl(${hue} 50% 30%)"/>` : "")
+    + `<!-- ${type} -->`
+    + `</svg>`;
+  return { code: 200, type: "image/svg+xml", body: svg };
+}
+
 // ── HTTP ───────────────────────────────────────────────────────────
 function send(res, code, type, body) {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
@@ -140,6 +194,7 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const tool = url.searchParams.get("tool") || "search-assets";
     const telemetry = url.searchParams.get("telemetry") === "off" ? "off" : "on";
+    const mode = MODES.includes(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "local";
 
     if (url.pathname === "/") {
       return send(res, 200, "text/html; charset=utf-8", await readFile(path.join(here, "host.html")));
@@ -147,17 +202,21 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/health") return send(res, 200, "text/plain", "ok");
     if (url.pathname === "/defaults") return send(res, 200, "application/json", JSON.stringify(DEFAULT_ARGS));
     if (url.pathname === "/app") {
-      const content = await readApp(tool, telemetry);
+      const content = await readApp(tool, telemetry, mode);
       return send(res, 200, "text/html; charset=utf-8", content.text.replace("<head>", "<head>" + ANALYTICS_STUB));
     }
     // The resource without its HTML: tests read the CSP the host would get.
     if (url.pathname === "/resource") {
-      const { uri, mimeType, _meta } = await readApp(tool, telemetry);
+      const { uri, mimeType, _meta } = await readApp(tool, telemetry, mode);
       return send(res, 200, "application/json", JSON.stringify({ uri, mimeType, _meta }));
     }
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
-      return send(res, 200, "application/json", JSON.stringify(mockToolCall(name, args || {}, url.origin)));
+      return send(res, 200, "application/json", JSON.stringify(mockToolCall(name, args || {}, url.origin, mode === "hosted")));
+    }
+    if (url.pathname.startsWith(GATEWAY_THUMBS_PATH + "/")) {
+      const g = gatewayResponse(url);
+      return send(res, g.code, g.type, g.body);
     }
     if (url.pathname.startsWith(`/${CLOUD}/`)) {
       const m = mediaResponse(url.pathname);
@@ -176,7 +235,7 @@ http.createServer(async (req, res) => {
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, async () => {
-    await Promise.allSettled(Object.values(servers).map((c) => c.close()));
+    await Promise.allSettled([...servers.values()].map((c) => c.then((client) => client.close())));
     process.exit(0);
   });
 }
