@@ -909,7 +909,7 @@ function copyJson(indices) {
   if (!rows.length) return;
   trackAction("copy_json", rows.length);
   copyText(JSON.stringify(rows.length === 1 ? rows[0] : rows, null, 2)).then(function() {
-    showToast(rows.length === 1 ? "JSON copied" : "JSON of " + rows.length + " assets copied");
+    showToast(rows.length === 1 ? "API response copied" : "API response of " + rows.length + " assets copied");
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
 }
 
@@ -928,7 +928,7 @@ function menuGroups(indices, copyOnly) {
     var plural = indices.length > 1 ? "s" : "";
     var copy = [item("copy-original", "Original URL" + plural, off)];
     if (optimizable) copy.push(item("copy-optimized", "Optimized URL" + plural, off));
-    copy.push(item("copy-json", "JSON"));
+    copy.push(item("copy-json", "API response"));
     return [copy];
   }
 
@@ -940,7 +940,7 @@ function menuGroups(indices, copyOnly) {
     one.push(item("download", "Download", off), item("copy-original", "Copy URL", off));
     if (optimizable) one.push(item("copy-optimized", "Copy optimized URL", off));
   }
-  one.push(item("copy-json", "Copy JSON"));
+  one.push(item("copy-json", "Copy API response"));
   groups.push(one);
   return groups;
 }

@@ -858,7 +858,7 @@ function trackAction(action, count) {
 `;
 
 // ── CSS: The asset details view (details app, upload app's result) ────
-// Buttons, the header, the preview with its four facts and tags, the five
+// Buttons, the header, the preview with its four facts and tags, the three
 // closed rows, the More actions menu and the toast.
 export const SHARED_CSS_DETAILS = /* css */ `
 :root { --app-link: var(--cld-accent); --app-on-accent: #ffffff; }
@@ -996,14 +996,6 @@ video.preview-media { background: #000; }
 }
 .swatch-share { color: var(--app-text2); }
 .more-row { padding-top: var(--cld-sp-xs); }
-.json-actions { display: flex; justify-content: flex-end; padding-top: var(--cld-sp-xs); }
-.json {
-  margin-top: var(--cld-sp-xs); padding: var(--cld-sp-sm); border-radius: var(--cld-radius);
-  background: var(--app-sunken); color: var(--app-text); overflow: auto; max-height: 420px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px; line-height: 1.5; white-space: pre;
-}
-
 /* ── More actions menu ── */
 .menu {
   position: absolute; z-index: 1000; min-width: 200px;
@@ -1262,94 +1254,10 @@ function linksSection(r) {
   return { summary: summary, body: body };
 }
 
-function assetInfoRows(r) {
-  var lu = r.last_updated && typeof r.last_updated === "object" ? r.last_updated : {};
-  var rows = [
-    ["Asset ID", r.asset_id],
-    ["Format", String(r.format || "").toUpperCase()],
-    ["Resource type", r.resource_type],
-    ["Delivery type", r.type],
-    ["Dimensions", r.width && r.height ? r.width + " \\u00d7 " + r.height : ""],
-    ["Duration", r.duration ? fmtDuration(r.duration) + " (" + Number(r.duration).toFixed(2) + " s)" : ""],
-    ["Size", r.bytes ? fmtBytes(r.bytes) + " (" + Number(r.bytes).toLocaleString("en-US") + " bytes)" : ""],
-    ["Version", r.version],
-    ["Version ID", r.version_id],
-    ["Access mode", r.access_mode],
-    ["Last updated", fmtDate(lu.updated_at)],
-    ["Uploaded", fmtDate(r.uploaded_at)],
-    ["Filename", r.filename],
-    ["Original filename", r.original_filename],
-    ["Status", r.status],
-    ["Substatus", r.substatus],
-    ["Subtype", r.resource_subtype],
-    ["Pages", r.pages],
-    ["Pixels", r.pixels ? Number(r.pixels).toLocaleString("en-US") : ""],
-    ["Bit rate", r.bit_rate ? Math.round(r.bit_rate / 1000) + " kbps" : ""],
-    ["Animated", r.animated != null ? String(r.animated) : ""],
-    ["Placeholder", r.placeholder != null ? String(r.placeholder) : ""],
-    ["Backup", r.backup != null ? String(r.backup) : ""],
-    ["Backup size", r.backup_bytes ? fmtBytes(r.backup_bytes) : ""],
-    ["Illustration score", r.illustration_score],
-    ["Semi-transparent", r.semi_transparent != null ? String(r.semi_transparent) : ""],
-    ["Grayscale", r.grayscale != null ? String(r.grayscale) : ""],
-    ["ETag", r.etag],
-  ];
-  // The other "last updated" dates: tags, context, metadata and so on.
-  Object.keys(lu).forEach(function(k) {
-    if (k === "updated_at") return;
-    var label = k.replace(/_at$/, "").replace(/_/g, " ");
-    rows.push([label.charAt(0).toUpperCase() + label.slice(1), fmtDate(lu[k])]);
-  });
-  return rows;
-}
-
 function plainValue(v) {
   if (Array.isArray(v)) return v.map(plainValue).join(", ");
   if (v && typeof v === "object") return JSON.stringify(v);
   return v == null ? "" : String(v);
-}
-
-function objectRows(obj) {
-  if (!obj || typeof obj !== "object") return [];
-  return Object.keys(obj).map(function(k) { return [prettyKey(k), plainValue(obj[k])]; });
-}
-
-function contextRows(ctx) {
-  if (!ctx || typeof ctx !== "object") return [];
-  var pairs = ctx.custom && typeof ctx.custom === "object" ? ctx.custom : ctx;
-  var names = { alt: "Alt text", caption: "Caption" };
-  return Object.keys(pairs).map(function(k) { return [names[k] || prettyKey(k), plainValue(pairs[k])]; });
-}
-
-function audioRows(r) {
-  var a = r.audio || (r.video_metadata && r.video_metadata.audio) || {};
-  var ch = a.channels || r.channels || "";
-  var layout = a.channel_layout || r.channel_layout || "";
-  var bitRate = a.bit_rate || r.audio_bit_rate || "";
-  var freq = a.frequency || r.audio_frequency || "";
-  return [
-    ["Codec", a.codec || r.audio_codec || ""],
-    ["Bit rate", bitRate ? Math.round(Number(bitRate) / 1000) + " kbps" : ""],
-    ["Frequency", freq ? Number(freq).toLocaleString("en-US") + " Hz" : ""],
-    ["Channels", layout ? ch + " (" + layout + ")" : ch],
-  ];
-}
-
-function videoRows(r) {
-  var v = r.video || (r.video_metadata && r.video_metadata.video) || {};
-  var vbr = v.bit_rate || r.video_bit_rate || "";
-  return [
-    ["Codec", v.codec || r.codec || ""],
-    ["Profile", v.profile || r.profile || ""],
-    ["Level", v.level || r.level || ""],
-    ["Pixel format", v.pix_format || r.pix_format || ""],
-    ["Bit rate", vbr ? Math.round(Number(vbr) / 1000) + " kbps" : ""],
-    ["Aspect ratio", v.dar || r.dar || ""],
-    ["Time base", v.time_base || r.time_base || ""],
-    ["Frame rate", r.frame_rate ? r.frame_rate + " fps" : ""],
-    ["Frames", r.nb_frames],
-    ["Rotation", r.rotation ? r.rotation + "\\u00b0" : ""],
-  ];
 }
 
 function sectionFrom(groups, summaryOf) {
@@ -1357,17 +1265,6 @@ function sectionFrom(groups, summaryOf) {
   groups.forEach(function(g) { count += g.count; body += g.html; });
   if (!count) return null;
   return { summary: summaryOf(count), body: body };
-}
-
-function metadataSection(r) {
-  return sectionFrom([
-    group("Asset info", assetInfoRows(r)),
-    group("Context", contextRows(r.context)),
-    group("Structured metadata", objectRows(r.metadata)),
-    group("Embedded in the file", objectRows(r.image_metadata || r.media_metadata)),
-    group("Audio", audioRows(r)),
-    group("Video", videoRows(r)),
-  ], function(n) { return plural(n, "field"); });
 }
 
 function swatchesHtml(list) {
@@ -1547,20 +1444,10 @@ function versionsSection(r) {
   return sectionFrom(groups, function() { return summarize(bits); });
 }
 
-function jsonSection(r) {
-  return {
-    summary: plural(Object.keys(r).length, "field"),
-    body: '<div class="json-actions"><button class="btn-small" data-copy="json">Copy JSON</button></div>' +
-      '<pre class="json" tabindex="0" aria-label="Asset JSON">' + esc(JSON.stringify(r, null, 2)) + '</pre>',
-  };
-}
-
 var SECTIONS = [
-  { id: "links", title: "Links", build: linksSection },
-  { id: "metadata", title: "Metadata", build: metadataSection },
+  { id: "links", title: "Share", build: linksSection },
   { id: "analysis", title: "Analysis", build: analysisSection },
   { id: "versions", title: "Versions and derived assets", build: versionsSection },
-  { id: "json", title: "JSON", build: jsonSection },
 ];
 
 function rowsHtml(r) {
@@ -1669,7 +1556,7 @@ function runAction(act, anchor) {
     openLink(dl);
     showToast("Downloading " + assetName(r), anchor);
   } else if (act === "json") {
-    copyAndSay(JSON.stringify(r, null, 2), "JSON copied", "copy_json", anchor);
+    copyAndSay(JSON.stringify(r, null, 2), "API response copied", "copy_json", anchor);
   }
 }
 
@@ -1686,7 +1573,7 @@ function menuItems(r) {
     if (canOptimize(r)) items.push(["optimized", "Copy optimized URL", off]);
     items.push(["download", "Download", off]);
   }
-  items.push(["json", "Copy JSON"]);
+  items.push(["json", "Copy API response"]);
   return items;
 }
 

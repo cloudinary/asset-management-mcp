@@ -208,7 +208,7 @@ test.describe("An asset that needs an access token", () => {
     const app = await openGallery(page, embargo);
     let menu = await openMenu(app, "Embargoed lookbook");
     await expect(menu.getByRole("menuitem")).toHaveText(
-      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy JSON"]);
+      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy API response"]);
     for (const name of ["Download", "Copy URL", "Copy optimized URL"]) {
       const item = menu.getByRole("menuitem", { name, exact: true });
       await expect(item).toHaveAttribute("aria-disabled", "true");
@@ -223,7 +223,7 @@ test.describe("An asset that needs an access token", () => {
     await expect(menu).toBeVisible();
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
     await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
-    for (const name of ["Open in Console", "Copy JSON"]) {
+    for (const name of ["Open in Console", "Copy API response"]) {
       await expect(menu.getByRole("menuitem", { name })).not.toHaveAttribute("aria-disabled");
     }
     // Arrow keys pass over a greyed item like any other.
@@ -269,7 +269,7 @@ test.describe("An asset that needs an access token", () => {
     let menu = await copyMenu();
     await expect(menu.getByRole("menuitem", { name: "Original URLs" })).toHaveAttribute("aria-disabled", "true");
     await expect(menu.getByRole("menuitem", { name: "Optimized URLs" })).toHaveAccessibleDescription(REASON);
-    await expect(menu.getByRole("menuitem", { name: "JSON" })).not.toHaveAttribute("aria-disabled");
+    await expect(menu.getByRole("menuitem", { name: "API response" })).not.toHaveAttribute("aria-disabled");
     await menu.getByRole("menuitem", { name: "Original URLs" }).click({ force: true });
     await expect(toast).toHaveText("");
     await page.keyboard.press("Escape");

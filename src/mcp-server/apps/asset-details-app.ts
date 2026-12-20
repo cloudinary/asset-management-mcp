@@ -3,8 +3,8 @@
  * get-asset-details tool.
  *
  * Layout: the name and the main actions, a large preview next to the four
- * facts people look for first, then five closed rows (Links, Metadata,
- * Analysis, Versions and derived assets, JSON) that hold everything else.
+ * facts people look for first, then three closed rows (Share, Analysis,
+ * Versions and derived assets) that hold everything else.
  * Colors, font and theme follow the host, like the gallery.
  */
 
