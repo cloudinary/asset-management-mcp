@@ -115,6 +115,18 @@ test("a failed or cancelled upload: one quiet line, nothing to press", async ({ 
   expect(await toolCalls(page, UPLOAD_TOOL)).toEqual([]);
 });
 
+test("a result the app can't read is not called a failure", async ({ page }) => {
+  await page.route("**/call", (route) => {
+    if (route.request().postDataJSON().name !== UPLOAD_TOOL) return route.fallback();
+    return route.fulfill({ json: { content: [{ type: "text", text: "Uploaded walnut-chair (output shortened)" }] } });
+  });
+  const app = await openUpload(page);
+  await expect(app.locator("main")).toHaveText("The result can’t be shown here. The assistant has the details.");
+  await expect(app.locator("main")).not.toContainText("did not finish");
+  await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["action"] || e["error_code"]).filter(Boolean))
+    .toEqual(["result_unreadable"]);
+});
+
 test("an async upload ends on a short queued message", async ({ page }) => {
   const app = await openUpload(page, linkArgs({ async: true }));
   await expect(heading(app)).toHaveText("Upload queued");

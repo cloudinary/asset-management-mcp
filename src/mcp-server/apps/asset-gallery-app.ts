@@ -379,7 +379,8 @@ function copyUrls(indices, type) {
     var r = allResources[i];
     if (!r) return;
     var url = r.secure_url || r.url || "";
-    if (url) urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
+    if (!url || (type === "optimized" && !canOptimize(r))) return;
+    urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
   });
   if (!urls.length) return;
   trackAction(type === "optimized" ? "copy_optimized_url" : "copy_url", urls.length);
@@ -403,7 +404,8 @@ function downloadOne(idx) {
   var r = allResources[idx];
   if (!r) return;
   var url = r.secure_url || r.url || "";
-  var dl = downloadUrl(url, r);
+  // An authenticated URL breaks with an added flag: it opens as it is.
+  var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
   trackAction("download", 1);
   app._rpc("ui/open-link", { url: dl });
@@ -885,8 +887,10 @@ function copyJson(indices) {
 
 function menuGroups(indices, copyOnly) {
   function item(id, label) { return { id: id, label: label }; }
+  // An authenticated URL with an added transformation needs a new signature,
+  // which only the server can make: no optimized URL for it here.
   var optimizable = indices.some(function(i) {
-    return allResources[i] && allResources[i].resource_type !== "raw";
+    return allResources[i] && canOptimize(allResources[i]);
   });
 
   if (copyOnly) {

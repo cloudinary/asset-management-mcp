@@ -166,6 +166,32 @@ test("a restricted asset with a failed thumbnail shows a lock; a normal one does
   await expect(mug.locator(".lock-placeholder, .placeholder")).toHaveCount(0);
 });
 
+test("an authenticated asset: no optimized URL, and Download opens its signed URL as it is", async ({ page }) => {
+  const app = await openGallery(page);
+  const lamp = card(app, "Unreleased desk lamp");
+  await lamp.hover();
+  await lamp.getByRole("button", { name: "More actions" }).click();
+  const menu = app.getByRole("menu", { name: "Actions" });
+  await expect(menu.getByRole("menuitem", { name: "Copy URL", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copy optimized URL" })).toHaveCount(0);
+
+  await menu.getByRole("menuitem", { name: "Download" }).click();
+  await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+  const [opened] = await hostMessages(page, "ui/open-link");
+  // A flag added after the signature would break it.
+  expect(opened!.params.url).toContain("/authenticated/s--");
+  expect(opened!.params.url).not.toContain("fl_attachment");
+
+  // A public asset still gets both.
+  const mug = card(app, "Blue ceramic mug");
+  await mug.hover();
+  await mug.getByRole("button", { name: "More actions" }).click();
+  await expect(app.getByRole("menuitem", { name: "Copy optimized URL" })).toBeVisible();
+  await app.getByRole("menuitem", { name: "Download" }).click();
+  await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(2);
+  expect((await hostMessages(page, "ui/open-link"))[1]!.params.url).toContain("fl_attachment");
+});
+
 test.describe("Selection and the host", () => {
   test("a host that takes model context gets the selection, and there is no Send to chat", async ({ page }) => {
     const app = await openGallery(page);

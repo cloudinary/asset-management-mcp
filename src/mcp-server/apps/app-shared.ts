@@ -795,6 +795,11 @@ function optimizedUrl(url, resource) {
   if (resource && resource.resource_type === "raw") return url;
   return insertTransformation(url, "f_auto,q_auto", resource) || url;
 }
+// An authenticated URL with an added transformation needs a new signature,
+// which only the server can make: no optimized URL for it in the apps.
+function canOptimize(r) {
+  return !!r && r.resource_type !== "raw" && r.type !== "authenticated";
+}
 function downloadUrl(url, resource) {
   if (!url) return "";
   return insertTransformation(url, "fl_attachment", resource) || url;
@@ -1632,11 +1637,7 @@ function rowKeydown(e) {
 }
 
 // ── Actions ──
-function canOptimize(r) {
-  // An authenticated URL with an added transformation needs a new signature,
-  // which only the server can make: no optimized URL for it here.
-  return r.resource_type !== "raw" && r.type !== "authenticated";
-}
+// canOptimize comes from SHARED_JS_ASSET_ACTIONS.
 
 var _toastTimer;
 function showToast(msg, anchor) {

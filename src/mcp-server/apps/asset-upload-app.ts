@@ -113,6 +113,9 @@ function resultError(data) {
 }
 
 function handleResult(data) {
+  // A result the app can't read says nothing about the upload itself: it may
+  // well have succeeded, so the screen must not call it a failure.
+  if (!data || data._truncated || data._parseError) { resultUnreadable(); return; }
   if (!isSuccess(data)) { uploadFailed(resultError(data)); return; }
   track("action", {
     action: "upload_succeeded", kind: data.public_id ? assetKind(data) : "unknown",
@@ -143,6 +146,13 @@ function uploadFailed(raw) {
   track("action", { action: "upload_failed", reason: errorReason(raw), count_bucket: countBucket(1) });
   screen = "stopped";
   show('<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The upload did not finish.</p></main>');
+}
+
+function resultUnreadable() {
+  console.warn(LOG_PREFIX, "upload result could not be read");
+  track("error", { error_code: "result_unreadable" });
+  screen = "stopped";
+  show('<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The result can\\u2019t be shown here. The assistant has the details.</p></main>');
 }
 
 /* ── Done ── */

@@ -109,6 +109,11 @@ function previewTransformation(asset: ThumbAsset, format: string): string | null
  * extension.
  */
 function signedPath(asset: ThumbAsset, variant: SignVariant): string | null {
+  // Without a version segment the public ID would follow the transformation
+  // directly, and a public ID that starts like a transformation ("e_blur/id")
+  // would be signed as one. Every list, search, details and upload result
+  // carries a version, so an asset without one is not signed.
+  if (asset.version == null) return null;
   const format = (asset.format ?? "").toLowerCase();
   const tx = variant === "preview"
     ? previewTransformation(asset, format)
@@ -116,10 +121,8 @@ function signedPath(asset: ThumbAsset, variant: SignVariant): string | null {
   if (!tx) return null;
   // A waveform is a picture of the sound, delivered as PNG.
   const ext = asset.resource_type === "video" && asset.is_audio ? "png" : format;
-  const parts = [tx];
-  if (asset.version != null) parts.push(`v${asset.version}`);
-  parts.push(encodePublicId(asset.public_id) + (ext ? `.${ext}` : ""));
-  return parts.join("/");
+  const id = encodePublicId(asset.public_id) + (ext ? `.${ext}` : "");
+  return [tx, `v${asset.version}`, id].join("/");
 }
 
 export function signedThumbnailUrl(

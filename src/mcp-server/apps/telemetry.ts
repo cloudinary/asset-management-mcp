@@ -9,6 +9,7 @@
  * Turn it off with CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1.
  */
 
+import { isRemoteMCP } from "../../hooks/runtimeMode.js";
 import { SDK_METADATA } from "../../lib/config.js";
 
 export const ANALYTICS_ORIGIN = "https://analytics-api.cloudinary.com";
@@ -47,14 +48,20 @@ function cloudNameFromEnv(env: Record<string, string | undefined>): string {
   }
 }
 
+/**
+ * serverCloudName is the cloud name the server was started with (for example
+ * the --cloud-name flag). It wins over the environment, as it does for API
+ * calls.
+ */
 export function resolveAppTelemetry(
+  serverCloudName?: string,
   env: Record<string, string | undefined> = process.env,
 ): AppTelemetry {
   if (!telemetryEnabled(env)) return { enabled: false };
   return {
     enabled: true,
-    cloudName: cloudNameFromEnv(env),
-    serverMode: "local",
+    cloudName: (serverCloudName ?? "").trim() || cloudNameFromEnv(env),
+    serverMode: isRemoteMCP() ? "hosted" : "local",
     appVersion: SDK_METADATA.sdkVersion,
   };
 }

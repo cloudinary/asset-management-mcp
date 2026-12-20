@@ -112,12 +112,12 @@ export function registerAppResources(
         }),
       }),
       scopes: [],
-      read: async (_client, uri, vars, _extra) => {
+      read: async (client, uri, vars, _extra) => {
         const tool = String(vars["tool"] ?? "");
         return appResourceContent(
           uri,
           spec.render(tool || undefined),
-          resolveAppTelemetry(),
+          resolveAppTelemetry(client._options.cloud_name),
         );
       },
     });
