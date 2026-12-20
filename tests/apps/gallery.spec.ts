@@ -192,6 +192,106 @@ test("an authenticated asset: no optimized URL, and Download opens its signed UR
   expect((await hostMessages(page, "ui/open-link"))[1]!.params.url).toContain("fl_attachment");
 });
 
+test.describe("An asset that needs an access token", () => {
+  const REASON = "This asset has restricted access. Open it in the Console.";
+  const embargo = { args: JSON.stringify({ request: { expression: "tags=embargo", max_results: 24 } }) };
+  const openMenu = async (app: FrameLocator, name: string) => {
+    await card(app, name).hover();
+    await card(app, name).getByRole("button", { name: "More actions" }).click();
+    return app.getByRole("menu", { name: "Actions" });
+  };
+
+  test("its Download and URL copies are greyed with the reason; a public asset keeps them", async ({ page }) => {
+    const app = await openGallery(page, embargo);
+    let menu = await openMenu(app, "Embargoed lookbook");
+    await expect(menu.getByRole("menuitem")).toHaveText(
+      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy JSON"]);
+    for (const name of ["Download", "Copy URL", "Copy optimized URL"]) {
+      const item = menu.getByRole("menuitem", { name, exact: true });
+      await expect(item).toHaveAttribute("aria-disabled", "true");
+      await expect(item).toHaveAttribute("title", REASON);
+      await expect(item).toHaveAccessibleDescription(REASON);
+      // Still a real button: the keyboard reaches it and its reason.
+      await expect(item).not.toHaveAttribute("disabled");
+      // Playwright refuses to click an aria-disabled element unless forced.
+      await item.click({ force: true });
+    }
+    // The clicks did nothing: the menu is open, no link opened, no toast.
+    await expect(menu).toBeVisible();
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
+    for (const name of ["Open in Console", "Copy JSON"]) {
+      await expect(menu.getByRole("menuitem", { name })).not.toHaveAttribute("aria-disabled");
+    }
+    // Arrow keys pass over a greyed item like any other.
+    await menu.getByRole("menuitem", { name: "Open in Console" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Download" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("console.cloudinary.com");
+
+    // A public asset, and one whose anonymous window is open, keep every action.
+    for (const name of ["Lookbook cover", "Launch teaser"]) {
+      menu = await openMenu(app, name);
+      await expect(menu.getByRole("menuitem")).toHaveCount(5);
+      await expect(menu.locator('[aria-disabled="true"]')).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+    await (await openMenu(app, "Lookbook cover")).getByRole("menuitem", { name: "Download" }).click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(2);
+    expect((await hostMessages(page, "ui/open-link"))[1]!.params.url).toContain("fl_attachment");
+  });
+
+  test("the selection bar skips it and says how many were skipped", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const app = await openGallery(page, embargo);
+    const download = app.locator("#bar-download");
+    const toast = app.locator('#gallery-toast[role="status"]');
+    const copyMenu = async () => {
+      await app.locator('[data-menu="selection"]').click();
+      return app.getByRole("menu", { name: "Copy" });
+    };
+
+    // Only restricted assets selected: nothing to download or to copy a URL of.
+    await card(app, "Embargoed lookbook").locator(".name").click();
+    await card(app, "Embargoed price sheet").locator(".name").click();
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAttribute("title", REASON);
+    await expect(download).toHaveAccessibleDescription(REASON);
+    await download.click({ force: true });
+    let menu = await copyMenu();
+    await expect(menu.getByRole("menuitem", { name: "Original URLs" })).toHaveAttribute("aria-disabled", "true");
+    await expect(menu.getByRole("menuitem", { name: "Optimized URLs" })).toHaveAccessibleDescription(REASON);
+    await expect(menu.getByRole("menuitem", { name: "JSON" })).not.toHaveAttribute("aria-disabled");
+    await menu.getByRole("menuitem", { name: "Original URLs" }).click({ force: true });
+    await expect(toast).toHaveText("");
+    await page.keyboard.press("Escape");
+    expect((await hostMessages(page, "tools/call")).filter((c) => c.params.name === "generate-archive")).toEqual([]);
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+
+    // One public asset joins: the actions run on it alone.
+    await card(app, "Lookbook cover").locator(".name").click();
+    await expect(download).not.toHaveAttribute("aria-disabled");
+    await expect(download).not.toHaveAttribute("title");
+    menu = await copyMenu();
+    await expect(menu.locator('[aria-disabled="true"]')).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Original URLs" }).click();
+    await expect(toast).toHaveText("URL copied (2 restricted assets skipped)");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toMatch(/\/embargo\/lookbook-cover\.jpg$/);
+    expect(copied).not.toContain("embargoed");
+
+    await download.click();
+    await expect(toast).toHaveText("Downloading Lookbook cover (2 restricted assets skipped)");
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("/embargo/lookbook-cover.jpg");
+  });
+});
+
 test.describe("Selection and the host", () => {
   test("a host that takes model context gets the selection, and there is no Send to chat", async ({ page }) => {
     const app = await openGallery(page);

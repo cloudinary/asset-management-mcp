@@ -164,6 +164,9 @@ body { padding: 12px; }
   font-family: inherit; white-space: nowrap;
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
+/* A link action on an asset that needs an access token. aria-disabled, not
+ * disabled, so the keyboard and a screen reader still reach the reason. */
+.menu-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .menu-sep { height: 1px; background: var(--app-border); margin: 4px 0; }
 
 /* ── Skeleton loading ── */
@@ -225,6 +228,7 @@ body { padding: 12px; }
 .tool-btn[aria-disabled="true"], .bar-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .tool-btn[aria-disabled="true"]:hover { transform: none; }
 .bar-btn.bar-primary[aria-disabled="true"]:hover { opacity: 0.45; }
+.bar-btn.bar-secondary[aria-disabled="true"]:hover { background: rgba(255,255,255,0.12); }
 
 /* ── Toast ── */
 .gallery-toast {
@@ -284,8 +288,8 @@ app.onhostcontextchanged = function(ctx) {
 IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
-// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted and
-// needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
+// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted,
+// linksRestricted and needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
 
 var _toastTimer;
 function showToast(msg, ms) {
@@ -334,6 +338,19 @@ function updateSelectBar() {
   }
   countEl.textContent = label;
   wrap.classList.toggle("visible", n > 0);
+  // Nothing to download when every selected asset needs an access token.
+  var dl = document.getElementById("bar-download");
+  if (dl) {
+    if (n > 0 && !linkable(indices).length) {
+      dl.setAttribute("aria-disabled", "true");
+      dl.setAttribute("aria-describedby", "links-off-reason");
+      dl.title = LINKS_OFF_REASON;
+    } else {
+      dl.removeAttribute("aria-disabled");
+      dl.removeAttribute("aria-describedby");
+      dl.removeAttribute("title");
+    }
+  }
   var btn = document.getElementById("select-all-btn");
   if (btn) {
     btn.textContent = allLoadedSelected()
@@ -373,7 +390,20 @@ function toggleCard(idx) {
 }
 
 // ── Actions that run at once ──
-function copyUrls(indices, type) {
+// The assets whose links work: one that needs an access token is left out of
+// Download and of the URL copies.
+function linkable(indices) {
+  return indices.filter(function(i) { return !linksRestricted(allResources[i]); });
+}
+function skippedNote(n) {
+  return n ? " (" + n + " restricted " + (n === 1 ? "asset" : "assets") + " skipped)" : "";
+}
+// A toast that reports skipped assets stays longer: it has more to read.
+function toastTime(skipped) { return skipped ? 5000 : 0; }
+
+function copyUrls(picked, type) {
+  var indices = linkable(picked);
+  var skipped = picked.length - indices.length;
   var urls = [];
   indices.forEach(function(i) {
     var r = allResources[i];
@@ -386,7 +416,7 @@ function copyUrls(indices, type) {
   trackAction(type === "optimized" ? "copy_optimized_url" : "copy_url", urls.length);
   copyText(urls.join("\\n")).then(function() {
     var what = type === "optimized" ? "Optimized URL" : "URL";
-    showToast(urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied");
+    showToast((urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied") + skippedNote(skipped), toastTime(skipped));
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
 }
 
@@ -400,19 +430,19 @@ function openInConsole(idx) {
   });
 }
 
-function downloadOne(idx) {
+function downloadOne(idx, skipped) {
   var r = allResources[idx];
-  if (!r) return;
+  if (!r || linksRestricted(r)) return;
   var url = r.secure_url || r.url || "";
   // An authenticated URL breaks with an added flag: it opens as it is.
   var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
   trackAction("download", 1);
   app._rpc("ui/open-link", { url: dl });
-  showToast("Downloading " + assetName(r));
+  showToast("Downloading " + assetName(r) + skippedNote(skipped), toastTime(skipped));
 }
 
-async function downloadAssets(indices) {
+async function downloadAssets(indices, skipped) {
   var picks = [];
   indices.forEach(function(i) {
     var r = allResources[i];
@@ -455,7 +485,7 @@ async function downloadAssets(indices) {
     }
     try { await copyText(archiveUrl); } catch (e) { /* ignore */ }
     app._rpc("ui/open-link", { url: archiveUrl });
-    showToast("Archive saved as raw in Cloudinary \\u2014 opening URL (" + picks.length + " asset" + (picks.length > 1 ? "s" : "") + ")");
+    showToast("Archive saved as raw in Cloudinary \\u2014 opening URL (" + picks.length + " asset" + (picks.length > 1 ? "s" : "") + ")" + skippedNote(skipped), toastTime(skipped));
   } catch (e) {
     showError("Archive Failed", unwrapApiError(e && e.message ? e.message : String(e)));
   } finally {
@@ -886,17 +916,20 @@ function copyJson(indices) {
 }
 
 function menuGroups(indices, copyOnly) {
-  function item(id, label) { return { id: id, label: label }; }
+  // off greys the item: no asset it would act on has a link that works.
+  function item(id, label, off) { return { id: id, label: label, off: !!off }; }
+  var usable = linkable(indices);
+  var off = !usable.length;
   // An authenticated URL with an added transformation needs a new signature,
   // which only the server can make: no optimized URL for it here.
-  var optimizable = indices.some(function(i) {
+  var optimizable = (off ? indices : usable).some(function(i) {
     return allResources[i] && canOptimize(allResources[i]);
   });
 
   if (copyOnly) {
     var plural = indices.length > 1 ? "s" : "";
-    var copy = [item("copy-original", "Original URL" + plural)];
-    if (optimizable) copy.push(item("copy-optimized", "Optimized URL" + plural));
+    var copy = [item("copy-original", "Original URL" + plural, off)];
+    if (optimizable) copy.push(item("copy-optimized", "Optimized URL" + plural, off));
     copy.push(item("copy-json", "JSON"));
     return [copy];
   }
@@ -906,8 +939,8 @@ function menuGroups(indices, copyOnly) {
   if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
   var one = [];
   if (r.secure_url || r.url) {
-    one.push(item("download", "Download"), item("copy-original", "Copy URL"));
-    if (optimizable) one.push(item("copy-optimized", "Copy optimized URL"));
+    one.push(item("download", "Download", off), item("copy-original", "Copy URL", off));
+    if (optimizable) one.push(item("copy-optimized", "Copy optimized URL", off));
   }
   one.push(item("copy-json", "Copy JSON"));
   groups.push(one);
@@ -944,7 +977,7 @@ function openMenu(anchor, indices, copyOnly) {
     if (g > 0) h += '<div class="menu-sep" role="separator"></div>';
     for (var k = 0; k < groups[g].length; k++) {
       var it = groups[g][k];
-      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '">';
+      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '"' + (it.off ? LINKS_OFF_ATTRS : "") + '>';
       h += '<span>' + esc(it.label) + '</span>';
       h += '</button>';
     }
@@ -973,6 +1006,8 @@ function openMenu(anchor, indices, copyOnly) {
   el.addEventListener("click", function(e) {
     var item = e.target.closest("[data-act]");
     if (!item || !_menu) return;
+    // A greyed item does nothing, for a click and for Enter or Space alike.
+    if (item.getAttribute("aria-disabled") === "true") return;
     var picked = _menu.indices;
     closeMenu(true);
     runAction(item.dataset.act, picked);
@@ -1127,6 +1162,8 @@ function render() {
   h += '<div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
   // Read as the description of a greyed "Send to chat"; hidden from view.
   if (!sees) h += '<span id="send-off-reason" hidden>' + esc(SEND_OFF_REASON) + '</span>';
+  // The same for a greyed Download or URL copy.
+  h += '<span id="links-off-reason" hidden>' + esc(LINKS_OFF_REASON) + '</span>';
 
   root.innerHTML = h;
   applySendState();
@@ -1173,9 +1210,13 @@ function attachEvents() {
       if (el.id === "select-all-btn") { toggleSelectAll(); return; }
       if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
       if (el.id === "bar-download") {
-        var picks = selectedIndices();
-        if (picks.length === 1) downloadOne(picks[0]);
-        else { trackAction("download", picks.length); downloadAssets(picks); }
+        var chosen = selectedIndices();
+        var picks = linkable(chosen);
+        var skipped = chosen.length - picks.length;
+        // Greyed: every selected asset needs an access token.
+        if (!picks.length) return;
+        if (picks.length === 1) downloadOne(picks[0], skipped);
+        else { trackAction("download", picks.length); downloadAssets(picks, skipped); }
         return;
       }
       if (el.id === "bar-clear") { clearSelection(); return; }

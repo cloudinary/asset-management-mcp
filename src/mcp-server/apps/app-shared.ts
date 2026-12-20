@@ -827,6 +827,35 @@ function isRestricted(r) {
   });
 }
 
+// Seconds (a number) or an ISO date (a string), as the API returns them.
+function accessTime(v) {
+  var t = typeof v === "number" ? v * 1000 : Date.parse(v);
+  return isNaN(t) ? null : t;
+}
+
+// True when delivery needs an access token right now: access_control has a
+// "token" rule and no "anonymous" rule whose time window is open. The apps
+// cannot make a token, so every link to such an asset would fail. An
+// authenticated asset is not part of this: its secure_url arrives signed.
+function linksRestricted(r) {
+  if (!r || !Array.isArray(r.access_control)) return false;
+  var now = Date.now(), token = false, open = false;
+  r.access_control.forEach(function(rule) {
+    if (!rule) return;
+    if (rule.access_type === "token") token = true;
+    if (rule.access_type !== "anonymous") return;
+    var start = rule.start == null ? null : accessTime(rule.start);
+    var end = rule.end == null ? null : accessTime(rule.end);
+    // A date that cannot be read keeps the window closed.
+    if ((rule.start != null && start === null) || (rule.end != null && end === null)) return;
+    if ((start === null || start <= now) && (end === null || end > now)) open = true;
+  });
+  return token && !open;
+}
+// Shown as the tooltip and read as the description of a greyed link action.
+var LINKS_OFF_REASON = "This asset has restricted access. Open it in the Console.";
+var LINKS_OFF_ATTRS = ' aria-disabled="true" aria-describedby="links-off-reason" title="' + LINKS_OFF_REASON + '"';
+
 // True when a preview of the asset needs a signature that only the server
 // can make (the get-signed-thumbnails tool).
 function needsSignedThumb(r) {
@@ -1052,6 +1081,10 @@ video.preview-media { background: #000; }
   color: var(--app-text); text-align: left; white-space: nowrap;
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
+/* A link action on an asset that needs an access token. aria-disabled, not
+ * disabled, so the keyboard and a screen reader still reach the reason. */
+.menu-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.links-off { margin: 0; color: var(--app-text2); }
 
 /* ── Toast ── placed next to the control that raised it */
 .toast {
@@ -1274,6 +1307,10 @@ function group(title, rows, cls) {
 function linksSection(r) {
   var url = assetUrl(r);
   if (!url) return null;
+  // Every link here would fail without an access token: say so instead.
+  if (linksRestricted(r)) {
+    return { summary: "Restricted", body: '<p class="links-off">' + esc(LINKS_OFF_REASON) + '</p>' };
+  }
   var links = [["original", "Original", url]];
   if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r)]);
   if (r.playback_url) links.push(["playback", "Playback", r.playback_url]);
@@ -1677,6 +1714,8 @@ function runAction(act, anchor) {
   var r = current;
   if (!r) return;
   var url = assetUrl(r);
+  // A greyed action does nothing, for a click and for Enter or Space alike.
+  if (linksRestricted(r) && act !== "open" && act !== "json") return;
   if (act === "open") {
     trackAction("open_in_console", 1);
     openLink(consoleUrl(r));
@@ -1705,9 +1744,11 @@ var _menu = null;
 function menuItems(r) {
   var items = [];
   if (assetUrl(r)) {
-    items.push(["original", "Copy URL"]);
-    if (canOptimize(r)) items.push(["optimized", "Copy optimized URL"]);
-    items.push(["download", "Download"]);
+    // The third value greys the item: the link would fail without a token.
+    var off = linksRestricted(r);
+    items.push(["original", "Copy URL", off]);
+    if (canOptimize(r)) items.push(["optimized", "Copy optimized URL", off]);
+    items.push(["download", "Download", off]);
   }
   items.push(["json", "Copy JSON"]);
   return items;
@@ -1730,7 +1771,7 @@ function openMenu(anchor, focusLast) {
   el.setAttribute("role", "menu");
   el.setAttribute("aria-label", "More actions");
   el.innerHTML = menuItems(current).map(function(it) {
-    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '">' + esc(it[1]) + '</button>';
+    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '"' + (it[2] ? LINKS_OFF_ATTRS : "") + '>' + esc(it[1]) + '</button>';
   }).join("");
   document.body.appendChild(el);
   var rect = anchor.getBoundingClientRect();
@@ -1743,6 +1784,7 @@ function openMenu(anchor, focusLast) {
   el.addEventListener("click", function(e) {
     var item = e.target.closest("[data-act]");
     if (!item || !_menu) return;
+    if (item.getAttribute("aria-disabled") === "true") return;
     closeMenu(true);
     runAction(item.dataset.act, anchor);
   });
@@ -1829,6 +1871,8 @@ function detailsViewHtml(r, before, label) {
   h += '<div class="top"><div class="preview" id="preview">' + previewHtml(r) + '</div>';
   h += '<div class="facts">' + factsHtml(r) + '</div></div>';
   h += rowsHtml(r);
+  // Read as the description of a greyed menu item; hidden from view.
+  if (linksRestricted(r)) h += '<span id="links-off-reason" hidden>' + esc(LINKS_OFF_REASON) + '</span>';
   h += '</main>';
   return h;
 }

@@ -34,7 +34,8 @@ export const DEFAULT_ARGS = {
 export const BROKEN_THUMBNAILS = [`${CATALOG_TAG}/linen-tote-bag`];
 
 // Delivery that needs an access token: every URL of these assets answers 401.
-export const TOKEN_ONLY = [`${CATALOG_TAG}/embargoed-lookbook`];
+export const TOKEN_ONLY = [`${CATALOG_TAG}/embargoed-lookbook`, "embargo/embargoed-price-sheet"];
+export const EMBARGO_TAG = "embargo";
 
 const PRODUCTS = [
   "Oak cutting board", "Copper kettle", "Wool throw blanket", "Glass carafe",
@@ -178,6 +179,8 @@ function detailsAssets() {
     format: "jpg",
     width: 1600,
     height: 1200,
+    // The API returns both fields for such an asset.
+    access_mode: "public",
     access_control: [{ access_type: "token" }],
   });
   const video = asset(64, {
@@ -275,12 +278,32 @@ function mockUpload(args, origin) {
   return { content: [{ type: "text", text: JSON.stringify(asset) }] };
 }
 
+// Assets under an embargo, found only by a search for their tag. Two need an
+// access token, one has a token rule next to an open anonymous window, and
+// one is public.
+function embargoAssets() {
+  const base = { format: "jpg", width: 1600, height: 1200, tags: [EMBARGO_TAG], access_mode: "public" };
+  return [
+    asset(50, { ...base, public_id: TOKEN_ONLY[0], display_name: "Embargoed lookbook", access_control: [{ access_type: "token" }] }),
+    asset(51, { ...base, public_id: TOKEN_ONLY[1], display_name: "Embargoed price sheet", access_control: [{ access_type: "token" }] }),
+    asset(52, {
+      ...base,
+      public_id: "embargo/launch-teaser",
+      display_name: "Launch teaser",
+      access_control: [{ access_type: "token" }, { access_type: "anonymous", start: "2026-01-01T00:00:00Z" }],
+    }),
+    asset(53, { ...base, public_id: "embargo/lookbook-cover", display_name: "Lookbook cover" }),
+  ];
+}
+
 export const CATALOG = catalogAssets();
 export const OTHERS = otherAssets();
 export const ALL_ASSETS = [...CATALOG, ...OTHERS];
+export const EMBARGO = embargoAssets();
 
 function matches(expression) {
-  let pool = ALL_ASSETS;
+  // The embargo assets stay out of every other result, so its counts hold.
+  let pool = expression.includes(EMBARGO_TAG) ? [...ALL_ASSETS, ...EMBARGO] : ALL_ASSETS;
   for (const m of expression.matchAll(/(tags|format|resource_type|type)\s*[:=]\s*([\w-]+)/g)) {
     const [, field, value] = m;
     pool = pool.filter((a) => (field === "tags" ? a.tags.includes(value) : a[field] === value));

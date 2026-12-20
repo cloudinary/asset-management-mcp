@@ -235,6 +235,46 @@ test.describe("Restricted assets", () => {
     await expect(open.locator(".lock")).toHaveCount(0);
   });
 
+  test("an asset that needs an access token: link actions are greyed with the reason", async ({ page }) => {
+    const reason = "This asset has restricted access. Open it in the Console.";
+    const app = await openDetails(page, DETAILS.tokenOnly);
+    const more = app.getByRole("button", { name: "More actions" });
+    await more.click();
+    const menu = app.getByRole("menu", { name: "More actions" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy JSON"]);
+    for (const name of ["Copy URL", "Copy optimized URL", "Download"]) {
+      const item = menu.getByRole("menuitem", { name, exact: true });
+      await expect(item).toHaveAttribute("aria-disabled", "true");
+      await expect(item).toHaveAttribute("title", reason);
+      await expect(item).toHaveAccessibleDescription(reason);
+      // Playwright refuses to click an aria-disabled element unless forced.
+      await item.click({ force: true });
+    }
+    // The clicks did nothing: the menu is open, no link opened, no toast.
+    await expect(menu).toBeVisible();
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+    await expect(app.locator("#details-toast")).toHaveText("");
+    await expect(menu.getByRole("menuitem", { name: "Copy JSON" })).not.toHaveAttribute("aria-disabled");
+    await page.keyboard.press("Escape");
+
+    // The Links row offers no URL that would fail.
+    await app.locator("#row-links").click();
+    await expect(app.locator("#panel-links")).toHaveText(reason);
+    await expect(app.locator("#panel-links a, #panel-links button")).toHaveCount(0);
+
+    // Open in Console still works.
+    await app.getByRole("button", { name: "Open in Console" }).click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("console.cloudinary.com");
+
+    // A public asset keeps every action and its links.
+    const open = await openDetails(page, DETAILS.plain);
+    await open.getByRole("button", { name: "More actions" }).click();
+    await expect(open.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy JSON"]);
+    await expect(open.locator('.menu [aria-disabled="true"]')).toHaveCount(0);
+    await expect(open.locator("#links-off-reason")).toHaveCount(0);
+  });
+
   test("an authenticated image asks the server to sign the large preview, and shows it", async ({ page }) => {
     const asset = DETAILS.signed;
     const signed = `https://res.cloudinary.com/example-shop/image/authenticated/s--TESTSIG1--/c_limit,w_1000,h_1000,f_auto,q_auto/v${asset.version}/${asset.public_id}.jpg`;
