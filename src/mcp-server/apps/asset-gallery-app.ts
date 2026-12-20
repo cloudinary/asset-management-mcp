@@ -913,6 +913,11 @@ function copyJson(indices) {
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
 }
 
+var GALLERY_MENU_ICONS = {
+  open: "external", download: "download", "copy-original": "link",
+  "copy-optimized": "zap", "copy-json": "braces"
+};
+
 function menuGroups(indices, copyOnly) {
   // off greys the item: no asset it would act on has a link that works.
   function item(id, label, off) { return { id: id, label: label, off: !!off }; }
@@ -976,7 +981,7 @@ function openMenu(anchor, indices, copyOnly) {
     for (var k = 0; k < groups[g].length; k++) {
       var it = groups[g][k];
       h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '"' + (it.off ? LINKS_OFF_ATTRS : "") + '>';
-      h += '<span>' + esc(it.label) + '</span>';
+      h += (GALLERY_MENU_ICONS[it.id] ? IC[GALLERY_MENU_ICONS[it.id]] : "") + '<span>' + esc(it.label) + '</span>';
       h += '</button>';
     }
   }

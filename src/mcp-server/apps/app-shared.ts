@@ -269,6 +269,15 @@ var IC = {
   file:       '<svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>',
   link:       '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
   image:      '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  share:      '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+  chart:      '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
+  layers:     '<svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+  download:   '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  braces:     '<svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>',
+  zap:        '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  copy:       '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  play:       '<svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
+  external:   '<svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
 };
 `;
 
@@ -912,6 +921,9 @@ svg.ic {
   color: var(--app-text); font-size: 13px; font-weight: 500; white-space: nowrap;
 }
 .btn-small:hover { background: var(--app-sunken); }
+/* A button that is only an icon; its title says what it does. */
+.btn-icon { display: flex; align-items: center; justify-content: center; width: 32px; padding: 0; flex: none; }
+.btn-icon svg.ic { width: 16px; height: 16px; }
 
 /* ── Preview and facts ── */
 .top { display: flex; flex-wrap: wrap; gap: var(--cld-sp-lg); }
@@ -958,8 +970,9 @@ video.preview-media { background: #000; }
   color: var(--app-text); display: flex; align-items: center; gap: var(--cld-sp-sm);
   text-align: left;
 }
-.row-btn svg.ic { width: 16px; height: 16px; transition: transform 0.15s; }
-.row-btn[aria-expanded="true"] svg.ic { transform: rotate(90deg); }
+.row-btn > svg.ic { width: 16px; height: 16px; transition: transform 0.15s; }
+.row-btn[aria-expanded="true"] > svg.ic { transform: rotate(90deg); }
+.row-icon { display: flex; color: var(--app-text2); }
 .row-title { font-weight: 600; flex: 1 1 auto; }
 .row-sum { color: var(--app-text2); font-size: 13px; text-align: right; }
 .panel { padding: 0 4px var(--cld-sp-md) 32px; }
@@ -969,24 +982,33 @@ video.preview-media { background: #000; }
 .kv-row dd { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .kv-row dd.with-action {
   display: flex; align-items: center; justify-content: flex-end;
-  gap: var(--cld-sp-xs); flex-wrap: wrap; flex: none;
+  gap: var(--cld-sp-md); flex-wrap: wrap; flex: none;
 }
 .kv-row.code { align-items: center; }
 .kv-row.code dt { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-.link-row {
-  display: grid; grid-template-columns: 88px minmax(0, 1fr) auto;
-  grid-template-areas: "label url copy";
-  gap: var(--cld-sp-sm); align-items: center; padding: var(--cld-sp-xs) 0;
+/* One grid for all the link rows: the label column is as wide as the longest
+   label, and the gap on both sides of the URL is the same. The URL stays on
+   one line; its full text is in the title and in the Copy button. */
+.links {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: var(--cld-sp-md); row-gap: var(--cld-sp-sm);
+  align-items: center; padding: var(--cld-sp-xs) 0;
 }
-.link-row .label { grid-area: label; color: var(--app-text2); }
-.link-row a { grid-area: url; overflow-wrap: anywhere; }
-.link-row button { grid-area: copy; }
+.link-row { display: contents; }
+.link-row .label { color: var(--app-text2); display: flex; align-items: center; gap: var(--cld-sp-sm); }
+.link-row .label svg.ic { width: 16px; height: 16px; }
+.link-row a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A narrow frame: the URL gets its own line under the label and button. */
 @media (max-width: 520px) {
+  .links { display: block; padding: 0; }
   .link-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "label copy" "url url";
+    gap: var(--cld-sp-sm); align-items: center; padding: var(--cld-sp-xs) 0;
   }
+  .link-row .label { grid-area: label; }
+  .link-row a { grid-area: url; white-space: normal; overflow-wrap: anywhere; }
+  .link-row button { grid-area: copy; }
 }
 .swatches { display: flex; flex-wrap: wrap; gap: var(--cld-sp-sm); padding-top: var(--cld-sp-xs); }
 .swatch { display: flex; align-items: center; gap: var(--cld-sp-xs); font-size: 13px; }
@@ -1004,10 +1026,11 @@ video.preview-media { background: #000; }
   box-shadow: 0 8px 28px rgba(0,0,0,0.25);
 }
 .menu-item {
-  display: flex; align-items: center; width: 100%; padding: 8px 12px;
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px;
   border: 0; background: none; border-radius: var(--cld-radius-sm);
   color: var(--app-text); text-align: left; white-space: nowrap;
 }
+.menu-item svg.ic { width: 16px; height: 16px; color: var(--app-text2); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
 /* A link action on an asset that needs an access token. aria-disabled, not
  * disabled, so the keyboard and a screen reader still reach the reason. */
@@ -1239,19 +1262,20 @@ function linksSection(r) {
   if (linksRestricted(r)) {
     return { summary: "Restricted", body: '<p class="links-off">' + esc(LINKS_OFF_REASON) + '</p>' };
   }
-  var links = [["original", "Original", url]];
-  if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r)]);
-  if (r.playback_url) links.push(["playback", "Playback", r.playback_url]);
+  // The same icons as the matching items of the More actions menu.
+  var links = [["original", "Original", url, "link"]];
+  if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r), "zap"]);
+  if (r.playback_url) links.push(["playback", "Playback", r.playback_url, "play"]);
   var body = "";
   links.forEach(function(l) {
-    body += '<div class="link-row"><span class="label">' + l[1] + '</span>' +
-      '<a href="' + esc(l[2]) + '" data-open-link target="_blank" rel="noopener">' + esc(l[2]) + '</a>' +
-      '<button class="btn-small" data-copy="' + l[0] + '" aria-label="Copy ' + l[1].toLowerCase() + ' URL">Copy</button></div>';
+    body += '<div class="link-row"><span class="label">' + icon(IC[l[3]]) + l[1] + '</span>' +
+      '<a href="' + esc(l[2]) + '" title="' + esc(l[2]) + '" data-open-link target="_blank" rel="noopener">' + esc(l[2]) + '</a>' +
+      '<button class="btn-small btn-icon" data-copy="' + l[0] + '" aria-label="Copy ' + l[1].toLowerCase() + ' URL" title="Copy ' + l[1].toLowerCase() + ' URL">' + icon(IC.copy) + '</button></div>';
   });
   var names = links.map(function(l, i) { return i ? l[1].toLowerCase() : l[1]; });
   var summary = names.length === 1 ? names[0]
     : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
-  return { summary: summary, body: body };
+  return { summary: summary, body: '<div class="links">' + body + '</div>' };
 }
 
 function plainValue(v) {
@@ -1368,7 +1392,7 @@ function summarize(bits) {
 }
 
 function openButton(url, what) {
-  return url ? '<button class="btn-small" data-open-url="' + esc(url) + '" aria-label="Open ' + esc(what) + '">Open</button>' : "";
+  return url ? '<button class="btn-small btn-icon" data-open-url="' + esc(url) + '" aria-label="Open ' + esc(what) + '" title="Open in the browser">' + icon(IC.external) + '</button>' : "";
 }
 
 function derivedRow(d) {
@@ -1445,9 +1469,9 @@ function versionsSection(r) {
 }
 
 var SECTIONS = [
-  { id: "links", title: "Share", build: linksSection },
-  { id: "analysis", title: "Analysis", build: analysisSection },
-  { id: "versions", title: "Versions and derived assets", build: versionsSection },
+  { id: "links", title: "Share", icon: "share", build: linksSection },
+  { id: "analysis", title: "Analysis", icon: "chart", build: analysisSection },
+  { id: "versions", title: "Versions and derived assets", icon: "layers", build: versionsSection },
 ];
 
 function rowsHtml(r) {
@@ -1457,7 +1481,7 @@ function rowsHtml(r) {
     if (!built) return;
     h += '<div class="row" data-section="' + s.id + '">';
     h += '<h2><button class="row-btn" id="row-' + s.id + '" aria-expanded="false" aria-controls="panel-' + s.id + '">';
-    h += icon(IC.chevronRight) + '<span class="row-title">' + esc(s.title) + '</span>';
+    h += icon(IC.chevronRight) + '<span class="row-icon">' + icon(IC[s.icon]) + '</span><span class="row-title">' + esc(s.title) + '</span>';
     if (built.summary) h += '<span class="row-sum">' + esc(built.summary) + '</span>';
     h += '</button></h2>';
     h += '<div class="panel" id="panel-' + s.id + '" role="region" aria-labelledby="row-' + s.id + '" hidden>' + built.body + '</div>';
@@ -1564,6 +1588,7 @@ function runAction(act, anchor) {
 // Only actions that run right away and change nothing. Same keys as the
 // gallery's menu: arrows, Home and End move, Escape and Tab close it.
 var _menu = null;
+var MENU_ICONS = { original: "link", optimized: "zap", download: "download", json: "braces" };
 function menuItems(r) {
   var items = [];
   if (assetUrl(r)) {
@@ -1594,7 +1619,7 @@ function openMenu(anchor, focusLast) {
   el.setAttribute("role", "menu");
   el.setAttribute("aria-label", "More actions");
   el.innerHTML = menuItems(current).map(function(it) {
-    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '"' + (it[2] ? LINKS_OFF_ATTRS : "") + '>' + esc(it[1]) + '</button>';
+    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '"' + (it[2] ? LINKS_OFF_ATTRS : "") + '>' + icon(IC[MENU_ICONS[it[0]]]) + '<span>' + esc(it[1]) + '</span></button>';
   }).join("");
   document.body.appendChild(el);
   var rect = anchor.getBoundingClientRect();
