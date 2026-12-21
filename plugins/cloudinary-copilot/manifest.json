@@ -1,7 +1,7 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.30/MicrosoftTeams.schema.json",
-  "manifestVersion": "1.30",
-  "version": "1.0.0",
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.31/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.31",
+  "version": "1.1.0",
   "id": "b12ab87f-9ee2-42e3-94bb-3c5985e21e16",
   "developer": {
     "name": "Cloudinary",
@@ -10,12 +10,25 @@
     "termsOfUseUrl": "https://cloudinary.com/tou"
   },
   "name": {
-    "short": "Cloudinary",
-    "full": "Cloudinary"
+    "short": "Cloudinary"
   },
   "description": {
-    "short": "Find, transform, organize and create images and videos in Cloudinary.",
-    "full": "Your whole media library, one conversation away.\n\nCloudinary is where thousands of brands store, manage and deliver their images and videos. Connect your account and run all of it by asking: find the right asset in seconds, get it in any size or format, and share it with a link that loads fast everywhere.\n\nThings to ask for\n\n\"Find the hero shots from our summer campaign.\" Search by tag, folder or date, or just describe what is in the picture.\n\"Make this banner fit Instagram, a product page and an email header.\" One original, every version you need, each with its own ready-to-share link.\n\"Add this image from a link and tag it for the spring launch.\" New files land organized: in the right folder, named, tagged and easy to find later.\n\"Put the approved shots in a collection for the agency.\" Group assets and share them through a public page.\n\"Show this product photo on a marble counter.\" Create new images with AI, from a description or from images you already have, saved straight to your library.\n\"Turn this still into a short clip.\" Bring an image to life as video.\n\"How much storage are we using?\" Check your usage at any time.\n\nBuilt for marketers, designers and developers who would rather ask than click. Sign in with your Cloudinary account to get started.\n\nImages and videos created with AI can be inaccurate or unexpected; review them before you use them. To report harmful AI-generated content, contact Cloudinary Support."
+    "short": "Find, transform, organize and generate images and videos in your media library.",
+    "full": "Cloudinary in Microsoft 365 Copilot lets you work with the images and videos in your Cloudinary account in Microsoft 365 Copilot in Microsoft Teams, Outlook and the Microsoft 365 Copilot app.\n\nWho it is for: marketers, designers, content teams and developers who store, manage and deliver media with Cloudinary.\n\nWhat you can do\n- Find assets by tag, folder, format, date or metadata, or by describing what is in the picture.\n- Create resized, cropped or converted versions of an image or video, each with its own delivery link.\n- Add files from a web link or cloud storage, then tag, rename and organize them in folders.\n- Group assets into collections and share them through a public page.\n- Generate images from a description or from reference images, and turn an image into a short video. Results are saved to your Cloudinary account.\n- Check your plan usage, storage and bandwidth.\n\nExample prompts in Copilot: \"Find the 10 images I uploaded most recently\", \"Resize my newest image to 1080 by 1080 and give me the link\", \"Create an image of a red sneaker on a white background\".\n\nRequirements: a Microsoft 365 Copilot license and a Cloudinary account. If you don't have an account, sign up for free at https://cloudinary.com/users/register_free. The first time you use the agent, Copilot asks you to sign in to Cloudinary. To disconnect your Cloudinary account, manage the agent's access in Copilot settings. AI generation and other usage consume your plan's monthly credits; larger allowances require a paid Cloudinary plan.\n\nLimitations: the agent cannot read files from your computer or from chat attachments; add them from a link or in the Cloudinary Console. Actions that change, overwrite or permanently remove assets ask for your confirmation first.\n\nAI content: images and videos created with AI can be inaccurate or unexpected; review them before you use them. To report inappropriate, harmful or offensive content, open a request at https://support.cloudinary.com/hc/en-us/requests/new.",
+    "features": [
+      {
+        "title": "Find any asset",
+        "description": "Search your library by tag, folder, date or metadata, or by describing what is in an image."
+      },
+      {
+        "title": "Transform and organize",
+        "description": "Resize, crop and convert images and videos, then tag, move and group them into collections."
+      },
+      {
+        "title": "Create with AI",
+        "description": "Generate images from a description or reference images, and turn an image into a short video."
+      }
+    ]
   },
   "icons": {
     "color": "color.png",
@@ -29,5 +42,38 @@
         "file": "declarativeAgent.json"
       }
     ]
-  }
+  },
+  "agentSkills": [
+    {
+      "folder": "skills/email-ready-image"
+    },
+    {
+      "folder": "skills/campaign-asset-kit"
+    },
+    {
+      "folder": "skills/organize-and-tag"
+    },
+    {
+      "folder": "skills/ai-image-variations"
+    },
+    {
+      "folder": "skills/usage-report"
+    }
+  ],
+  "agentConnectors": [
+    {
+      "id": "cloudinary-asset-management",
+      "displayName": "Cloudinary",
+      "description": "Find, transform, organize and generate images and videos in your Cloudinary account.",
+      "toolSource": {
+        "remoteMcpServer": {
+          "mcpServerUrl": "https://asset-management.mcp.cloudinary.com/mcp",
+          "authorization": {
+            "type": "OAuthPluginVault",
+            "referenceId": "${{CLOUDINARY_OAUTH_CONFIGURATION_ID}}"
+          }
+        }
+      }
+    }
+  ]
 }

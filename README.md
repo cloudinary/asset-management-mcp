@@ -495,12 +495,14 @@ The ZIP is written to `dist/cloudinary-chatgpt-plugin-<version>.zip`, where the 
 
 ## Microsoft 365 Copilot Plugin
 
-The Microsoft 365 Copilot app package lives in `plugins/cloudinary-copilot`. It is a declarative agent with one action: the hosted MCP server. Copilot discovers the tools at runtime, so the package does not list them.
+The Microsoft 365 Copilot app package lives in `plugins/cloudinary-copilot`. It is a declarative agent with one action: the hosted MCP server. Copilot discovers the tools at runtime, so the package does not list them. The same package is also a Copilot Cowork plugin: an agent connector to the same server, plus agent skills for common workflows.
 
-- `manifest.json`: the app manifest (schema 1.30): listing name and text, developer links, icons and the agent
-- `declarativeAgent.json`: the agent's instructions, conversation starters and AI disclaimer (schema v1.9)
+- `manifest.json`: the app manifest (schema 1.31): listing name and text, developer links, icons, the agent, the agent skills and the Cowork connector (`agentConnectors`)
+- `declarativeAgent.json`: the agent's instructions, conversation starters, AI disclaimer, built-in capabilities (web search limited to the Cloudinary docs, code interpreter) and skills (schema v1.9)
+- `skills/<name>/SKILL.md`: agent skills (email-ready image, campaign asset kit, organize and tag, AI image variations, usage report). Each folder name must equal the skill's `name`, and each skill is listed in both `manifest.json` (`agentSkills`, used by Cowork) and `declarativeAgent.json` (`agent_skills`, used by the agent). Write the folder as `skills/<name>`, without a leading `./`, or the Developer Portal can't find the skill
 - `ai-plugin.json`: the MCP server action and its OAuth reference (schema v2.4)
-- `color.png` (192x192) and `outline.png` (32x32, white on transparent): the app icons
+- `color.png` (192x192, solid background) and `outline.png` (32x32, white on transparent): the app icons
+- `STORE_SUBMISSION.md`: what Partner Center and certification need beyond the package (not part of the ZIP)
 
 Copilot does not use the server's OAuth settings directly. It signs users in through an OAuth configuration registered in a Microsoft 365 tenant, which `ai-plugin.json` references by ID. Register it once:
 

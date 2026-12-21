@@ -25,13 +25,15 @@ OUT="$ROOT/dist/cloudinary-copilot-plugin-$VERSION.zip"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$PLUGIN_DIR"/*.json "$PLUGIN_DIR"/*.png "$STAGE/"
+# Agent skill folders (skills/<name>/SKILL.md), referenced from both manifests.
+if [ -d "$PLUGIN_DIR/skills" ]; then cp -R "$PLUGIN_DIR/skills" "$STAGE/"; fi
 
 # Fill in ${{CLOUDINARY_OAUTH_CONFIGURATION_ID}}, the Agents Toolkit placeholder syntax.
 node -e '
   const fs = require("fs");
-  const f = process.argv[1];
-  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replaceAll("${{CLOUDINARY_OAUTH_CONFIGURATION_ID}}", process.env.CLOUDINARY_OAUTH_CONFIGURATION_ID));
-' "$STAGE/ai-plugin.json"
+  for (const f of process.argv.slice(1))
+    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replaceAll("${{CLOUDINARY_OAUTH_CONFIGURATION_ID}}", process.env.CLOUDINARY_OAUTH_CONFIGURATION_ID));
+' "$STAGE"/*.json
 
 # Fail if a placeholder is left in the package.
 if grep -q '\${{' "$STAGE"/*.json; then
@@ -41,5 +43,6 @@ fi
 
 mkdir -p "$ROOT/dist"
 rm -f "$OUT"
-(cd "$STAGE" && zip -X "$OUT" ./*)
+# -D leaves out folder entries, which the Developer Portal skill check rejects.
+(cd "$STAGE" && zip -X -r -D "$OUT" . -x ".*" "*/.*")
 echo "Built $OUT"
