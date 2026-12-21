@@ -19,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, TOKEN_ONLY, mockToolCall, mockUploadApi } from "./fixtures.mjs";
+import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, DELIVERY_BASES, TOKEN_ONLY, mockToolCall, mockUploadApi } from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -29,10 +29,12 @@ const PORT = Number(process.env.PORT || 4518);
 await checkBuild();
 
 // One server per analytics setting: the setting is read when the HTML is
-// served, so "off" needs its own process.
+// served, so "off" needs its own process. "hosted" plays a hosted server:
+// analytics on, and no cloud name to write into the HTML.
 const servers = {
   on: await startServer(true),
   off: await startServer(false),
+  hosted: await startServer(true, { hosted: true }),
 };
 
 async function checkBuild() {
@@ -52,15 +54,20 @@ async function checkBuild() {
   }
 }
 
-async function startServer(telemetry) {
+async function startServer(telemetry, { hosted = false } = {}) {
   // Drop the caller's Cloudinary settings so a real account is never used
   // and its cloud name never reaches an analytics event.
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK") continue;
+    if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK" || k === "OAUTH_WRAPPER_ORIGIN") continue;
     env[k] = v;
   }
-  env.CLOUDINARY_CLOUD_NAME = CLOUD;
+  if (hosted) {
+    // The variable a hosted deployment sets. Its value is not used here.
+    env.OAUTH_WRAPPER_ORIGIN = "http://127.0.0.1:9";
+  } else {
+    env.CLOUDINARY_CLOUD_NAME = CLOUD;
+  }
   env.CLOUDINARY_MCP_TELEMETRY = telemetry ? "on" : "off";
 
   const client = new Client({ name: "gallery-test-host", version: "0.0.1" });
@@ -80,8 +87,8 @@ const APP_OF_TOOL = {
   "upload-from-computer": "asset-upload",
 };
 
-async function readApp(tool, telemetry) {
-  const client = telemetry === "off" ? servers.off : servers.on;
+async function readApp(tool, telemetry, server) {
+  const client = server === "hosted" ? servers.hosted : telemetry === "off" ? servers.off : servers.on;
   const app = APP_OF_TOOL[tool] || "asset-gallery";
   const out = await client.readResource({ uri: `ui://cloudinary/${app}/${tool}.html` });
   return out.contents[0];
@@ -150,6 +157,28 @@ function withViewId(name, result) {
   return { ...result, _meta: { viewUUID: randomUUID() } };
 }
 
+// cloudMeta=<name>: a hosted server hands the app the cloud name from the
+// user's OAuth token next to the result of every tool that opens an app
+// (withCloudName in src/mcp-server/apps/tool-hooks.ts). The value is passed
+// as given, so a test can send one the app must drop.
+const APP_TOOLS = [...GALLERY_TOOLS, "get-asset-details", "upload-asset", "upload-from-computer"];
+function withCloudName(name, result, cloudMeta) {
+  if (!cloudMeta || !APP_TOOLS.includes(name) || result.isError) return result;
+  return { ...result, _meta: { ...result._meta, "cloudinary/cloudName": cloudMeta } };
+}
+
+// delivery=shared|private|custom: the assets' URLs point elsewhere than this
+// server (DELIVERY_BASES in fixtures.mjs).
+function withDelivery(result, delivery, origin) {
+  const base = DELIVERY_BASES[delivery];
+  if (!base || result.isError || !Array.isArray(result.content)) return result;
+  const local = `${origin}/${CLOUD}/`;
+  return {
+    ...result,
+    content: result.content.map((c) => c.type === "text" ? { ...c, text: c.text.split(local).join(base) } : c),
+  };
+}
+
 // ── Thumbnails ─────────────────────────────────────────────────────
 // Any delivery URL under /<cloud>/ gets a plain drawing in a color picked from
 // the public ID, so screenshots stay the same from run to run.
@@ -204,6 +233,7 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const tool = url.searchParams.get("tool") || "search-assets";
     const telemetry = url.searchParams.get("telemetry") === "off" ? "off" : "on";
+    const server = url.searchParams.get("server") === "hosted" ? "hosted" : "local";
 
     if (url.pathname === "/") {
       return send(res, 200, "text/html; charset=utf-8", await readFile(path.join(here, "host.html")));
@@ -211,19 +241,21 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/health") return send(res, 200, "text/plain", "ok");
     if (url.pathname === "/defaults") return send(res, 200, "application/json", JSON.stringify(DEFAULT_ARGS));
     if (url.pathname === "/app") {
-      const content = await readApp(tool, telemetry);
+      const content = await readApp(tool, telemetry, server);
       const stubs = ANALYTICS_STUB + uploadStub(url.origin) + (url.searchParams.get("storage") === "off" ? NO_STORAGE_STUB : "");
       return send(res, 200, "text/html; charset=utf-8", content.text.replace("<head>", "<head>" + stubs));
     }
     // The resource without its HTML: tests read the CSP the host would get.
     if (url.pathname === "/resource") {
-      const { uri, mimeType, _meta } = await readApp(tool, telemetry);
+      const { uri, mimeType, _meta } = await readApp(tool, telemetry, server);
       return send(res, 200, "application/json", JSON.stringify({ uri, mimeType, _meta }));
     }
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
       const options = { sign: url.searchParams.get("sign") || "" };
-      return send(res, 200, "application/json", JSON.stringify(withViewId(name, mockToolCall(name, args || {}, url.origin, options))));
+      const result = withDelivery(withViewId(name, mockToolCall(name, args || {}, url.origin, options)),
+        url.searchParams.get("delivery"), url.origin);
+      return send(res, 200, "application/json", JSON.stringify(withCloudName(name, result, url.searchParams.get("cloudMeta"))));
     }
     // The mock Upload API: /upload-api/<host>/v1_1/<cloud>/<resource_type>/upload
     const upload = /^\/upload-api\/([^/]+)\/v1_1\/([^/]+)\/([^/]+)\/upload$/.exec(url.pathname);

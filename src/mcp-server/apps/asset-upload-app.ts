@@ -126,6 +126,11 @@ var displayMode = "inline";
 // upload-from-computer, the result of the assistant's upload otherwise.
 var pickerMode = window.__MCP_TOOL_NAME__ === PICKER_TOOL;
 var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL, args: null };
+// The picker is on screen before its own tool result arrives, and on a hosted
+// server that result brings the cloud name. Its first events wait for it,
+// for this long at most.
+var PICKER_RESULT_WAIT_MS = 1500;
+if (pickerMode) holdEventsForCloudName(PICKER_RESULT_WAIT_MS);
 
 var screen = "loading";         // loading, stopped, done, pick
 var _renderTracked = false;
@@ -797,14 +802,17 @@ app.ontoolinput = function(params) {
 
 // The picker's own call carries nothing to show: its result is a note for
 // the assistant, and the picker is on screen whatever became of the call.
+// Only the cloud name for the analytics events is taken from it.
 app.ontoolcancelled = function() {
-  if (pickerMode) return;
+  if (pickerMode) { resolveCloudName(null, null); return; }
   uploadFailed("cancelled");
 };
 
 app.ontoolresult = function(result) {
-  if (pickerMode) return;
-  handleResult(ingestResult(result));
+  if (pickerMode) { resolveCloudName(result, null); return; }
+  var data = ingestResult(result);
+  resolveCloudName(result, data);
+  handleResult(data);
 };
 
 app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {

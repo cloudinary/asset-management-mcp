@@ -32,6 +32,17 @@ export const DEFAULT_ARGS = {
   "upload-from-computer": {},
 };
 
+// Where the test host points the assets' URLs for delivery=<key>, instead of
+// itself: Cloudinary's shared CDN (res.cloudinary.com/<cloud>/...), a private
+// CDN host (<cloud>-res.cloudinary.com/...) or a custom domain. Each names its
+// own cloud, so a test can tell where a cloud name came from. The browser
+// never reaches them: the tests answer those requests.
+export const DELIVERY_BASES = {
+  shared: "https://res.cloudinary.com/shared-cdn-shop/",
+  private: "https://private-cdn-shop-res.cloudinary.com/",
+  custom: "https://media.example-shop.test/",
+};
+
 // Thumbnails that answer with an error status, like a real failed preview.
 export const BROKEN_THUMBNAILS = [`${CATALOG_TAG}/linen-tote-bag`];
 
