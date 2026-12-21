@@ -609,7 +609,7 @@ test.describe("Video hover preview", () => {
     await expect.poll(async () => (await hostMessages(page, "ui/update-model-context")).length).toBeGreaterThan(0);
     await expect.poll(() => playing(app)).toBe(true);
     await app.locator('[data-menu="selection"]').click();
-    await app.getByRole("menu", { name: "Copy" }).getByRole("menuitem", { name: "JSON" }).click();
+    await app.getByRole("menu", { name: "Copy" }).getByRole("menuitem", { name: "API response" }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain("walnut-chair-spin");
     await page.waitForTimeout(600);
@@ -763,7 +763,7 @@ test.describe("Hosted thumbnails from the gateway", () => {
     expect(sent).not.toContain(THUMB_TOKEN);
     expect(sent).not.toContain(GATEWAY_THUMBS_PATH);
     const events = await page.evaluate(() => window.analyticsEvents.join("\n"));
-    expect(events).toContain("mcp_app_event");
+    expect(events).toContain("mcp_app_gallery_");
     expect(events).not.toContain(THUMB_TOKEN);
     expect(copied.length).toBeGreaterThanOrEqual(3);
     expect(copied.join("\n")).not.toContain(THUMB_TOKEN);

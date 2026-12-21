@@ -326,7 +326,7 @@ test.describe("Hosted preview from the gateway", () => {
 
     // What the app hands out holds no token.
     await openMenuItem(signed, "Copy URL");
-    await openMenuItem(signed, "Copy JSON");
+    await openMenuItem(signed, "Copy API response");
     await signed.getByRole("button", { name: "Open in Console" }).click();
     await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
     expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain(THUMB_TOKEN);
