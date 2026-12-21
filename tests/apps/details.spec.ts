@@ -3,7 +3,7 @@
  * Mock data only (host/fixtures.mjs): no account, no request leaves the machine.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { DETAILS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN } from "./host/fixtures.mjs";
+import { CLOUD, DETAILS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 type Asset = (typeof DETAILS)[keyof typeof DETAILS];
@@ -318,7 +318,7 @@ test.describe("Hosted preview from the gateway", () => {
     await expect(still).toBeVisible();
     const src = new URL((await still.getAttribute("src"))!);
     expect(src.origin + src.pathname).toBe(`${base}/image/authenticated/v${DETAILS.signed.version}/preview`);
-    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: DETAILS.signed.public_id, token: THUMB_TOKEN });
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: DETAILS.signed.public_id, token: THUMB_TOKEN, cloud_name: CLOUD });
     await expect.poll(() => still.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
     await expect(signed.locator(".lock")).toHaveCount(0);
     const calls = await hostMessages(page, "tools/call");

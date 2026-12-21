@@ -147,7 +147,9 @@ function mediaResponse(pathname) {
 
 // ── Mock gateway (hosted mode) ─────────────────────────────────────
 // The thumbnail route of the Cloudinary API gateway:
-//   GET <GATEWAY_THUMBS_PATH>/<resource_type>/<type>/v<version>/<variant>?public_id=...&token=...
+//   GET <GATEWAY_THUMBS_PATH>/<resource_type>/<type>/v<version>/<variant>?public_id=...&token=...&cloud_name=...
+// An image request has no Authorization header, so without cloud_name the
+// gateway cannot tell the cloud and answers 400.
 // It answers any asset, restricted or not, when the token is the mock's own,
 // and 401 otherwise. A drawing with a square, so a test can tell it from a
 // delivery thumbnail (a circle). The video variant answers a video with a
@@ -159,6 +161,9 @@ function gatewayResponse(url) {
   const publicId = url.searchParams.get("public_id") || "";
   if (parts.length !== 4 || !/^v\d+$/.test(version) || !publicId) {
     return { code: 400, type: "application/json", body: '{"error":"Invalid path parameter"}' };
+  }
+  if (url.searchParams.get("cloud_name") !== CLOUD) {
+    return { code: 400, type: "application/json", body: '{"error":"Cloud name required"}' };
   }
   if (url.searchParams.get("token") !== THUMB_TOKEN) {
     return { code: 401, type: "application/json", body: '{"error":"Thumbnail fetch failed"}' };

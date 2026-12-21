@@ -5,7 +5,7 @@
  * that stores nothing, and no request leaves the machine.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, UPLOADED_ASSET_ID, UPLOAD_VERSION } from "./host/fixtures.mjs";
+import { CLOUD, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, UPLOADED_ASSET_ID, UPLOAD_VERSION } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 
@@ -189,7 +189,7 @@ test.describe("Hosted preview from the gateway", () => {
     await expect(still).toBeVisible();
     const src = new URL((await still.getAttribute("src"))!);
     expect(src.pathname).toBe(`${GATEWAY_THUMBS_PATH}/image/authenticated/v${UPLOAD_VERSION}/preview`);
-    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: "oak-board-hero", token: THUMB_TOKEN });
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: "oak-board-hero", token: THUMB_TOKEN, cloud_name: CLOUD });
     await expect(app.locator(".lock")).toHaveCount(0);
     expect(await toolCalls(page, SIGN_TOOL)).toEqual([]);
     expect(await toolCalls(page, THUMBNAIL_ACCESS_TOOL)).toEqual([{}]);

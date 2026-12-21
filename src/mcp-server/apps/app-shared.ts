@@ -858,8 +858,10 @@ function gwRequestAccess() {
     var ms = a ? Number(a.valid_for) * 1000 : 0;
     if (!a || typeof a.token !== "string" || !a.token || !(ms > 0)) return false;
     if (typeof a.base_url !== "string" || !/^https?:[/][/]/.test(a.base_url)) return false;
+    if (typeof a.cloud_name !== "string" || !a.cloud_name) return false;
     _gwAccess = {
       token: a.token,
+      cloud: a.cloud_name,
       base: a.base_url.replace(/[/]+$/, ""),
       until: Date.now() + ms - Math.min(GW_REFRESH_MARGIN_MS, ms / 2)
     };
@@ -881,7 +883,8 @@ function gwThumbUrl(r, variant) {
   if (!/^[a-z0-9_]+$/.test(rt) || !/^[a-z0-9_]+$/.test(type)) return "";
   var version = /^[0-9]+$/.test(String(r.version || "")) ? "v" + r.version : "v1";
   return _gwAccess.base + "/" + rt + "/" + type + "/" + version + "/" + variant +
-    "?public_id=" + encodeURIComponent(r.public_id) + "&token=" + encodeURIComponent(_gwAccess.token);
+    "?public_id=" + encodeURIComponent(r.public_id) + "&token=" + encodeURIComponent(_gwAccess.token) +
+    "&cloud_name=" + encodeURIComponent(_gwAccess.cloud);
 }
 `;
 

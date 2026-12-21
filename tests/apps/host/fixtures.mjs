@@ -14,7 +14,7 @@ export const CLOUD = "example-shop";
 export const THUMBNAIL_ACCESS_TOOL = "get-thumbnail-access";
 export const THUMB_TOKEN = "test-thumb-token-7f3a9c";
 export const GATEWAY_PATH = "/gateway";
-export const GATEWAY_THUMBS_PATH = `${GATEWAY_PATH}/cloudinary/res-console/thumbnails/${CLOUD}`;
+export const GATEWAY_THUMBS_PATH = `${GATEWAY_PATH}/v2605/media/thumbnails`;
 export const CATALOG_TAG = "spring-catalog";
 // The thumbnail service's variant for a video card's hover preview.
 export const VIDEO_VARIANT = "grid_video_landscape";
@@ -341,6 +341,7 @@ function thumbnailAccess(origin) {
       thumbnailAccess: {
         token: THUMB_TOKEN,
         base_url: origin + GATEWAY_THUMBS_PATH,
+        cloud_name: CLOUD,
         valid_for: 3600,
         expires_at: new Date(Date.now() + 3600_000).toISOString(),
       },

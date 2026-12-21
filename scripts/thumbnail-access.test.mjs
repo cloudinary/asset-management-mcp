@@ -87,7 +87,8 @@ test("the token is in _meta only: not in content, structuredContent or the serve
     assert.notEqual(result.isError, true);
     const access = result._meta?.thumbnailAccess;
     assert.equal(access.token, THUMB_TOKEN);
-    assert.equal(access.base_url, `${gateway.url}/cloudinary/res-console/thumbnails/${CLOUD}`);
+    assert.equal(access.base_url, `${gateway.url}/v2605/media/thumbnails`);
+    assert.equal(access.cloud_name, CLOUD);
     assert.equal(access.valid_for, 3600);
     assert.ok(Date.parse(access.expires_at) > Date.now());
 
@@ -129,7 +130,8 @@ test("the cloud name comes from the OAuth token when the server was given none",
   });
   try {
     const result = await client.callTool({ name: TOOL, arguments: {} });
-    assert.equal(result._meta?.thumbnailAccess?.base_url, `${gateway.url}/cloudinary/res-console/thumbnails/token-cloud`);
+    assert.equal(result._meta?.thumbnailAccess?.base_url, `${gateway.url}/v2605/media/thumbnails`);
+    assert.equal(result._meta?.thumbnailAccess?.cloud_name, "token-cloud");
   } finally {
     await client.close();
     await gateway.close();

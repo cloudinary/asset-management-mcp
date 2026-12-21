@@ -3,7 +3,7 @@
  * Each test guards something that broke once or is costly to get wrong.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { ALL_ASSETS, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, VIDEO_VARIANT } from "./host/fixtures.mjs";
+import { ALL_ASSETS, CLOUD, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, VIDEO_VARIANT } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 
@@ -491,7 +491,7 @@ test.describe("Video hover preview", () => {
     await expect(clip(app)).toHaveCount(1);
     const src = new URL((await clip(app).getAttribute("src"))!);
     expect(src.origin + src.pathname).toBe(`${base}/video/upload/v${asset.version}/${VIDEO_VARIANT}`);
-    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: asset.public_id, token: THUMB_TOKEN });
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: asset.public_id, token: THUMB_TOKEN, cloud_name: CLOUD });
     await expect.poll(() => playing(app)).toBe(true);
     await expect(thumb).toHaveClass(/previewing/);
     // The Play button stays, for the full player.
@@ -682,7 +682,7 @@ test.describe("Hosted thumbnails from the gateway", () => {
     await expect.poll(() => loaded(lampImg)).toBe(true);
     const src = new URL((await lampImg.getAttribute("src"))!);
     expect(src.origin + src.pathname).toBe(`${base}/image/authenticated/v${lamp.version}/grid_landscape`);
-    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: lamp.public_id, token: THUMB_TOKEN });
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: lamp.public_id, token: THUMB_TOKEN, cloud_name: CLOUD });
     await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toHaveCount(0);
 
     // Every card that has a thumbnail took it from the gateway: no delivery
@@ -805,7 +805,7 @@ test.describe("Hosted thumbnails from the gateway", () => {
     const seen = gatewayRequests(page);
     await page.route("**/call?*", (route) => {
       if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
-      const access = { token: THUMB_TOKEN, base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, valid_for: 3600 };
+      const access = { token: THUMB_TOKEN, base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, cloud_name: CLOUD, valid_for: 3600 };
       return route.fulfill({ json: { content: [{ type: "text", text: JSON.stringify({ thumbnailAccess: access }) }], structuredContent: { thumbnailAccess: access } } });
     });
     const app = await openGallery(page, hosted);
@@ -818,7 +818,7 @@ test.describe("Hosted thumbnails from the gateway", () => {
       if (route.request().postDataJSON().name !== THUMBNAIL_ACCESS_TOOL) return route.fallback();
       return route.fulfill({ json: {
         content: [{ type: "text", text: "Thumbnail access granted." }],
-        _meta: { thumbnailAccess: { token: "expired-token", base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, valid_for: 3600 } },
+        _meta: { thumbnailAccess: { token: "expired-token", base_url: new URL(page.url()).origin + GATEWAY_THUMBS_PATH, cloud_name: CLOUD, valid_for: 3600 } },
       } });
     });
     const app = await openGallery(page, hosted);

@@ -32,8 +32,9 @@ export const THUMBNAILS_GATEWAY_URL_ENV = "CLOUDINARY_MCP_THUMBNAILS_GATEWAY_URL
 const DEFAULT_GATEWAY_URL = "https://api-gateway-production.cloudinary.app";
 const TOKEN_PATH = "/v2605/media/thumbnails/token";
 // An <img> request carries no Authorization header, so the gateway cannot
-// read the cloud from the caller's token. This route names it in the path.
-const THUMBNAILS_PATH = "/cloudinary/res-console/thumbnails";
+// read the cloud from the caller's token. The app names it in the cloud_name
+// query parameter of every image URL.
+const THUMBNAILS_PATH = "/v2605/media/thumbnails";
 
 // The lifetime asked for, in seconds. The gateway's answer says what it gave.
 const REQUESTED_LIFETIME_S = 3600;
@@ -119,9 +120,11 @@ export type ThumbnailAccess = {
   token: string;
   /**
    * The app appends /<resource_type>/<type>/v<version>/<variant> and the
-   * public_id and token query parameters.
+   * public_id, token and cloud_name query parameters.
    */
   base_url: string;
+  /** The cloud the token belongs to. The gateway needs it on every image URL. */
+  cloud_name: string;
   /** Seconds the token stays valid, counted from this answer. */
   valid_for: number;
   expires_at: string;
@@ -168,7 +171,8 @@ export async function requestThumbnailAccess(
 
   return {
     token,
-    base_url: `${gateway}${THUMBNAILS_PATH}/${encodeURIComponent(cloudName)}`,
+    base_url: `${gateway}${THUMBNAILS_PATH}`,
+    cloud_name: cloudName,
     valid_for: validFor,
     expires_at: new Date(Date.now() + validFor * 1000).toISOString(),
   };
