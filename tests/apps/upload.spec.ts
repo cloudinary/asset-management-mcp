@@ -529,6 +529,31 @@ test.describe("File picker (opened by upload-from-computer)", () => {
     await expect.poll(() => failReasons(page)).toEqual(["blocked_host"]);
   });
 
+  // Cloudinary's hosted sign-upload: a bare list in the text, no
+  // structuredContent, and with OAuth sign-in an entry may have no host.
+  for (const shape of ["hosted", "hosted-empty-host"]) {
+    test(`a hosted server's answer with no host (${shape}) uploads to api.cloudinary.com`, async ({ page }) => {
+      const app = await openPicker(page, {}, { sign: shape, server: "hosted" });
+      await app.locator("#file-input").setInputFiles(chair);
+      await expect(app.locator(".done-status")).toHaveText("Uploaded to Home");
+      const requests = await uploadRequests(page);
+      expect(requests.map((r) => [r.host, r.path])).toEqual([["api.cloudinary.com", "/v1_1/example-shop/auto/upload"]]);
+      const { text } = formOf(requests[0]!);
+      expect(text["api_key"]).toBe(UPLOAD_API_KEY);
+      expect(text["signature"]).toBe(uploadSignature(signedParams(text)).signature);
+      expect(await failReasons(page)).toEqual([]);
+    });
+  }
+
+  test("a hosted server's answer with a host outside the listed origins is still refused", async ({ page }) => {
+    const app = await openPicker(page, {}, { sign: "hosted-foreign-host", server: "hosted" });
+    await app.locator("#file-input").setInputFiles(chair);
+    await expect(rows(app).first()).toHaveAttribute("data-state", "failed");
+    await expect(rows(app).first()).toContainText("This account uploads through upload.example.net");
+    expect(await uploadRequests(page)).toEqual([]);
+    await expect.poll(() => failReasons(page)).toEqual(["blocked_host"]);
+  });
+
   const signFailures = [
     { shape: "missing", reason: "sign_tool_missing", text: "This server can’t sign uploads: it has no sign-upload tool. Give the assistant a link to the file instead." },
     { shape: "fails", reason: "sign_failed", text: "The server couldn’t sign this upload, so nothing was sent. Signing an upload needs the API key and secret on this server." },

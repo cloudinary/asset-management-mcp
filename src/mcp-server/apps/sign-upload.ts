@@ -3,15 +3,17 @@
  * the parameters of an upload that the app sends straight to the Cloudinary
  * Upload API.
  *
- * Why: the picker never sends a file through this server (a hosted server
- * refuses a request body over 100 KB). The app posts each file to the Upload
- * API itself, and a signed upload needs a signature made with the API secret,
- * which the app must never hold. So the app asks this tool to sign, then
- * posts the file with the parameters, the API key and the signature.
+ * Why: the picker posts each file straight to the Upload API, so a file
+ * never passes through the MCP server. A signed upload needs a signature
+ * made with the API secret, which the app must never hold. So the app asks
+ * this tool to sign, then posts the file with the parameters, the API key
+ * and the signature.
  *
- * Cloudinary's hosted server has a tool with the same name, the same input
- * and the same result fields, so the app has one code path in both modes.
- * This one is registered only in local mode (server.extensions.ts).
+ * Cloudinary's hosted server has a tool with the same name and input. Its
+ * result is a JSON array in the text, with the same fields per entry, but an
+ * entry may have no host; the app then uploads to api.cloudinary.com. The
+ * app reads both answers with one code path. This one is registered only in
+ * local mode (server.extensions.ts).
  *
  * A signature covers exactly the parameters it signs and is valid for one
  * hour from its timestamp

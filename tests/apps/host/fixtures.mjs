@@ -332,6 +332,10 @@ export function uploadSignature(params) {
  *   structured     { credentials: [...] } in structuredContent, plain text beside it
  *   list-query     a bare list in the text, upload_params as a query string
  *   data-json      { data: [...] }, upload_params as a JSON string
+ *   hosted         a bare list in the text and no structuredContent, entries
+ *                  without host (Cloudinary's hosted sign-upload)
+ *   hosted-empty-host    the same, with host ""
+ *   hosted-foreign-host  the same, with a host the upload app may not reach
  *   eu             host api-eu.cloudinary.com
  *   foreign-host   a host the upload app may not reach
  *   bad-signature  a signature the Upload API refuses
@@ -359,15 +363,21 @@ function mockSignUpload(args, shape) {
       if (v != null && text !== "") params[k] = text;
     }
     params.timestamp = timestamp;
-    return {
+    const cred = {
       upload_params: params,
       api_key: UPLOAD_API_KEY,
       signature: shape === "bad-signature" ? "0".repeat(40) : uploadSignature(params).signature,
-      host: shape === "eu" ? "api-eu.cloudinary.com" : shape === "foreign-host" ? "upload.example.net" : "api.cloudinary.com",
+      host: shape === "eu" ? "api-eu.cloudinary.com"
+        : shape === "foreign-host" || shape === "hosted-foreign-host" ? "upload.example.net"
+        : shape === "hosted-empty-host" ? ""
+        : "api.cloudinary.com",
       cloud_name: CLOUD,
     };
+    if (shape === "hosted") delete cred.host;
+    return cred;
   });
   const text = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+  if (shape.startsWith("hosted")) return text(creds);
   if (shape === "structured") {
     return { content: [{ type: "text", text: `Signed ${creds.length} upload.` }], structuredContent: { credentials: creds } };
   }

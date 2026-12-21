@@ -263,6 +263,9 @@ var SIGN_UPLOAD_TOOL = "${SIGN_UPLOAD_TOOL}";
 // The origins the upload app's CSP lists (connectDomains in extensions.ts).
 // The host blocks a request to any other origin.
 var UPLOAD_ORIGINS = ${JSON.stringify(UPLOAD_API_ORIGINS)};
+// The host to upload to when the signing answer names none: Cloudinary's
+// hosted sign-upload may leave it out (seen with OAuth sign-in).
+var DEFAULT_UPLOAD_HOST = "api.cloudinary.com";
 // A large file on a slow line takes a while; past this it is given up on.
 var UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -428,6 +431,8 @@ function signParams(item) {
 // Read tolerantly: the list of credentials may be the whole answer or sit
 // under a key, in structuredContent or in the JSON text, and upload_params
 // may be an object or a serialized string (JSON or a query string).
+// Cloudinary's hosted sign-upload answers with a bare list in the JSON text,
+// and its entries may have no host.
 var CREDENTIAL_LIST_KEYS = ["uploads", "credentials", "results", "data", "signatures", "items"];
 
 function credentialList(v, depth) {
@@ -462,8 +467,18 @@ function credentialText(v) {
   return "";
 }
 
+// The host the answer names, or DEFAULT_UPLOAD_HOST when it names none (no
+// host field, or an empty one). A host it does name is checked against
+// UPLOAD_ORIGINS before anything is sent (see signed).
+function credentialHost(c) {
+  var given = [c.host, c.upload_host, c.api_host].filter(function(h) {
+    return h != null && !(typeof h === "string" && !h.trim());
+  })[0];
+  return given == null ? DEFAULT_UPLOAD_HOST : credentialText(given);
+}
+
 // One credential: the parameters to send as they are, and the four other
-// fields. null when any of them is missing.
+// fields. null when any of them is missing (a missing host has a default).
 function readCredential(c) {
   if (!c || typeof c !== "object") return null;
   var given = paramsObject(c.upload_params || c.uploadParams || c.params);
@@ -475,7 +490,7 @@ function readCredential(c) {
     params: params,
     apiKey: credentialText(c.api_key || c.apiKey || params.api_key),
     signature: credentialText(c.signature || params.signature),
-    host: credentialText(c.host || c.upload_host || c.api_host),
+    host: credentialHost(c),
     cloudName: credentialText(c.cloud_name || c.cloudName || params.cloud_name)
   };
   // The form carries these itself, once.

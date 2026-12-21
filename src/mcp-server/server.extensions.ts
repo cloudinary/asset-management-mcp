@@ -60,7 +60,7 @@ export function registerMCPExtensions(
   // App-only tool that signs the picker's uploads, which go straight from
   // the app to the Upload API. Local mode only: it signs with the API secret
   // on this machine. A hosted deployment adds its own sign-upload with the
-  // same input and result fields.
+  // same input; its result differs a little (see sign-upload.ts).
   if (enabledApps.has("asset-upload") && !isRemoteMCP()) {
     register.tool(tool$signUpload);
   }
