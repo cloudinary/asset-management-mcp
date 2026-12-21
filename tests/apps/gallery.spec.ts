@@ -3,7 +3,7 @@
  * Each test guards something that broke once or is costly to get wrong.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { ALL_ASSETS, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN } from "./host/fixtures.mjs";
+import { ALL_ASSETS, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, VIDEO_VARIANT } from "./host/fixtures.mjs";
 
 type HostMessage = { method: string; params: any };
 
@@ -451,6 +451,200 @@ test.describe("Usage analytics", () => {
     expect(on._meta.ui.csp.connectDomains).toEqual(["https://analytics-api.cloudinary.com"]);
     expect(off._meta.ui.csp).not.toHaveProperty("connectDomains");
     expect(off._meta.ui.csp.resourceDomains).toEqual(on._meta.ui.csp.resourceDomains);
+  });
+});
+
+// A video card plays a short muted clip while the pointer rests on it or it
+// holds the keyboard focus. The clip is a video variant of the thumbnail
+// service on the gateway, so it exists only with hosted thumbnails on.
+test.describe("Video hover preview", () => {
+  const hosted = { mode: "hosted" };
+  const VIDEO = "Walnut chair spin";
+  const clip = (app: FrameLocator, name = VIDEO) => card(app, name).locator("video.thumb-preview");
+  const playing = (app: FrameLocator) =>
+    clip(app).evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0 && v.muted);
+  // Every request the page made for a clip.
+  const clipRequests = (page: Page) => {
+    const seen: string[] = [];
+    page.on("request", (r) => { if (new URL(r.url()).pathname.endsWith("/" + VIDEO_VARIANT)) seen.push(r.url()); });
+    return seen;
+  };
+  // Long enough for the wait before a clip starts, and for its request.
+  const settle = (page: Page) => page.waitForTimeout(900);
+
+  test("the clip starts when the pointer rests on a video card and stops when it leaves", async ({ page }) => {
+    const seen = clipRequests(page);
+    const app = await openGallery(page, hosted);
+    const base = new URL(page.url()).origin + GATEWAY_THUMBS_PATH;
+    const asset = ALL_ASSETS.find((a) => a.display_name === VIDEO)!;
+    const thumb = card(app, VIDEO).locator(".thumb");
+    await expect(thumb.locator("img")).toHaveAttribute("src", /grid_landscape\?/);
+    expect(seen).toEqual([]);
+
+    await card(app, VIDEO).hover();
+    await expect(clip(app)).toHaveCount(1);
+    const src = new URL((await clip(app).getAttribute("src"))!);
+    expect(src.origin + src.pathname).toBe(`${base}/video/upload/v${asset.version}/${VIDEO_VARIANT}`);
+    expect(Object.fromEntries(src.searchParams)).toEqual({ public_id: asset.public_id, token: THUMB_TOKEN });
+    await expect.poll(() => playing(app)).toBe(true);
+    await expect(thumb).toHaveClass(/previewing/);
+    // The Play button stays, for the full player.
+    await expect(thumb.locator("[data-play]")).toHaveCount(1);
+
+    // The pointer moves to another card: the still image is back.
+    await card(app, "Blue ceramic mug").hover();
+    await expect(clip(app)).toHaveCount(0);
+    await expect(thumb).not.toHaveClass(/previewing/);
+    await expect(thumb.locator("img")).toBeVisible();
+    // An image card and an audio card play nothing.
+    await settle(page);
+    await card(app, "Store jingle").hover();
+    await settle(page);
+    await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+
+    // Back on the video, then off the gallery altogether.
+    await card(app, VIDEO).hover();
+    await expect.poll(() => playing(app)).toBe(true);
+    await expect(app.locator("video.thumb-preview")).toHaveCount(1);
+    await page.mouse.move(0, 0);
+    await expect(clip(app)).toHaveCount(0);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const u of seen) expect(u.startsWith(base + "/video/upload/"), u).toBe(true);
+  });
+
+  test("a pointer that only passes over the card starts nothing", async ({ page }) => {
+    const seen = clipRequests(page);
+    const app = await openGallery(page, hosted);
+    await card(app, VIDEO).hover();
+    await card(app, "Blue ceramic mug").hover();
+    await settle(page);
+    await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+    expect(seen).toEqual([]);
+  });
+
+  test("keyboard focus starts the clip and moving the focus away stops it", async ({ page }) => {
+    const app = await openGallery(page, hosted);
+    await page.mouse.move(0, 0);
+    await card(app, VIDEO).focus();
+    await expect.poll(() => playing(app)).toBe(true);
+    await card(app, "Blue ceramic mug").focus();
+    await expect(clip(app)).toHaveCount(0);
+    await expect(card(app, VIDEO).locator(".thumb")).not.toHaveClass(/previewing/);
+  });
+
+  test("opening the player stops the clip", async ({ page }) => {
+    const app = await openGallery(page, hosted);
+    await card(app, VIDEO).hover();
+    await expect.poll(() => playing(app)).toBe(true);
+    await card(app, VIDEO).locator("[data-play]").click({ force: true });
+    await expect(app.locator(".media-modal-video")).toBeVisible();
+    await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+  });
+
+  for (const mode of ["local", "hosted-flag-off"]) {
+    test(`no clip in ${mode} mode: a video stays a still image`, async ({ page }) => {
+      const seen = clipRequests(page);
+      const app = await openGallery(page, { mode });
+      await card(app, VIDEO).hover();
+      await settle(page);
+      await card(app, VIDEO).focus();
+      await settle(page);
+      await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+      await expect(card(app, VIDEO).locator(".thumb img")).toBeVisible();
+      expect(seen).toEqual([]);
+    });
+  }
+
+  test("no clip when the system asks for reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const seen = clipRequests(page);
+    const app = await openGallery(page, hosted);
+    await expect(card(app, VIDEO).locator(".thumb img")).toHaveAttribute("src", /grid_landscape\?/);
+    await card(app, VIDEO).hover();
+    await settle(page);
+    await card(app, VIDEO).focus();
+    await settle(page);
+    await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+    expect(seen).toEqual([]);
+  });
+
+  test("a clip the gateway cannot serve leaves the still image, and is not asked for again at once", async ({ page }) => {
+    const seen = clipRequests(page);
+    const errors: string[] = [];
+    page.on("console", (m) => { if (m.text().includes(THUMB_TOKEN)) errors.push(m.text()); });
+    await page.route("**/" + VIDEO_VARIANT + "?*", (route) =>
+      route.fulfill({ status: 400, json: { error: "Thumbnail fetch failed" } }));
+    const app = await openGallery(page, hosted);
+    const thumb = card(app, VIDEO).locator(".thumb");
+    await card(app, VIDEO).hover();
+    await expect.poll(() => seen.length).toBe(1);
+    await expect(clip(app)).toHaveCount(0);
+    await expect(thumb).not.toHaveClass(/previewing/);
+    await expect(thumb.locator("img")).toBeVisible();
+    await expect(thumb.locator(".placeholder, .lock-placeholder")).toHaveCount(0);
+
+    await card(app, "Blue ceramic mug").hover();
+    await card(app, VIDEO).hover();
+    await settle(page);
+    expect(seen).toHaveLength(1);
+    // The app writes nothing about it: the clip's address holds the token.
+    expect(errors.filter((t) => t.includes("[gallery]") || t.includes("preview"))).toEqual([]);
+  });
+
+  test("the token of a playing clip reaches no message, model context, analytics event or copied text", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const app = await openGallery(page, hosted);
+    await card(app, VIDEO).hover();
+    await expect.poll(() => playing(app)).toBe(true);
+    await expect(clip(app)).toHaveAttribute("src", new RegExp("token=" + THUMB_TOKEN));
+
+    // Selected while its clip plays: the selection goes to the model context.
+    await card(app, VIDEO).locator(".name").click();
+    await expect.poll(async () => (await hostMessages(page, "ui/update-model-context")).length).toBeGreaterThan(0);
+    await expect.poll(() => playing(app)).toBe(true);
+    await app.locator('[data-menu="selection"]').click();
+    await app.getByRole("menu", { name: "Copy" }).getByRole("menuitem", { name: "JSON" }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("walnut-chair-spin");
+    await page.waitForTimeout(600);
+
+    const sent = await page.evaluate(() => JSON.stringify(window.hostLog));
+    expect(sent).toContain("ui/update-model-context");
+    expect(sent).not.toContain(THUMB_TOKEN);
+    expect(sent).not.toContain(GATEWAY_THUMBS_PATH);
+    expect(sent).not.toContain(VIDEO_VARIANT);
+    const events = await page.evaluate(() => window.analyticsEvents.join("\n"));
+    expect(events).not.toContain(THUMB_TOKEN);
+    expect(events).not.toContain(VIDEO_VARIANT);
+    expect(copied).not.toContain(THUMB_TOKEN);
+    expect(copied).not.toContain(GATEWAY_THUMBS_PATH);
+  });
+
+  test("Send to chat from a card whose clip plays carries no token", async ({ page }) => {
+    const app = await openGallery(page, { ...hosted, modelContext: "0" });
+    await card(app, VIDEO).hover();
+    await expect.poll(() => playing(app)).toBe(true);
+    await card(app, VIDEO).getByRole("button", { name: "Send to chat" }).click();
+    await expect.poll(() => hostMessages(page, "ui/message")).toHaveLength(1);
+    const sent = await page.evaluate(() => JSON.stringify(window.hostLog));
+    expect(sent).not.toContain(THUMB_TOKEN);
+    expect(sent).not.toContain(GATEWAY_THUMBS_PATH);
+    expect(sent).not.toContain(VIDEO_VARIANT);
+  });
+
+  test.describe("on a touch-only device", () => {
+    test.use({ hasTouch: true, isMobile: true });
+    test("no clip", async ({ page }) => {
+      const seen = clipRequests(page);
+      const app = await openGallery(page, hosted);
+      expect(await app.locator("body").evaluate(() => matchMedia("(any-hover: hover)").matches)).toBe(false);
+      await card(app, VIDEO).hover();
+      await settle(page);
+      await card(app, VIDEO).focus();
+      await settle(page);
+      await expect(app.locator("video.thumb-preview")).toHaveCount(0);
+      expect(seen).toEqual([]);
+    });
   });
 });
 

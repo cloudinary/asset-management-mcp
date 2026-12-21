@@ -70,6 +70,14 @@ body { padding: 12px; }
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
 .card:hover .thumb img { transform: scale(1.04); }
+/* The hover preview of a video (hosted mode): over the still image, under
+   the badges. It shows once it plays. */
+.thumb video.thumb-preview {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s;
+}
+.thumb.previewing video.thumb-preview { opacity: 1; }
+.thumb.previewing .play-icon { opacity: 0; }
 .thumb .badge {
   position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.65);
   color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
@@ -668,6 +676,7 @@ function syncSelectionContext() {
 // ── Player ──
 // A video or audio asset plays in a dialog over the gallery.
 function playMedia(idx) {
+  stopPreview();
   var r = allResources[idx];
   if (r) trackAction("play", 1);
   if (!r) return;
@@ -901,6 +910,105 @@ function signPendingThumbs() {
   });
 }
 
+// ── Video hover preview (hosted mode) ──
+// A video card plays a short muted clip while the pointer rests on it or it
+// holds the keyboard focus. The clip is a video variant of the thumbnail
+// service, loaded from the gateway like the thumbnails, so it exists only
+// with gateway thumbnails on: in local mode, or with the flag off, a video
+// stays a still image. One clip plays at a time. A clip that does not load or
+// play leaves the still image in place, and nothing is shown or logged: its
+// address holds the thumbnail token, which stays in the video element.
+var PREVIEW_DELAY_MS = 300;
+var PREVIEW_MAX_S = 8;     // the clip starts over after this many seconds
+var _preview = null;       // { idx, timer, video, thumb }
+var _previewFailed = {};   // thumbKey -> when the clip failed
+
+function previewAllowed() {
+  if (!GW_THUMBS || !window.matchMedia) return false;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  // A touch-only device has no pointer that rests on a card.
+  return window.matchMedia("(any-hover: hover)").matches;
+}
+
+function previewable(idx) {
+  var r = allResources[idx];
+  if (!r || r.resource_type !== "video" || isAudioResource(r)) return false;
+  var failedAt = _previewFailed[thumbKey(r)];
+  return !(failedAt && Date.now() - failedAt < GW_RETRY_MS);
+}
+
+// The pointer or the focus is on card idx: its clip starts after a short
+// wait, and whatever played before stops.
+function schedulePreview(idx) {
+  if (_preview && _preview.idx === idx) return;
+  stopPreview();
+  if (idx < 0 || !previewAllowed() || !previewable(idx)) return;
+  var p = { idx: idx, timer: 0, video: null, thumb: null };
+  p.timer = setTimeout(function() { p.timer = 0; startPreview(p); }, PREVIEW_DELAY_MS);
+  _preview = p;
+}
+
+function startPreview(p) {
+  if (_preview !== p || p.video) return;
+  var state = gwState();
+  if (state === "pending") {
+    // The token ran out, or is still on its way.
+    gwRequestAccess().then(function(ok) {
+      if (_preview !== p) return;
+      if (ok) startPreview(p); else stopPreview();
+    });
+    return;
+  }
+  var r = allResources[p.idx];
+  var card = document.getElementById("card-" + p.idx);
+  var thumb = card ? card.querySelector(".thumb") : null;
+  var src = state === "ready" && r ? gwThumbUrl(r, GW_VIDEO_VARIANT) : "";
+  if (!thumb || !src || !previewAllowed()) { stopPreview(); return; }
+
+  var v = document.createElement("video");
+  v.className = "thumb-preview";
+  v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true;
+  v.preload = "auto"; v.tabIndex = -1;
+  v.setAttribute("muted", "");
+  v.setAttribute("playsinline", "");
+  v.setAttribute("aria-hidden", "true");
+  v.setAttribute("disablepictureinpicture", "");
+  v.setAttribute("disableremoteplayback", "");
+  p.video = v; p.thumb = thumb;
+  v.addEventListener("playing", function() { if (_preview === p) thumb.classList.add("previewing"); });
+  // The service may send the whole video: only its opening seconds play.
+  v.addEventListener("timeupdate", function() { if (v.currentTime >= PREVIEW_MAX_S) v.currentTime = 0; });
+  v.addEventListener("error", function() { clipFailed(p); });
+  var img = thumb.querySelector("img");
+  thumb.insertBefore(v, img ? img.nextSibling : thumb.firstChild);
+  v.src = src;
+  var playing;
+  try { playing = v.play(); } catch (e) { clipFailed(p); return; }
+  if (playing && playing.then) playing.then(null, function() { clipFailed(p); });
+}
+
+// Not for this account, not ready yet, or a format the browser cannot play:
+// the card keeps its still image, and the clip is left alone for a while.
+function clipFailed(p) {
+  if (_preview !== p) return;
+  var r = allResources[p.idx];
+  if (r) _previewFailed[thumbKey(r)] = Date.now();
+  stopPreview();
+}
+
+function stopPreview() {
+  var p = _preview;
+  if (!p) return;
+  _preview = null;
+  if (p.timer) clearTimeout(p.timer);
+  if (p.thumb) p.thumb.classList.remove("previewing");
+  var v = p.video;
+  if (!v) return;
+  // Dropping the address ends the download too.
+  try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+  if (v.parentNode) v.parentNode.removeChild(v);
+}
+
 // ── Gateway thumbnails (hosted mode) ──
 // gwState, gwRequestAccess and gwThumbUrl come from SHARED_JS_ASSET_ACTIONS.
 // Cards drawn while thumbnail access is on its way wait for it here.
@@ -1066,6 +1174,7 @@ function countLabel() {
 function render() {
   var root = document.getElementById("app");
   closeMenu();
+  stopPreview();
   if (!_renderTracked) {
     _renderTracked = true;
     track("rendered", { count_bucket: countBucket(allResources.length) });
@@ -1310,7 +1419,22 @@ function attachEvents() {
   root.addEventListener("focusin", function(e) {
     var idx = cardIndex(e.target);
     if (idx >= 0 && idx !== _activeCard) setActiveCard(idx, false);
+    if (idx >= 0) schedulePreview(idx);
   });
+
+  // Video hover preview: the pointer or the focus on a card starts its clip,
+  // and leaving the card stops it (schedulePreview, stopPreview).
+  root.addEventListener("mouseover", function(e) {
+    var idx = cardIndex(e.target);
+    if (idx >= 0) schedulePreview(idx);
+  });
+  function previewLeave(e) {
+    if (!_preview || cardIndex(e.target) !== _preview.idx) return;
+    if (cardIndex(e.relatedTarget) !== _preview.idx) stopPreview();
+  }
+  root.addEventListener("mouseout", previewLeave);
+  root.addEventListener("focusout", previewLeave);
+  document.addEventListener("visibilitychange", function() { if (document.hidden) stopPreview(); });
 }
 
 // ── Usage analytics ──
