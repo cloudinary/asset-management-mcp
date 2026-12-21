@@ -524,6 +524,9 @@ function assetEntry(r, n) {
   if (r.resource_type) bits.push(r.resource_type);
   if (r.format) bits.push(r.format);
   if (r.width && r.height) bits.push(r.width + "x" + r.height);
+  // A video or audio asset: the same length the card shows, e.g. 0:14.
+  var dur = fmtDuration(r.duration);
+  if (dur) bits.push(dur);
   if (r.bytes) bits.push(fmtBytes(r.bytes));
   var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
   var url = r.secure_url || r.url || "";

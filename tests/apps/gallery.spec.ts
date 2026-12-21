@@ -634,6 +634,25 @@ test.describe("Selection and the host", () => {
     expect(await hostMessages(page, "ui/message")).toEqual([]);
   });
 
+  test("the selection context gives a video's duration and none for an image", async ({ page }) => {
+    const app = await openGallery(page);
+    await card(app, "Walnut chair spin").locator(".name").click();
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("walnut-chair-spin");
+    const video: string = (await hostMessages(page, "ui/update-model-context")).at(-1)!.params.content[0].text;
+    // Type, format, size, duration, file size: the same 0:14 the card shows.
+    expect(video).toMatch(/Walnut chair spin \(video, mp4, 1920x1080, 0:14, [^,)]+\)/);
+
+    await card(app, "Walnut chair spin").locator(".name").click();
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("blue-ceramic-mug");
+    const image: string = (await hostMessages(page, "ui/update-model-context")).at(-1)!.params.content[0].text;
+    // No duration slot for an image: type, format, size, file size only.
+    expect(image).toMatch(/Blue ceramic mug \(image, jpg, 1600x1200, [^,)]+\)/);
+    expect(image).not.toContain("walnut-chair-spin");
+  });
+
   test("a host that answers ui/message with 'method not found' gets Send to chat greyed out, with the reason", async ({ page }) => {
     const app = await openGallery(page, { modelContext: "0", message: "0" });
     await card(app, "Blue ceramic mug").locator(".name").click();
