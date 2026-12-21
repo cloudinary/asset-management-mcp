@@ -109,7 +109,7 @@ body { padding: var(--cld-sp-lg); }
   animation: spin 0.7s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-.back-row { display: flex; }
+.back-row, .help-row { display: flex; }
 `;
 
 // ── JS ──────────────────────────────────────────────────────────────
@@ -206,16 +206,66 @@ function errorReason(raw) {
   if (/invalid arguments|input validation/i.test(s)) return "invalid_arguments";
   if (/\\b413\\b|payload too large|request entity too large/i.test(s)) return "request_too_large";
   if (/file size too large|too large/i.test(s)) return "too_large";
+  if (isRateLimit(s, 0)) return "rate_limited";
+  if (STALE_REQUEST.test(s)) return "stale_request";
   return "server_error";
 }
 
+/* ── What to do after a refusal Cloudinary documents ── */
+// Only the cases in Cloudinary's docs get a hint; any other error keeps its
+// words alone. "File size too large. Got <n>. Maximum is <n>." is the plan's
+// limit for one file (or the 100 MB a single request may carry, which the
+// picker's cap stays under). The Console's account page lists the plan's
+// limits and has its Change plan button.
+var PLAN_URL = "https://console.cloudinary.com/app/settings/account";
+var FILE_SIZE_LIMIT = /file size too large/i;
+// A signature older than one hour, or one made on a computer whose clock is
+// off. The picker signs right before it sends, so its own retry would only
+// fail again: the user tries again instead.
+var STALE_REQUEST = /stale request/i;
+var PLAN_HINT = "Make the file smaller, or see your plan\\u2019s limits in the Console.";
+var WAIT_HINT = "Wait a minute and try again.";
+var STALE_HINT = "Try again, and if it fails the same way, check the clock on the computer that runs the server.";
+
+// The Upload API isn't rate limited, but Cloudinary's rate-limit answer
+// (420 or 429, "Rate limit exceeded") may still come. A 420 that names an
+// add-on subscription is a different problem: waiting won't fix it.
+function isRateLimit(text, status) {
+  var s = String(text || "");
+  if (/subscription/i.test(s)) return false;
+  return status === 420 || status === 429 || /rate limit|too many requests|\\bstatus 42[09]\\b/i.test(s);
+}
+
+function openPlan() {
+  trackAction("plan_limits_opened", 1);
+  openLink(PLAN_URL);
+}
+
+// The line after "The upload did not finish.", for the reasons above.
+function failedHelp(raw, reason) {
+  if (reason === "too_large" && FILE_SIZE_LIMIT.test(String(raw || ""))) {
+    return { text: "The file is over Cloudinary\\u2019s size limit for one file. " + PLAN_HINT, plan: true };
+  }
+  if (reason === "rate_limited") return { text: "Cloudinary got too many requests. " + WAIT_HINT, plan: false };
+  if (reason === "stale_request") return { text: "The upload\\u2019s signature had expired. " + STALE_HINT, plan: false };
+  return null;
+}
+
 // A host that shows the app for a failed or cancelled call gets one quiet
-// line instead of the waiting line. The assistant explains what happened.
+// line instead of the waiting line. The assistant explains what happened;
+// a documented refusal also says what to do.
 function uploadFailed(raw) {
   console.warn(LOG_PREFIX, "upload failed:", raw);
-  track("action", { action: "upload_failed", reason: errorReason(raw), count_bucket: countBucket(1) });
+  var reason = errorReason(raw);
+  track("action", { action: "upload_failed", reason: reason, count_bucket: countBucket(1) });
   screen = "stopped";
-  show('<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The upload did not finish.</p></main>');
+  var help = failedHelp(raw, reason);
+  var h = '<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The upload did not finish.' +
+    (help ? " " + esc(help.text) : "") + '</p>';
+  if (help && help.plan) h += '<div class="help-row"><button type="button" class="btn-small" id="open-plan">See plan limits</button></div>';
+  show(h + '</main>');
+  var planBtn = document.getElementById("open-plan");
+  if (planBtn) planBtn.addEventListener("click", openPlan);
 }
 
 function resultUnreadable() {
@@ -327,6 +377,8 @@ function itemHtml(item) {
     }
     h += '<button type="button" class="btn-small" data-open-item="' + item.id + '" aria-label="View details of ' + esc(item.name) + '">Details</button>';
     h += '</div>';
+  } else if (item.state === "failed" && item.planLink) {
+    h += '<div class="file-actions"><button type="button" class="btn-small" data-open-plan="' + item.id + '">See plan limits</button></div>';
   }
   return h + '</li>';
 }
@@ -591,9 +643,11 @@ function uploadUnclear(item) {
 }
 
 // reason: a closed list, also sent in analytics (never the message).
-function uploadNotDone(item, reason, message) {
+// planLink: the row gets a button to the plan's limits in the Console.
+function uploadNotDone(item, reason, message, planLink) {
   console.warn(LOG_PREFIX, "upload failed:", reason);
   track("action", { action: "upload_failed", flow: "picker", reason: reason, count_bucket: countBucket(1) });
+  item.planLink = !!planLink;
   settle(item, "failed", message);
 }
 
@@ -674,8 +728,14 @@ function uploadAnswered(item, status, text, cred) {
   }
   var raw = data && data.error ? (typeof data.error === "object" ? data.error.message : data.error) : "";
   var shown = safeMessage(raw, cred);
-  uploadNotDone(item, /too large/i.test(shown) ? "too_large" : "cloudinary_refused",
-    shown || "Cloudinary refused the upload (HTTP " + status + ").");
+  var words = shown || "Cloudinary refused the upload (HTTP " + status + ").";
+  // Cloudinary's words first, as a sentence, then what to do, for the
+  // documented cases.
+  var lead = /[.!?\\u2026]$/.test(words) ? words + " " : words + ". ";
+  if (FILE_SIZE_LIMIT.test(shown)) { uploadNotDone(item, "too_large", lead + PLAN_HINT, true); return; }
+  if (isRateLimit(shown, status)) { uploadNotDone(item, "rate_limited", lead + WAIT_HINT); return; }
+  if (STALE_REQUEST.test(shown)) { uploadNotDone(item, "stale_request", lead + STALE_HINT); return; }
+  uploadNotDone(item, /too large/i.test(shown) ? "too_large" : "cloudinary_refused", words);
 }
 
 // One file at a time, in the order picked: sign it, then post it.
@@ -747,6 +807,7 @@ function attachPickerEvents() {
     }
     if (el.closest(".details")) return;
     if (el.id === "browse-btn" || el.id === "drop-zone") { openFileDialog(); return; }
+    if (el.dataset.openPlan) { openPlan(); return; }
     var item;
     if (el.dataset.copyUrl) {
       item = itemById(el.dataset.copyUrl);

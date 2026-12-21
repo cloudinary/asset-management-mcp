@@ -394,6 +394,16 @@ function mockSignUpload(args, shape) {
 // A file whose name has this in it is refused by the mock Upload API.
 export const REFUSED_FILE_MARK = "corrupt";
 
+// A file whose name starts with one of these is refused by the mock Upload
+// API with this status and message, worded as Cloudinary's SDK docs quote it.
+export const UPLOAD_API_REFUSALS = {
+  "too-big-": [400, "File size too large. Got 12582912. Maximum is 10485760."],
+  "rate-limited-": [420, "Rate limit exceeded"],
+  "busy-": [429, ""],
+  "addon-": [420, "You don't have an active subscription for the moderation add-on"],
+  "stale-": [400, "Stale request - reported time is 2026-12-21 08:00:00 +0000 which is more than 1 hour ago"],
+};
+
 /**
  * Answers a POST to the Upload API (/v1_1/<cloud>/<resource_type>/upload)
  * the way Cloudinary does: the signature must cover every field but the
@@ -415,6 +425,8 @@ export function mockUploadApi({ cloud, resourceType, form, origin }) {
     return fail(401, `Invalid Signature ${signature}. String to sign - '${toSign}'.`);
   }
   if (file.name.includes(REFUSED_FILE_MARK)) return fail(400, "Invalid image file");
+  const refusal = Object.entries(UPLOAD_API_REFUSALS).find(([prefix]) => file.name.startsWith(prefix));
+  if (refusal) return fail(...refusal[1]);
   const asset = savedAsset({
     fileName: params.use_filename === "true" && params.filename_override ? params.filename_override : file.name,
     mime: file.type,
@@ -454,9 +466,25 @@ export const OTHERS = otherAssets();
 export const ALL_ASSETS = [...CATALOG, ...OTHERS];
 export const EMBARGO = embargoAssets();
 
-function matches(expression) {
+// ── The account changes after the gallery opened ───────────────────
+// With options.changed, the mock answers as if, since the first call, one
+// catalog asset was uploaded (it sorts first: it is the newest) and one was
+// deleted. A next page that starts before the deleted asset then starts one
+// asset earlier than its cursor meant, as the real API does after an upload,
+// and a Refresh shows the change.
+export const UPLOADED_LATER = asset(70, {
+  public_id: `${CATALOG_TAG}/linen-table-runner`,
+  display_name: "Linen table runner",
+  format: "jpg",
+  width: 1600,
+  height: 900,
+});
+export const DELETED_LATER = `${CATALOG_TAG}/copper-kettle`;
+const CHANGED_ASSETS = [UPLOADED_LATER, ...ALL_ASSETS.filter((a) => a.public_id !== DELETED_LATER)];
+
+function matches(expression, all = ALL_ASSETS) {
   // The embargo assets stay out of every other result, so its counts hold.
-  let pool = expression.includes(EMBARGO_TAG) ? [...ALL_ASSETS, ...EMBARGO] : ALL_ASSETS;
+  let pool = expression.includes(EMBARGO_TAG) ? [...all, ...EMBARGO] : all;
   for (const m of expression.matchAll(/(tags|format|resource_type|type)\s*[:=]\s*([\w-]+)/g)) {
     const [, field, value] = m;
     pool = pool.filter((a) => (field === "tags" ? a.tags.includes(value) : a[field] === value));
@@ -509,6 +537,8 @@ function mockArchiveDownload(args) {
 /**
  * Answers a tools/call the way the server would, from the fixtures.
  * options.sign picks the shape of the sign-upload answer (mockSignUpload).
+ * options.changed answers from the account as it is after UPLOADED_LATER and
+ * DELETED_LATER.
  */
 export function mockToolCall(name, args, origin, options = {}) {
   if (name === ARCHIVE_TOOL) return mockArchiveDownload(args);
@@ -526,11 +556,12 @@ export function mockToolCall(name, args, origin, options = {}) {
   }
   const isSearch = name === "search-assets";
   const p = (isSearch ? args.request : args) || {};
+  const all = options.changed ? CHANGED_ASSETS : ALL_ASSETS;
   let pool;
-  if (isSearch) pool = p.expression ? matches(p.expression) : ALL_ASSETS;
-  else if (name === "list-images") pool = ALL_ASSETS.filter((a) => a.resource_type === "image");
-  else if (name === "list-videos") pool = ALL_ASSETS.filter((a) => a.resource_type === "video");
-  else if (name === "list-files") pool = ALL_ASSETS;
+  if (isSearch) pool = p.expression ? matches(p.expression, all) : all;
+  else if (name === "list-images") pool = all.filter((a) => a.resource_type === "image");
+  else if (name === "list-videos") pool = all.filter((a) => a.resource_type === "video");
+  else if (name === "list-files") pool = all;
   else {
     return { isError: true, content: [{ type: "text", text: `The test host has no mock for ${name}.` }] };
   }

@@ -123,7 +123,7 @@ test("while the call runs there is only a short waiting line", async ({ page }) 
 });
 
 test("a failed or cancelled upload: one quiet line, nothing to press", async ({ page }) => {
-  await failUpload(page, "File size too large. Got 12582912. Maximum is 10485760.");
+  await failUpload(page, "API error occurred: Status 500 Content-Type application/json Body: {\"error\":{\"message\":\"General Error\"}}");
   const failed = await openUpload(page);
   await expect(failed.locator("main")).toHaveText("The upload did not finish.");
   await expect(failed.locator("button")).toHaveCount(0);
@@ -132,6 +132,32 @@ test("a failed or cancelled upload: one quiet line, nothing to press", async ({ 
   await expect(cancelled.locator("main")).toHaveText("The upload did not finish.");
   await expect(cancelled.locator("button")).toHaveCount(0);
   expect(await toolCalls(page, UPLOAD_TOOL)).toEqual([]);
+});
+
+// The Console's account page lists the plan's limits and has Change plan.
+const PLAN_URL = "https://console.cloudinary.com/app/settings/account";
+
+test("a file over the plan's size limit says what to do, with a button to the plan's limits", async ({ page }) => {
+  await failUpload(page, "File size too large. Got 12582912. Maximum is 10485760.");
+  const app = await openUpload(page);
+  await expect(app.locator("main p")).toHaveText("The upload did not finish. The file is over Cloudinary’s size limit for one file. " +
+    "Make the file smaller, or see your plan’s limits in the Console.");
+  await app.getByRole("button", { name: "See plan limits" }).click();
+  await expect.poll(async () => (await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([PLAN_URL]);
+});
+
+test("a rate-limited or stale upload says to try again, with nothing to press", async ({ page }) => {
+  await failUpload(page, "API error occurred: Status 420 Content-Type application/json Body: {\"error\":{\"message\":\"Rate limit exceeded\"}}");
+  const limited = await openUpload(page);
+  await expect(limited.locator("main")).toHaveText("The upload did not finish. Cloudinary got too many requests. Wait a minute and try again.");
+  await expect(limited.locator("button")).toHaveCount(0);
+
+  await page.unroute("**/call");
+  await failUpload(page, "Stale request - reported time is 2026-12-21 08:00:00 +0000 which is more than 1 hour ago");
+  const stale = await openUpload(page);
+  await expect(stale.locator("main")).toHaveText("The upload did not finish. The upload’s signature had expired. " +
+    "Try again, and if it fails the same way, check the clock on the computer that runs the server.");
+  await expect(stale.locator("button")).toHaveCount(0);
 });
 
 test("a result the app can't read is not called a failure", async ({ page }) => {
@@ -253,10 +279,12 @@ test.describe("Usage analytics", () => {
   test("a failed upload sends its reason from a closed list, never the message", async ({ page }) => {
     await failUpload(page, "File size too large. Got 12582912. Maximum is 10485760.");
     const app = await openUpload(page);
-    await expect(app.locator("main")).toHaveText("The upload did not finish.");
-    await expect.poll(() => actions(page)).toEqual(["upload_failed"]);
+    await expect(app.locator("main")).toContainText("The upload did not finish.");
+    await app.getByRole("button", { name: "See plan limits" }).click();
+    await expect.poll(() => actions(page)).toEqual(["upload_failed", "plan_limits_opened"]);
     const events = await analyticsEvents(page);
     expect(events.find((e) => e["action"] === "upload_failed")).toMatchObject({ reason: "too_large" });
+    expect(JSON.stringify(events)).not.toContain("12582912");
     expectNoNames(events);
   });
 
@@ -484,7 +512,41 @@ test.describe("File picker (opened by upload-from-computer)", () => {
     await expect(app.locator("#pick-status")).toHaveText("1 not uploaded.");
     await expect(app.locator("#drop-zone")).toBeVisible();
     await expect(app.locator(".details")).toHaveCount(0);
+    // An error Cloudinary's docs don't explain gets no advice and no button.
+    await expect(rows(app).first().locator("button")).toHaveCount(0);
     await expect.poll(() => failReasons(page)).toEqual(["cloudinary_refused"]);
+  });
+
+  test("a file over the plan's size limit: Cloudinary's message, what to do, and a button to the plan's limits", async ({ page }) => {
+    const app = await openPicker(page);
+    await app.locator("#file-input").setInputFiles({ ...chair, name: "too-big-hero.png" });
+    const row = rows(app).first();
+    await expect(row).toHaveAttribute("data-state", "failed");
+    await expect(row.locator(".file-error")).toHaveText("File size too large. Got 12582912. Maximum is 10485760. " +
+      "Make the file smaller, or see your plan’s limits in the Console.");
+    await row.getByRole("button", { name: "See plan limits" }).click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([PLAN_URL]);
+    await expect.poll(() => failReasons(page)).toEqual(["too_large"]);
+    expect((await analyticsEvents(page)).map((e) => e["action"])).toContain("plan_limits_opened");
+  });
+
+  test("a rate limit says to wait, a stale signature says to try again, and an add-on refusal gets no advice", async ({ page }) => {
+    const app = await openPicker(page);
+    await app.locator("#file-input").setInputFiles([
+      { ...chair, name: "rate-limited-a.png" }, { ...chair, name: "busy-b.png" },
+      { ...chair, name: "addon-c.png" }, { ...chair, name: "stale-d.png" },
+    ]);
+    await expect(app.locator("#pick-status")).toHaveText("4 not uploaded.");
+    const errors = rows(app).locator(".file-error");
+    await expect(errors).toHaveText([
+      "Rate limit exceeded. Wait a minute and try again.",
+      "Cloudinary refused the upload (HTTP 429). Wait a minute and try again.",
+      "You don't have an active subscription for the moderation add-on",
+      "Stale request - reported time is 2026-12-21 08:00:00 +0000 which is more than 1 hour ago. " +
+        "Try again, and if it fails the same way, check the clock on the computer that runs the server.",
+    ]);
+    await expect(rows(app).locator("button")).toHaveCount(0);
+    await expect.poll(() => failReasons(page)).toEqual(["rate_limited", "rate_limited", "cloudinary_refused", "stale_request"]);
   });
 
   test("an Invalid Signature answer is shown without any signature or the text Cloudinary signed", async ({ page }) => {

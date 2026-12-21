@@ -252,7 +252,7 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
-      const options = { sign: url.searchParams.get("sign") || "" };
+      const options = { sign: url.searchParams.get("sign") || "", changed: url.searchParams.get("changed") === "1" };
       const result = withDelivery(withViewId(name, mockToolCall(name, args || {}, url.origin, options)),
         url.searchParams.get("delivery"), url.origin);
       return send(res, 200, "application/json", JSON.stringify(withCloudName(name, result, url.searchParams.get("cloudMeta"))));
