@@ -18,6 +18,8 @@ import {
   SHARED_JS_HOST_CONTEXT,
   SHARED_JS_ASSET_ACTIONS,
   SHARED_JS_TELEMETRY,
+  SHARED_CSS_DETAILS,
+  SHARED_JS_DETAILS_VIEW,
 } from "./app-shared.js";
 import { injectToolName } from "./uri.js";
 
@@ -254,6 +256,8 @@ var MAX_MESSAGE_ASSETS = 50;   // assets listed in one chat message
 var MAX_MESSAGE_CHARS = 7800;  // hosts cap the length of an app message
 var allResources = [];
 var lastCursor = null;
+var _single = false;          // one result: the details view, not a grid
+var _singleAttached = false;
 var totalCount = null;         // search results only; list tools return no total
 var displayMode = "inline";
 var pendingCall = {
@@ -1063,6 +1067,14 @@ function render() {
     return;
   }
 
+  // One result and nothing more to load: the asset itself, large, with its
+  // details, instead of a grid with one card.
+  if (_single) {
+    selected.clear();
+    singleView.show(allResources[0], "", "Asset");
+    return;
+  }
+
   var h = "";
   var sees = hostSeesSelection();
 
@@ -1473,6 +1485,9 @@ function showFirstPage(data) {
   // Drawn with the Load more button already showing "Loading" when there
   // are pages to load again.
   _restoring = savedPages() > 0 && !!lastCursor && !!pendingCall.name;
+  _single = allResources.length === 1 && !lastCursor;
+  if (!_singleAttached) { _singleAttached = true; singleView.attach(); }
+  singleView.closeMenu();
   render(); attachEvents();
   if (_restoring) restorePages();
 }
@@ -1640,6 +1655,14 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
 
 `;
 
+// ── JS: One result ──────────────────────────────────────────────────
+// A search or list that returns exactly one asset shows it in the details
+// view of the details app, instead of a grid with one card. The view's code
+// runs in its own scope: it has functions with the gallery's names (the
+// menu, the toast), and only the two entry points are shared.
+const SINGLE_VIEW_JS = "var singleView = (function() {\n" + SHARED_JS_DETAILS_VIEW +
+  "\nreturn { show: showDetailsView, attach: attachDetailsEvents, closeMenu: closeMenu };\n})();";
+
 const ASSET_GALLERY_HTML = /* html */ `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1650,12 +1673,14 @@ const ASSET_GALLERY_HTML = /* html */ `<!DOCTYPE html>
 ${SHARED_CSS_TOKENS}
 ${SHARED_CSS_COMPONENTS}
 ${SHARED_CSS_HOST_COLORS}
+${SHARED_CSS_DETAILS}
 ${GALLERY_CSS}
 </style>
 </head>
 <body>
 <div id="app"><div class="status">Loading assets&hellip;</div></div>
 <div class="gallery-toast" id="gallery-toast"></div>
+<div class="toast" id="details-toast" role="status" aria-live="polite"></div>
 
 <script>
 ${SHARED_JS_ICONS}
@@ -1665,6 +1690,7 @@ ${SHARED_JS_MODAL}
 ${SHARED_JS_HOST_CONTEXT}
 ${SHARED_JS_ASSET_ACTIONS}
 ${SHARED_JS_TELEMETRY}
+${SINGLE_VIEW_JS}
 ${GALLERY_JS}
 </script>
 </body>

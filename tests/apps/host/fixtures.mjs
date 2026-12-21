@@ -6,6 +6,7 @@
  * Cloudinary and no account is needed.
  */
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 
 export const CLOUD = "example-shop";
 export const CATALOG_TAG = "spring-catalog";
@@ -28,6 +29,7 @@ export const DEFAULT_ARGS = {
   "get-asset-details": { asset_id: assetId(60) },
   // No file: like the real tool, the mock refuses the call.
   "upload-asset": {},
+  "upload-from-computer": {},
 };
 
 // Thumbnails that answer with an error status, like a real failed preview.
@@ -213,6 +215,7 @@ export const DETAILS = detailsAssets();
 // The folders search-folders knows, and the asset the upload mock "saves".
 export const FOLDERS = ["spring-catalog", "spring-catalog/kitchen", "archive", "brand-assets"];
 export const UPLOADED_ASSET_ID = assetId(90);
+export const PICKER_TOOL = "upload-from-computer";
 export const UPLOAD_VERSION = 1767225600 + 90 * 3600;
 
 function searchFolders(args) {
@@ -222,6 +225,42 @@ function searchFolders(args) {
     .map((path) => ({ name: path.split("/").pop(), path }));
   return { content: [{ type: "text", text: JSON.stringify({ folders, total_count: folders.length }) }] };
 }
+
+// The asset Cloudinary answers with for an upload: nothing is stored.
+function savedAsset({ fileName, mime, resourceType, type, folder, displayName, publicId, tags, bytes, format, origin }) {
+  const dot = fileName.lastIndexOf(".");
+  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const rt = resourceType && resourceType !== "auto" ? resourceType
+    : (mime || "").startsWith("video/") ? "video" : "image";
+  const fmt = format || (dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "") || (mime || "").split("/")[1] || "png";
+  const name = displayName || base || "upload";
+  const id = publicId || (folder ? folder + "/" : "") + slug(name);
+  const sig = type === "authenticated" ? "s--Q2xkVGVzdA--/" : "";
+  return {
+    asset_id: UPLOADED_ASSET_ID,
+    public_id: id,
+    version: UPLOAD_VERSION,
+    version_id: "9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a49",
+    signature: "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+    width: 320,
+    height: 200,
+    format: fmt,
+    resource_type: rt,
+    created_at: new Date(Date.UTC(2026, 11, 20, 9, 30)).toISOString(),
+    tags,
+    bytes,
+    type,
+    etag: "5d41402abc4b2a76b9719d911017c592",
+    placeholder: false,
+    url: `${origin.replace("https:", "http:")}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${id}.${fmt}`,
+    secure_url: `${origin}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${id}.${fmt}`,
+    asset_folder: folder,
+    display_name: name,
+    original_filename: base || slug(name),
+  };
+}
+
+const tagList = (tags) => Array.isArray(tags) ? tags : (tags ? String(tags).split(",").map((t) => t.trim()) : []);
 
 // Answers upload-asset the way Cloudinary does, from the arguments alone:
 // nothing is stored and no file is fetched.
@@ -238,44 +277,137 @@ function mockUpload(args, origin) {
   if (req.async === true) {
     return { content: [{ type: "text", text: JSON.stringify({ status: "pending", batch_id: "batch-0412" }) }] };
   }
-  const isData = req.file.startsWith("data:");
-  const mime = isData ? (/^data:([^;,]+)/.exec(req.file) || [])[1] || "" : "";
-  const fileName = isData ? "" : decodeURIComponent(req.file.split("?")[0].split("/").pop() || "");
-  const dot = fileName.lastIndexOf(".");
-  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
-  const rt = args.resource_type && args.resource_type !== "auto" ? args.resource_type
-    : mime.startsWith("video/") ? "video" : "image";
-  const type = req.type || "upload";
-  const format = req.format || (dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "") || mime.split("/")[1] || "png";
-  const folder = typeof req.asset_folder === "string" ? req.asset_folder : "";
-  const name = req.display_name || base || "upload";
-  const publicId = req.public_id || (folder ? folder + "/" : "") + slug(name);
-  const tags = Array.isArray(req.tags) ? req.tags : (req.tags ? String(req.tags).split(",").map((t) => t.trim()) : []);
-  const bytes = isData ? Math.floor((req.file.length - req.file.indexOf(",") - 1) * 3 / 4) : 21_504;
-  const sig = type === "authenticated" ? "s--Q2xkVGVzdA--/" : "";
-  const asset = {
-    asset_id: UPLOADED_ASSET_ID,
-    public_id: publicId,
-    version: UPLOAD_VERSION,
-    version_id: "9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a49",
-    signature: "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
-    width: 320,
-    height: 200,
-    format,
-    resource_type: rt,
-    created_at: new Date(Date.UTC(2026, 11, 20, 9, 30)).toISOString(),
-    tags,
-    bytes,
-    type,
-    etag: "5d41402abc4b2a76b9719d911017c592",
-    placeholder: false,
-    url: `${origin.replace("https:", "http:")}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${publicId}.${format}`,
-    secure_url: `${origin}/${CLOUD}/${rt}/${type}/${sig}v${UPLOAD_VERSION}/${publicId}.${format}`,
-    asset_folder: folder,
-    display_name: name,
-    original_filename: base || slug(name),
-  };
+  const asset = savedAsset({
+    fileName: decodeURIComponent(req.file.split("?")[0].split("/").pop() || ""),
+    mime: "",
+    resourceType: args.resource_type,
+    type: req.type || "upload",
+    folder: typeof req.asset_folder === "string" ? req.asset_folder : "",
+    displayName: req.display_name,
+    publicId: req.public_id,
+    tags: tagList(req.tags),
+    bytes: 21_504,
+    format: req.format,
+    origin,
+  });
   return { content: [{ type: "text", text: JSON.stringify(asset) }] };
+}
+
+// ── Direct upload from the file picker ─────────────────────────────
+// The picker asks sign-upload for a signature, then posts the file to the
+// Upload API. The test host's mock of the Upload API checks the signature
+// the way Cloudinary does, with this made-up key and secret.
+export const SIGN_UPLOAD_TOOL = "sign-upload";
+export const UPLOAD_API_KEY = "614335564976464";
+const UPLOAD_API_SECRET = "mock-secret-of-the-test-host";
+
+// What sign-upload must refuse to sign: the upload adds these itself.
+const NOT_SIGNABLE = ["file", "resource_type", "api_key", "signature"];
+// What Cloudinary leaves out of the text it signs.
+const NOT_SIGNED = ["file", "cloud_name", "resource_type", "api_key", "signature"];
+
+// The text Cloudinary signs and its SHA-1 signature
+// (https://cloudinary.com/documentation/authentication_signatures).
+export function uploadSignature(params) {
+  const toSign = Object.keys(params).filter((k) => !NOT_SIGNED.includes(k)).sort()
+    .map((k) => `${k}=${params[k]}`).join("&");
+  return { toSign, signature: createHash("sha1").update(toSign + UPLOAD_API_SECRET).digest("hex") };
+}
+
+/*
+ * Answers sign-upload. `shape` picks the answer, so a test can try what a
+ * server may send:
+ *   ""             { uploads: [...] } in the JSON text (the local server's shape)
+ *   structured     { credentials: [...] } in structuredContent, plain text beside it
+ *   list-query     a bare list in the text, upload_params as a query string
+ *   data-json      { data: [...] }, upload_params as a JSON string
+ *   eu             host api-eu.cloudinary.com
+ *   foreign-host   a host the upload app may not reach
+ *   bad-signature  a signature the Upload API refuses
+ *   unreadable     an answer without credentials
+ *   fails          an error result
+ *   missing        the error of a server that has no sign-upload
+ */
+function mockSignUpload(args, shape) {
+  if (shape === "missing") {
+    return { isError: true, content: [{ type: "text", text: `MCP error -32602: Tool ${SIGN_UPLOAD_TOOL} not found` }] };
+  }
+  if (shape === "fails") {
+    return { isError: true, content: [{ type: "text", text: "Signing an upload needs the API key and secret on this server." }] };
+  }
+  const uploads = Array.isArray(args.uploads) ? args.uploads : [];
+  const refused = uploads.flatMap((u) => Object.keys(u || {}).filter((k) => NOT_SIGNABLE.includes(k)));
+  if (!uploads.length || refused.length) {
+    return { isError: true, content: [{ type: "text", text: `MCP error -32602: Input validation error: Invalid arguments for tool ${SIGN_UPLOAD_TOOL}` }] };
+  }
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const creds = uploads.map((u) => {
+    const params = {};
+    for (const [k, v] of Object.entries(u)) {
+      const text = Array.isArray(v) ? v.join(",") : String(v);
+      if (v != null && text !== "") params[k] = text;
+    }
+    params.timestamp = timestamp;
+    return {
+      upload_params: params,
+      api_key: UPLOAD_API_KEY,
+      signature: shape === "bad-signature" ? "0".repeat(40) : uploadSignature(params).signature,
+      host: shape === "eu" ? "api-eu.cloudinary.com" : shape === "foreign-host" ? "upload.example.net" : "api.cloudinary.com",
+      cloud_name: CLOUD,
+    };
+  });
+  const text = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+  if (shape === "structured") {
+    return { content: [{ type: "text", text: `Signed ${creds.length} upload.` }], structuredContent: { credentials: creds } };
+  }
+  if (shape === "list-query") {
+    return text(creds.map((c) => ({ ...c, upload_params: new URLSearchParams(c.upload_params).toString() })));
+  }
+  if (shape === "data-json") {
+    return text({ data: creds.map((c) => ({ ...c, upload_params: JSON.stringify(c.upload_params) })) });
+  }
+  if (shape === "unreadable") return text({ status: "ok" });
+  return text({ uploads: creds });
+}
+
+// A file whose name has this in it is refused by the mock Upload API.
+export const REFUSED_FILE_MARK = "corrupt";
+
+/**
+ * Answers a POST to the Upload API (/v1_1/<cloud>/<resource_type>/upload)
+ * the way Cloudinary does: the signature must cover every field but the
+ * file, the API key and the signature. `form` is the parsed multipart body.
+ */
+export function mockUploadApi({ cloud, resourceType, form, origin }) {
+  const fail = (status, message) => ({ status, body: { error: { message } } });
+  if (cloud !== CLOUD) return fail(401, `Invalid cloud_name ${cloud}`);
+  const file = form.get("file");
+  if (!file || typeof file === "string") return fail(400, "Missing required parameter - file");
+  if (form.get("api_key") !== UPLOAD_API_KEY) return fail(401, `Unknown API key ${form.get("api_key")}`);
+  const params = {};
+  for (const [k, v] of form.entries()) {
+    if (typeof v === "string") params[k] = v;
+  }
+  if (!params.timestamp) return fail(400, "Missing required parameter - timestamp");
+  const { toSign, signature } = uploadSignature(params);
+  if (form.get("signature") !== signature) {
+    return fail(401, `Invalid Signature ${signature}. String to sign - '${toSign}'.`);
+  }
+  if (file.name.includes(REFUSED_FILE_MARK)) return fail(400, "Invalid image file");
+  const asset = savedAsset({
+    fileName: params.use_filename === "true" && params.filename_override ? params.filename_override : file.name,
+    mime: file.type,
+    resourceType,
+    type: params.type || "upload",
+    folder: params.asset_folder || "",
+    displayName: params.display_name,
+    publicId: params.public_id,
+    tags: tagList(params.tags),
+    bytes: file.size,
+    format: "",
+    origin,
+  });
+  return { status: 200, body: asset };
 }
 
 // Assets under an embargo, found only by a search for their tag. Two need an
@@ -353,11 +485,19 @@ function mockArchiveDownload(args) {
   return answer({ status: "download" }, ARCHIVE_SIGNED_URL);
 }
 
-/** Answers a tools/call the way the server would, from the fixtures. */
-export function mockToolCall(name, args, origin) {
+/**
+ * Answers a tools/call the way the server would, from the fixtures.
+ * options.sign picks the shape of the sign-upload answer (mockSignUpload).
+ */
+export function mockToolCall(name, args, origin, options = {}) {
   if (name === ARCHIVE_TOOL) return mockArchiveDownload(args);
+  if (name === SIGN_UPLOAD_TOOL) return mockSignUpload(args, options.sign || "");
   if (name === "search-folders") return searchFolders(args);
   if (name === "upload-asset") return mockUpload(args, origin);
+  // The text a client with MCP Apps gets (PICKER_OPEN_TEXT on the server).
+  if (name === PICKER_TOOL) {
+    return { content: [{ type: "text", text: "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat." }] };
+  }
   if (name === "get-asset-details") {
     const found = Object.values(DETAILS).find((a) => a.asset_id === args.asset_id);
     if (!found) return { isError: true, content: [{ type: "text", text: `Resource not found - ${args.asset_id}` }] };

@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The app frame inherits this policy: it may only call this server, like
-     a real host that has not listed any connect domain. -->
+     a real host that has not listed any connect domain. A file the upload
+     app posts to the Cloudinary Upload API is routed to this server before
+     the request is made (uploadStub in server.mjs), so it is allowed. -->
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
 <title>MCP Apps test host</title>
 <style>
@@ -33,7 +35,7 @@
 <header>
   <h1>MCP Apps test host</h1>
   <label>tool <select id="tool">
-    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option>
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option><option>upload-from-computer</option>
   </select></label>
   <label><input type="checkbox" id="modelContext"> host takes model context</label>
   <label><input type="checkbox" id="telemetry"> analytics on</label>
@@ -54,7 +56,9 @@
  * exact host it needs:
  *   tool=search-assets|list-images|...   the tool the assistant called
  *                                        (get-asset-details opens the details
- *                                        app, upload-asset the upload app)
+ *                                        app, upload-asset the upload app,
+ *                                        upload-from-computer the same app
+ *                                        as a file picker)
  *   args=<json>                          its arguments (default: /defaults)
  *   result=none                          send the tool input, but no result yet
  *   result=cancel                        cancel the call instead of answering
@@ -65,6 +69,8 @@
  *   viewState=1                          host that keeps view state (ui/set-view-state)
  *   viewId=0                             host that drops the result's _meta (no view ID)
  *   storage=off                          app frame whose localStorage throws
+ *   sign=<shape>                         the shape of the sign-upload answer
+ *                                        (mockSignUpload in fixtures.mjs)
  *
  * window.reloadApp() loads the app frame again, as a host does when the user
  * comes back to the chat: the frame keeps its height and gets the same tool
@@ -89,10 +95,12 @@ let firstResult = null;
 let savedViewState = null;
 const frame = $("app");
 
-// Read by the tests: every JSON-RPC message from the app, and every analytics
-// request it tried to send.
+// Read by the tests: every JSON-RPC message from the app, every analytics
+// request it tried to send, and the form fields of every file it posted to
+// the Upload API.
 window.hostLog = [];
 window.analyticsEvents = [];
+window.uploadRequests = [];
 
 $("tool").value = config.tool;
 $("modelContext").checked = config.modelContext;
@@ -146,7 +154,7 @@ function hostContext() {
 }
 
 async function callTool(params) {
-  const r = await fetch("/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
+  const r = await fetch("/call" + (q.get("sign") ? "?" + new URLSearchParams({ sign: q.get("sign") }) : ""), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
   return r.json();
 }
 
@@ -156,6 +164,12 @@ window.addEventListener("message", async (ev) => {
   if (m && m.testHostAnalytics) {
     window.analyticsEvents.push(m.testHostAnalytics);
     log("analytics event (not sent)", decodeURIComponent(m.testHostAnalytics.split("?")[1] || "").replace(/&/g, "\n"));
+    return;
+  }
+  if (m && m.testHostUpload) {
+    window.uploadRequests.push(m.testHostUpload);
+    log("upload to " + m.testHostUpload.host + " (answered by the test host)",
+      m.testHostUpload.fields.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join("\n"));
     return;
   }
   if (!m || m.jsonrpc !== "2.0" || !m.method) return;

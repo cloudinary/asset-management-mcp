@@ -13,6 +13,13 @@ import { tool$getArchiveDownload } from "./apps/archive-download.js";
 import { appToolNames, registerAppResources } from "./apps/extensions.js";
 import { attachAppShownHint } from "./apps/ui-hint.js";
 import { tool$getSignedThumbnails } from "./apps/signed-thumbnails.js";
+import { tool$signUpload } from "./apps/sign-upload.js";
+import { attachLocalFileGuard } from "./apps/local-file-guard.js";
+import {
+  tool$uploadFromComputer,
+  UPLOAD_FROM_COMPUTER_TOOL,
+} from "./apps/upload-from-computer.js";
+import { attachInstructions, buildInstructions } from "./server-info.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
 
@@ -43,9 +50,39 @@ export function registerMCPExtensions(
     register.tool(tool$getArchiveDownload);
   }
 
+  // Model-visible tool that opens the upload app as a file picker, for a file
+  // on the user's computer. Registered in both modes, so the assistant has
+  // one way to do it everywhere.
+  if (enabledApps.has("asset-upload")) {
+    register.tool(tool$uploadFromComputer);
+  }
+
+  // App-only tool that signs the picker's uploads, which go straight from
+  // the app to the Upload API. Local mode only: it signs with the API secret
+  // on this machine. A hosted deployment adds its own sign-upload with the
+  // same input and result fields.
+  if (enabledApps.has("asset-upload") && !isRemoteMCP()) {
+    register.tool(tool$signUpload);
+  }
+
   if (server) {
     // Tell the model when an app already shows a tool result to the user.
     attachAppShownHint(server, appToolNames(enabledApps));
+
+    // A file on the user's computer goes through upload-from-computer
+    // whenever the server lists it. register.tool leaves it out when --tool,
+    // the scopes or --tool-annotations exclude it, and in dynamic mode, so
+    // ask the server: toolInputSchemaJson is undefined for a tool it does
+    // not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
+    const pickerListed =
+      server.toolInputSchemaJson(UPLOAD_FROM_COMPUTER_TOOL) !== undefined;
+    attachInstructions(
+      server,
+      buildInstructions({ uploadFromComputer: pickerListed }),
+    );
+    if (pickerListed) {
+      attachLocalFileGuard(server);
+    }
 
     // Serve the Cloudinary skills
     attachSkills(server, loadBundledSkills);

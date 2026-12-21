@@ -536,6 +536,10 @@ test.describe("Download several assets", () => {
     const app = await openGallery(page);
     await page.evaluate(() => navigator.clipboard.writeText("untouched"));
     await select(app, ["Blue ceramic mug", "Walnut chair spin"]);
+    // The selection reaches the host a moment after the click: wait for the
+    // update that holds both assets before counting.
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("walnut-chair-spin");
     const contextUpdates = (await hostMessages(page, "ui/update-model-context")).length;
 
     await app.locator("#bar-download").click();
@@ -788,4 +792,50 @@ test("gallery layout matches the light-theme snapshot", async ({ page }) => {
       .every((img) => img.complete))).toBe(true);
 
   await expect(page.locator("#app")).toHaveScreenshot("gallery-light.png");
+});
+
+test.describe("One result", () => {
+  const one = { tool: "search-assets", args: JSON.stringify({ request: { expression: "format=mp4", max_results: 24 } }) };
+
+  async function openOne(page: Page) {
+    await page.goto("/?" + new URLSearchParams(one).toString());
+    const app = page.locator("#app").contentFrame();
+    await expect(app.locator(".details")).toBeVisible();
+    return app;
+  }
+
+  test("a search that returns one asset shows it large with its details, not a grid", async ({ page }) => {
+    const app = await openOne(page);
+    await expect(app.locator(".details .name")).toHaveText("Walnut chair spin");
+    await expect(app.locator(".details #preview")).toBeVisible();
+    await expect(app.locator(".details .facts")).toContainText("spring-catalog/walnut-chair-spin");
+    await expect(app.locator("#gallery-grid")).toHaveCount(0);
+    await expect(app.locator("#select-all-btn")).toHaveCount(0);
+    await expect(app.locator(".row-btn")).not.toHaveCount(0);
+    expect((await analyticsEvents(page)).map((e) => e._name)).toContain("mcp_app_gallery_rendered");
+  });
+
+  test("its actions work: Open in Console, and the menu copies the URL", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const app = await openOne(page);
+    await app.locator("#open-console").click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("console.cloudinary.com");
+
+    await app.locator("#more-btn").click();
+    await expect(app.getByRole("menu", { name: "More actions" })).toBeVisible();
+    await app.getByRole("menuitem", { name: "Copy URL", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("walnut-chair-spin");
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    // A section opens, and the frame follows its height.
+    await app.locator(".row-btn").first().click();
+    await expect(app.locator(".row-btn").first()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("two results, or one result with more to load, still show the grid", async ({ page }) => {
+    const more = await openGallery(page, { tool: "list-images", args: JSON.stringify({ max_results: 1 }) });
+    await expect(more.locator("#gallery-grid .card")).toHaveCount(1);
+    await expect(more.locator(".details")).toHaveCount(0);
+    await expect(more.locator("#load-more-btn")).toBeVisible();
+  });
 });

@@ -4,8 +4,9 @@
  * It starts the built server (bin/mcp-server.js) over stdio, reads the
  * app HTML from it with resources/read, and serves host.html: a fake chat
  * page that plays the host side of the MCP Apps protocol. Tool calls from the
- * app are answered from fixed mock data (fixtures.mjs). No Cloudinary account
- * is used and no request leaves this machine.
+ * app are answered from fixed mock data (fixtures.mjs), and so is a file the
+ * upload app posts to the Upload API (it is routed here, see uploadStub). No
+ * Cloudinary account is used and no request leaves this machine.
  *
  * Run from anywhere after `npm run build`:
  *   node tests/apps/host/server.mjs        then open http://127.0.0.1:4518
@@ -18,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, TOKEN_ONLY, mockToolCall } from "./fixtures.mjs";
+import { BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, TOKEN_ONLY, mockToolCall, mockUploadApi } from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -73,7 +74,11 @@ async function startServer(telemetry) {
 }
 
 // The app each tool opens, as the server registers it.
-const APP_OF_TOOL = { "get-asset-details": "asset-details", "upload-asset": "asset-upload" };
+const APP_OF_TOOL = {
+  "get-asset-details": "asset-details",
+  "upload-asset": "asset-upload",
+  "upload-from-computer": "asset-upload",
+};
 
 async function readApp(tool, telemetry) {
   const client = telemetry === "off" ? servers.off : servers.on;
@@ -94,6 +99,39 @@ window.fetch = function(u) {
   return f.apply(this, arguments);
 };
 })();</script>`;
+
+// Runs before the app's own scripts, like the analytics stub. A file the
+// upload app posts to the Cloudinary Upload API is sent to this server's mock
+// of it instead (/upload-api/<host>/<path>), and the host page gets a record
+// of the form's fields, so a test can read exactly what the app sent. The app
+// itself is unchanged: it still checks the host against its list of Upload
+// API origins.
+function uploadStub(origin) {
+  return `<script>(function(){
+var UPLOAD_API = /^https:\\/\\/(api(?:-eu|-ap)?\\.cloudinary\\.com)(\\/.*)$/;
+var open = XMLHttpRequest.prototype.open;
+var send = XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.open = function(method, url) {
+  var m = UPLOAD_API.exec(String(url));
+  var args = Array.prototype.slice.call(arguments);
+  this.__testUpload = m ? { host: m[1], path: m[2] } : null;
+  if (m) args[1] = ${JSON.stringify(origin)} + "/upload-api/" + m[1] + m[2];
+  return open.apply(this, args);
+};
+XMLHttpRequest.prototype.send = function(body) {
+  if (this.__testUpload && body instanceof FormData) {
+    var fields = [];
+    body.forEach(function(value, name) {
+      fields.push([name, value instanceof File ? { file: value.name, size: value.size, type: value.type } : value]);
+    });
+    try {
+      window.parent.postMessage({ testHostUpload: { host: this.__testUpload.host, path: this.__testUpload.path, fields: fields } }, "*");
+    } catch (e) {}
+  }
+  return send.apply(this, arguments);
+};
+})();</script>`;
+}
 
 // storage=off: a sandbox that gives the frame no storage. Reading
 // window.localStorage throws there, as it does in a frame without
@@ -153,6 +191,14 @@ async function readJson(req) {
   return s ? JSON.parse(s) : {};
 }
 
+async function readForm(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return new Response(Buffer.concat(chunks), { headers: { "content-type": req.headers["content-type"] || "" } }).formData();
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
@@ -166,7 +212,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/defaults") return send(res, 200, "application/json", JSON.stringify(DEFAULT_ARGS));
     if (url.pathname === "/app") {
       const content = await readApp(tool, telemetry);
-      const stubs = ANALYTICS_STUB + (url.searchParams.get("storage") === "off" ? NO_STORAGE_STUB : "");
+      const stubs = ANALYTICS_STUB + uploadStub(url.origin) + (url.searchParams.get("storage") === "off" ? NO_STORAGE_STUB : "");
       return send(res, 200, "text/html; charset=utf-8", content.text.replace("<head>", "<head>" + stubs));
     }
     // The resource without its HTML: tests read the CSP the host would get.
@@ -176,7 +222,18 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
-      return send(res, 200, "application/json", JSON.stringify(withViewId(name, mockToolCall(name, args || {}, url.origin))));
+      const options = { sign: url.searchParams.get("sign") || "" };
+      return send(res, 200, "application/json", JSON.stringify(withViewId(name, mockToolCall(name, args || {}, url.origin, options))));
+    }
+    // The mock Upload API: /upload-api/<host>/v1_1/<cloud>/<resource_type>/upload
+    const upload = /^\/upload-api\/([^/]+)\/v1_1\/([^/]+)\/([^/]+)\/upload$/.exec(url.pathname);
+    if (upload && req.method === "POST") {
+      const form = await readForm(req);
+      const file = form.get("file");
+      // A file named slow-... takes a moment, so a test can see it in progress.
+      if (file && typeof file !== "string" && file.name.startsWith("slow-")) await sleep(1500);
+      const answer = mockUploadApi({ cloud: decodeURIComponent(upload[2]), resourceType: upload[3], form, origin: url.origin });
+      return send(res, answer.status, "application/json", JSON.stringify(answer.body));
     }
     if (url.pathname.startsWith(`/${CLOUD}/`)) {
       const m = mediaResponse(url.pathname);

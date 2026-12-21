@@ -878,6 +878,8 @@ function trackAction(action, count) {
 // ── CSS: The asset details view (details app, upload app's result) ────
 // Buttons, the header, the preview with its four facts and tags, the three
 // closed rows, the More actions menu and the toast.
+// Class names the gallery also has (name, tags, tag) are written under
+// .details, because the gallery shows this view for a single result.
 export const SHARED_CSS_DETAILS = /* css */ `
 :root { --app-link: var(--cld-accent); --app-on-accent: #ffffff; }
 /* The dark accent is a light blue: dark text on it reads better than white. */
@@ -903,7 +905,7 @@ svg.ic {
   align-items: center; justify-content: space-between;
 }
 .head-text { min-width: 0; flex: 1 1 260px; }
-.name {
+.details .name {
   font-size: 20px; line-height: 28px; font-weight: 600;
   color: var(--app-text); overflow-wrap: anywhere;
 }
@@ -964,8 +966,8 @@ video.preview-media { background: #000; }
 .facts { flex: 2 1 220px; }
 .fact dt { font-size: 12px; color: var(--app-text2); }
 .fact dd { overflow-wrap: anywhere; }
-.tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--cld-sp-xs); }
-.tag {
+.details .tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--cld-sp-xs); }
+.details .tag {
   padding: 2px 10px; border-radius: var(--cld-radius-lg); font-size: 13px;
   background: var(--cld-chip-tag-bg); color: var(--cld-chip-tag-fg);
 }

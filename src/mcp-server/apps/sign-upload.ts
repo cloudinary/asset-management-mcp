@@ -1,0 +1,153 @@
+/*
+ * App-only tool behind the upload app's file picker, for local mode: it signs
+ * the parameters of an upload that the app sends straight to the Cloudinary
+ * Upload API.
+ *
+ * Why: the picker never sends a file through this server (a hosted server
+ * refuses a request body over 100 KB). The app posts each file to the Upload
+ * API itself, and a signed upload needs a signature made with the API secret,
+ * which the app must never hold. So the app asks this tool to sign, then
+ * posts the file with the parameters, the API key and the signature.
+ *
+ * Cloudinary's hosted server has a tool with the same name, the same input
+ * and the same result fields, so the app has one code path in both modes.
+ * This one is registered only in local mode (server.extensions.ts).
+ *
+ * A signature covers exactly the parameters it signs and is valid for one
+ * hour from its timestamp
+ * (https://cloudinary.com/documentation/authentication_signatures).
+ */
+
+import { z } from "zod";
+import { serverURLFromOptions } from "../../lib/config.js";
+import type { CloudinaryAssetMgmtCore } from "../../core.js";
+import type { ToolDefinition } from "../tools.js";
+import { apiSignature } from "./archive-download.js";
+import { signingCredentials } from "./signed-thumbnails.js";
+
+export const SIGN_UPLOAD_TOOL = "sign-upload";
+
+/**
+ * The Upload API origins the upload app may post a file to: the default
+ * region, Europe and Asia Pacific. The upload app's CSP lists them as
+ * connectDomains (extensions.ts), and the app refuses any other host, which
+ * the chat would block anyway.
+ */
+export const UPLOAD_API_ORIGINS: readonly string[] = [
+  "https://api.cloudinary.com",
+  "https://api-eu.cloudinary.com",
+  "https://api-ap.cloudinary.com",
+];
+
+const DEFAULT_API_HOST = "api.cloudinary.com";
+
+// The picker signs one file per call; this leaves room for a whole pick.
+const MAX_UPLOADS = 20;
+
+// The parameters the picker uses, and a few more that are safe to sign.
+// Strict: file, resource_type, api_key and signature are refused. The file
+// goes in the upload itself, resource_type is part of the upload URL, and the
+// other two are added by this tool.
+const uploadSchema = z.strictObject({
+  public_id: z.string().min(1).optional(),
+  asset_folder: z.string().optional(),
+  tags: z.union([z.string(), z.array(z.string())]).optional(),
+  use_filename: z.boolean().optional(),
+  unique_filename: z.boolean().optional(),
+  display_name: z.string().optional(),
+  filename_override: z.string().optional(),
+  overwrite: z.boolean().optional(),
+});
+
+type SignableUpload = z.infer<typeof uploadSchema>;
+
+/**
+ * The parameters to sign and send, all as text: a list is joined with
+ * commas and a boolean is "true" or "false", as Cloudinary signs them. An
+ * empty value is left out, as the SDKs leave it out of the signature.
+ * `timestamp` is the current time in seconds.
+ */
+export function uploadParams(
+  upload: SignableUpload,
+  timestamp: number,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const [key, value] of Object.entries(upload)) {
+    if (value === undefined || value === null) continue;
+    const text = Array.isArray(value) ? value.join(",") : String(value);
+    if (text !== "") params[key] = text;
+  }
+  params["timestamp"] = String(timestamp);
+  return params;
+}
+
+/**
+ * The host of the Upload API for this server: the one the API calls use
+ * (the region or custom server set on the command line), else the default.
+ */
+function uploadApiHost(client: CloudinaryAssetMgmtCore): string {
+  try {
+    return serverURLFromOptions(client._options)?.host || DEFAULT_API_HOST;
+  } catch {
+    return DEFAULT_API_HOST;
+  }
+}
+
+const signArgs = {
+  uploads: z.array(uploadSchema).min(1).max(MAX_UPLOADS).describe(
+    "One entry per file to upload: the upload parameters to sign. Never file, resource_type, api_key or signature.",
+  ),
+};
+
+export const tool$signUpload: ToolDefinition<typeof signArgs> = {
+  name: SIGN_UPLOAD_TOOL,
+  description:
+    "Used by the asset upload app only. Signs the parameters of uploads that the app sends straight to the Cloudinary Upload API. "
+    + "Returns one credential object per entry, in order: upload_params (send each one as a form field, unchanged, including timestamp), api_key, signature, host and cloud_name. "
+    + "The upload goes to https://<host>/v1_1/<cloud_name>/auto/upload. The API secret stays on this server.",
+  // Same scopes as upload-asset: what it signs adds files to the account.
+  scopes: ["librarian", "builder"],
+  args: signArgs,
+  annotations: {
+    title: "Sign Upload",
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+    // The call changes nothing, but what it signs adds files to the account.
+    readOnlyHint: false,
+  },
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
+  // tool list and lets only this server's app call it.
+  _meta: { ui: { visibility: ["app"] } },
+  tool: async (client, args) => {
+    let creds: Awaited<ReturnType<typeof signingCredentials>>;
+    try {
+      creds = await signingCredentials(client);
+    } catch {
+      creds = null;
+    }
+    if (!creds || !creds.apiKey) {
+      return {
+        content: [{
+          type: "text",
+          text: "Signing an upload needs the API key and secret on this server.",
+        }],
+        isError: true,
+      };
+    }
+    const { cloudName, apiKey, apiSecret } = creds;
+    const host = uploadApiHost(client);
+    const timestamp = Math.floor(Date.now() / 1000);
+    const uploads = args.uploads.map((upload) => {
+      const params = uploadParams(upload, timestamp);
+      return {
+        upload_params: params,
+        api_key: apiKey,
+        signature: apiSignature(params, apiSecret),
+        host,
+        cloud_name: cloudName,
+      };
+    });
+    return { content: [{ type: "text", text: JSON.stringify({ uploads }) }] };
+  },
+};
