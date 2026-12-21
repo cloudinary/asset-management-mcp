@@ -3,7 +3,19 @@
  * Each test guards something that broke once or is costly to get wrong.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
-import { ALL_ASSETS, CLOUD, DEFAULT_ARGS, GATEWAY_THUMBS_PATH, THUMBNAIL_ACCESS_TOOL, THUMB_TOKEN, VIDEO_VARIANT } from "./host/fixtures.mjs";
+import {
+  ALL_ASSETS,
+  ARCHIVE_SIGNED_URL,
+  ARCHIVE_STORED_ID,
+  ARCHIVE_TOOL,
+  CLOUD,
+  DEFAULT_ARGS,
+  GATEWAY_THUMBS_PATH,
+  THUMBNAIL_ACCESS_TOOL,
+  THUMB_TOKEN,
+  VIDEO_VARIANT,
+} from "./host/fixtures.mjs";
+import { withViewId } from "../../src/mcp-server/apps/tool-hooks.js";
 
 type HostMessage = { method: string; params: any };
 
@@ -11,6 +23,7 @@ declare global {
   interface Window {
     hostLog: HostMessage[];
     analyticsEvents: string[];
+    reloadApp: () => void;
     __MCP_TELEMETRY__?: unknown;
   }
 }
@@ -110,6 +123,221 @@ test.describe("Load more", () => {
       { name: "list-images", arguments: { ...args, next_cursor: cursor, max_results: 30 } },
     ]);
   });
+});
+
+// A host reloads the app frame when the user leaves the chat and comes back.
+// The frame keeps its height and gets the first page again.
+test.describe("A reloaded frame", () => {
+  // 34 assets: 2 on the first page, 30 more on the second, 2 on the third.
+  const args = { request: { max_results: 2 } };
+  const open = (page: Page, extra: Record<string, string> = {}) =>
+    openGallery(page, { tool: "search-assets", args: JSON.stringify(args), tall: "1", ...extra });
+  const cards = (app: FrameLocator) => app.locator("#gallery-grid .card");
+  const reload = (page: Page) => page.evaluate(() => {
+    const mark = { messages: window.hostLog.length, events: window.analyticsEvents.length };
+    window.reloadApp();
+    return mark;
+  });
+  const pageCalls = async (page: Page, from: number) =>
+    (await page.evaluate((n) => window.hostLog.slice(n), from))
+      .filter((m) => m.method === "tools/call" && m.params.name === "search-assets");
+  // The frame's height, the height the app last reported, and the empty
+  // space the frame leaves under the gallery.
+  async function heights(page: Page, app: FrameLocator) {
+    const sizes = await hostMessages(page, "ui/notifications/size-changed");
+    const frame = await page.locator("#app").evaluate((f) => f.getBoundingClientRect().height);
+    const content = await app.locator("#app").evaluate((root) =>
+      root.getBoundingClientRect().bottom + scrollY + parseFloat(getComputedStyle(document.body).paddingBottom));
+    return { frame, reported: sizes[sizes.length - 1]!.params.height as number, emptyBelow: frame - content };
+  }
+
+  test("loads the same pages again without a click and reports the height of what it shows", async ({ page }) => {
+    const app = await open(page);
+    await expect(cards(app)).toHaveCount(2);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(34);
+    await expect.poll(async () => (await heights(page, app)).emptyBelow).toBeLessThan(2);
+    const before = await heights(page, app);
+
+    // What the app keeps: one entry for this view, a page count and a time.
+    const stored = await app.locator("body").evaluate(() => ({ ...localStorage }));
+    expect(Object.keys(stored)).toEqual(["cld-gallery-pages"]);
+    const views = JSON.parse(stored["cld-gallery-pages"]!);
+    expect(Object.keys(views)).toHaveLength(1);
+    expect(Object.keys(views)[0]).toMatch(/^v:[0-9a-f-]{36}$/);
+    expect(Object.values(views)).toEqual([{ pages: 2, at: expect.any(Number) }]);
+
+    const mark = await reload(page);
+    await expect(cards(app)).toHaveCount(34);
+    await expect(app.locator("#load-more-btn")).toHaveCount(0);
+    expect(await pageCalls(page, mark.messages)).toHaveLength(2);
+    await expect.poll(async () => (await heights(page, app)).reported).toBe(before.reported);
+    expect(Math.abs((await heights(page, app)).emptyBelow)).toBeLessThan(2);
+
+    // The reload is not a click on "Load more".
+    const names = (await analyticsEvents(page)).slice(mark.events).map((e) => e["_name"]);
+    expect(names).toContain("mcp_app_gallery_pages_restored");
+    expect(names).not.toContain("mcp_app_gallery_load_more");
+  });
+
+  test("a selection made while the pages load again is kept", async ({ page }) => {
+    const app = await open(page);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+
+    // Hold back the second page until a card is selected.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/call", async (route) => {
+      if (JSON.stringify(route.request().postDataJSON()).includes("next_cursor")) await held;
+      await route.continue();
+    });
+    await reload(page);
+    await expect(cards(app)).toHaveCount(2);
+    await expect(app.locator("#load-more-btn")).toBeDisabled();
+    await expect(app.locator("#load-more-btn")).toHaveText("Loading…");
+    await app.locator("#card-1").click();
+    release();
+
+    await expect(cards(app)).toHaveCount(32);
+    await expect(app.locator("#card-1")).toHaveAttribute("aria-selected", "true");
+    await expect(app.locator("#select-count")).toHaveText("1 image selected");
+    // One more page is left: the button is back.
+    await expect(app.locator("#load-more-btn")).toBeEnabled();
+    await expect(app.locator("#load-more-btn")).toHaveText("Load more");
+  });
+
+  test("when the pages can't be loaded again it shows the first page, and the frame shrinks to it", async ({ page }) => {
+    const app = await open(page);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await expect.poll(async () => (await heights(page, app)).emptyBelow).toBeLessThan(2);
+    const before = await heights(page, app);
+
+    await page.route("**/call", (route) =>
+      JSON.stringify(route.request().postDataJSON()).includes("next_cursor")
+        ? route.fulfill({ json: { isError: true, content: [{ type: "text", text: "Invalid cursor" }] } })
+        : route.continue());
+    const mark = await reload(page);
+    await expect.poll(async () => (await pageCalls(page, mark.messages)).length).toBe(1);
+    await expect(app.locator("#load-more-btn")).toBeEnabled();
+    await expect(app.locator("#load-more-btn")).toHaveText("Load more");
+    await expect(cards(app)).toHaveCount(2);
+
+    // No empty area is left where the 32 cards were.
+    await expect.poll(async () => (await heights(page, app)).reported).toBeLessThan(before.reported / 2);
+    const after = await heights(page, app);
+    expect(after.frame).toBe(after.reported);
+    expect(Math.abs(after.emptyBelow)).toBeLessThan(2);
+
+    // The button still works.
+    await page.unroute("**/call");
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+  });
+
+  test("a frame whose storage throws works as before: first page, then Load more", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    const app = await open(page, { storage: "off" });
+    expect(await app.locator("body").evaluate(() => {
+      try { return typeof localStorage; } catch (e) { return (e as Error).name; }
+    })).toBe("SecurityError");
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+
+    const mark = await reload(page);
+    await expect(app.locator("#load-more-btn")).toBeEnabled();
+    await expect(cards(app)).toHaveCount(2);
+    expect(await pageCalls(page, mark.messages)).toHaveLength(0);
+    await expect.poll(async () => Math.abs((await heights(page, app)).emptyBelow)).toBeLessThan(2);
+
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    expect(errors).toEqual([]);
+  });
+
+  test("a host that keeps view state gets the page count, and the browser stores nothing", async ({ page }) => {
+    const app = await open(page, { viewState: "1" });
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await expect.poll(async () => (await hostMessages(page, "ui/set-view-state")).map((m) => m.params.state))
+      .toEqual([{ version: 1, pages: 1 }]);
+    expect(await app.locator("body").evaluate(() => localStorage.length)).toBe(0);
+
+    await reload(page);
+    await expect(cards(app)).toHaveCount(32);
+  });
+
+  test("a host that drops the view ID: the pages still come back, and another query is left alone", async ({ page }) => {
+    const app = await open(page, { viewId: "0" });
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    const views = JSON.parse((await app.locator("body").evaluate(() => localStorage.getItem("cld-gallery-pages")))!);
+    expect(Object.keys(views)).toHaveLength(1);
+    expect(Object.keys(views)[0]).toMatch(/^h:[0-9a-z]+$/);
+
+    await reload(page);
+    await expect(cards(app)).toHaveCount(32);
+
+    // A different first page in the same browser loads nothing by itself.
+    const other = await openGallery(page, { tool: "list-images", viewId: "0" });
+    await expect(other.locator("#load-more-btn")).toBeEnabled();
+    await expect(cards(other)).toHaveCount(10);
+    expect(await pageCalls(page, 0)).toHaveLength(0);
+  });
+
+  test("two calls with the same arguments are two views", async ({ page }) => {
+    const app = await open(page);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+
+    // The same call again, in the same browser: a new view ID, so nothing is loaded for it.
+    const again = await open(page);
+    await expect(again.locator("#load-more-btn")).toBeEnabled();
+    await expect(cards(again)).toHaveCount(2);
+    expect(await pageCalls(page, 0)).toHaveLength(0);
+  });
+
+  test("old entries are dropped and the list is capped", async ({ page }) => {
+    const app = await open(page);
+    const day = 24 * 60 * 60 * 1000;
+    await app.locator("body").evaluate((_, d) => {
+      const views: Record<string, { pages: number; at: number }> = {};
+      views["v:expired"] = { pages: 3, at: Date.now() - 31 * d };
+      for (let i = 0; i < 60; i++) views["v:recent-" + i] = { pages: 1, at: Date.now() - (i + 1) * 1000 };
+      localStorage.setItem("cld-gallery-pages", JSON.stringify(views));
+    }, day);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    const keys = Object.keys(JSON.parse((await app.locator("body").evaluate(() => localStorage.getItem("cld-gallery-pages")))!));
+    expect(keys).toHaveLength(50);
+    expect(keys).not.toContain("v:expired");
+    expect(keys).not.toContain("v:recent-59");
+    expect(keys.filter((k) => /^v:[0-9a-f-]{36}$/.test(k))).toHaveLength(1);
+  });
+});
+
+test("the server puts a view ID on a gallery result, and on nothing else", () => {
+  const gallery = { ui: { resourceUri: "ui://cloudinary/asset-gallery/list-images.html" } };
+  const details = { ui: { resourceUri: "ui://cloudinary/asset-details/get-asset-details.html" } };
+  const enabled = ["ui://cloudinary/asset-gallery/", "ui://cloudinary/asset-details/"];
+  const result = { content: [{ type: "text", text: "{}" }] };
+
+  const a = withViewId(gallery, enabled, result);
+  const b = withViewId(gallery, enabled, result);
+  expect(a._meta?.["viewUUID"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(b._meta?.["viewUUID"]).not.toBe(a._meta?.["viewUUID"]);
+  expect(a.content).toBe(result.content);
+
+  expect(withViewId(details, enabled, result)).toBe(result);
+  expect(withViewId(undefined, enabled, result)).toBe(result);
+  // The gallery app is turned off, or the call failed.
+  expect(withViewId(gallery, ["ui://cloudinary/asset-details/"], result)).toBe(result);
+  const failed = { ...result, isError: true };
+  expect(withViewId(gallery, enabled, failed)).toBe(failed);
 });
 
 test.describe("Count badge and Select all", () => {
@@ -275,7 +503,7 @@ test.describe("An asset that needs an access token", () => {
     await menu.getByRole("menuitem", { name: "Original URLs" }).click({ force: true });
     await expect(toast).toHaveText("");
     await page.keyboard.press("Escape");
-    expect((await hostMessages(page, "tools/call")).filter((c) => c.params.name === "generate-archive")).toEqual([]);
+    expect((await hostMessages(page, "tools/call")).filter((c) => c.params.name === ARCHIVE_TOOL)).toEqual([]);
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
 
     // One public asset joins: the actions run on it alone.
@@ -294,6 +522,101 @@ test.describe("An asset that needs an access token", () => {
     await expect(toast).toHaveText("Downloading Lookbook cover (2 restricted assets skipped)");
     await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
     expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("/embargo/lookbook-cover.jpg");
+  });
+});
+
+// Several assets download as one ZIP. The server prepares the link; the old
+// way stored a ZIP in the account on every click and reported success even
+// when the account refused to deliver it.
+test.describe("Download several assets", () => {
+  const select = async (app: FrameLocator, names: string[]) => {
+    for (const name of names) await card(app, name).locator(".name").click();
+  };
+  const archiveCalls = async (page: Page) =>
+    (await hostMessages(page, "tools/call")).filter((c) => c.params.name === ARCHIVE_TOOL);
+
+  test("opens the server's signed link and keeps it off the clipboard and out of the chat", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("untouched")).catch(() => {});
+    const app = await openGallery(page);
+    await page.evaluate(() => navigator.clipboard.writeText("untouched"));
+    await select(app, ["Blue ceramic mug", "Walnut chair spin"]);
+    // The selection reaches the host a moment after the click: wait for the
+    // update that holds both assets before counting.
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("walnut-chair-spin");
+    const contextUpdates = (await hostMessages(page, "ui/update-model-context")).length;
+
+    await app.locator("#bar-download").click();
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("Downloading 2 assets as a ZIP");
+    await expect(app.locator("#error-toast")).toHaveCount(0);
+
+    const calls = await archiveCalls(page);
+    expect(calls.map((c) => c.params.arguments)).toEqual([{
+      assets: [
+        { public_id: "spring-catalog/blue-ceramic-mug", resource_type: "image", type: "upload" },
+        { public_id: "spring-catalog/walnut-chair-spin", resource_type: "video", type: "upload" },
+      ],
+    }]);
+    // The old flow: nothing is stored through generate-archive any more.
+    expect((await hostMessages(page, "tools/call")).filter((c) => c.params.name === "generate-archive")).toEqual([]);
+    expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([ARCHIVE_SIGNED_URL]);
+
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("untouched");
+    expect(await hostMessages(page, "ui/message")).toEqual([]);
+    expect(await hostMessages(page, "ui/update-model-context")).toHaveLength(contextUpdates);
+    expect(JSON.stringify(await page.evaluate(() => window.hostLog.filter((e) => e.method !== "ui/open-link"))))
+      .not.toContain("test-signature");
+
+    const events = await analyticsEvents(page);
+    const downloads = events.filter((e) => e._name === "mcp_app_gallery_download");
+    expect(downloads).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain("test-signature");
+  });
+
+  test("says so when the ZIP had to be stored in the account", async ({ page }) => {
+    const app = await openGallery(page);
+    await select(app, ["Blue ceramic mug", "Spring price list"]);
+    await app.locator("#bar-download").click();
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText(
+      "Downloading 2 assets as a ZIP. The ZIP is also saved in your account as " + ARCHIVE_STORED_ID,
+    );
+    expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([
+      "https://res.cloudinary.com/example-shop/raw/upload/v1767225600/" + ARCHIVE_STORED_ID,
+    ]);
+  });
+
+  test("an account that does not deliver ZIP files gets the reason and the fix, not a success", async ({ page }) => {
+    const app = await openGallery(page);
+    await select(app, ["Blue ceramic mug", "Linen tote bag"]);
+    await app.locator("#bar-download").click();
+
+    const error = app.locator("#error-toast");
+    await expect(error.locator(".error-toast-title")).toHaveText("ZIP created, but it can't be downloaded");
+    await expect(error.locator(".error-toast-msg")).toHaveText(
+      "Saved in your account as " + ARCHIVE_STORED_ID + ". This account does not deliver ZIP files. "
+        + 'To allow it, turn on "Allow delivery of PDF and ZIP files" in the Cloudinary Console under Settings > Security. '
+        + "Then download the file from the Media Library.",
+    );
+    // No link that would fail, and no word of success.
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
+    // The button is usable again.
+    await expect(app.locator("#bar-download")).toBeEnabled();
+    await expect(app.locator("#bar-download")).toContainText("Download");
+    const events = await analyticsEvents(page);
+    expect(events.map((e) => e._name)).toContain("mcp_app_gallery_error_archive_blocked");
+  });
+
+  test("a server error is shown and nothing opens", async ({ page }) => {
+    const app = await openGallery(page);
+    await select(app, ["Blue ceramic mug", "Store jingle"]);
+    await app.locator("#bar-download").click();
+    const error = app.locator("#error-toast");
+    await expect(error.locator(".error-toast-title")).toHaveText("Download Failed");
+    await expect(error.locator(".error-toast-msg")).toHaveText("Archive is too large");
+    expect(await hostMessages(page, "ui/open-link")).toEqual([]);
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
   });
 });
 
@@ -882,4 +1205,50 @@ test("gallery layout matches the light-theme snapshot", async ({ page }) => {
       .every((img) => img.complete))).toBe(true);
 
   await expect(page.locator("#app")).toHaveScreenshot("gallery-light.png");
+});
+
+test.describe("One result", () => {
+  const one = { tool: "search-assets", args: JSON.stringify({ request: { expression: "format=mp4", max_results: 24 } }) };
+
+  async function openOne(page: Page) {
+    await page.goto("/?" + new URLSearchParams(one).toString());
+    const app = page.locator("#app").contentFrame();
+    await expect(app.locator(".details")).toBeVisible();
+    return app;
+  }
+
+  test("a search that returns one asset shows it large with its details, not a grid", async ({ page }) => {
+    const app = await openOne(page);
+    await expect(app.locator(".details .name")).toHaveText("Walnut chair spin");
+    await expect(app.locator(".details #preview")).toBeVisible();
+    await expect(app.locator(".details .facts")).toContainText("spring-catalog/walnut-chair-spin");
+    await expect(app.locator("#gallery-grid")).toHaveCount(0);
+    await expect(app.locator("#select-all-btn")).toHaveCount(0);
+    await expect(app.locator(".row-btn")).not.toHaveCount(0);
+    expect((await analyticsEvents(page)).map((e) => e._name)).toContain("mcp_app_gallery_rendered");
+  });
+
+  test("its actions work: Open in Console, and the menu copies the URL", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const app = await openOne(page);
+    await app.locator("#open-console").click();
+    await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
+    expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("console.cloudinary.com");
+
+    await app.locator("#more-btn").click();
+    await expect(app.getByRole("menu", { name: "More actions" })).toBeVisible();
+    await app.getByRole("menuitem", { name: "Copy URL", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("walnut-chair-spin");
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    // A section opens, and the frame follows its height.
+    await app.locator(".row-btn").first().click();
+    await expect(app.locator(".row-btn").first()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("two results, or one result with more to load, still show the grid", async ({ page }) => {
+    const more = await openGallery(page, { tool: "list-images", args: JSON.stringify({ max_results: 1 }) });
+    await expect(more.locator("#gallery-grid .card")).toHaveCount(1);
+    await expect(more.locator(".details")).toHaveCount(0);
+    await expect(more.locator("#load-more-btn")).toBeVisible();
+  });
 });

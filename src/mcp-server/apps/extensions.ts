@@ -24,6 +24,8 @@ import {
   injectThumbnailsFlag,
   thumbnailsGatewayOrigin,
 } from "./thumbnail-access.js";
+import { UPLOAD_API_ORIGINS } from "./sign-upload.js";
+import { UPLOAD_FROM_COMPUTER_TOOL } from "./upload-from-computer.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
 // Exact hosts, not *.cloudinary.com. resourceDomains also covers scripts and
@@ -60,6 +62,9 @@ type AppSpec = {
   description: string;
   tools: readonly { tool: string; title: string }[];
   render: (toolName?: string) => string;
+  // Origins the app itself sends requests to, listed whatever the analytics
+  // setting.
+  connectDomains?: readonly string[];
 };
 
 const APP_SPECS: readonly AppSpec[] = [
@@ -88,17 +93,49 @@ const APP_SPECS: readonly AppSpec[] = [
     name: "Asset Upload",
     description:
       "Interactive upload interface for uploading assets to Cloudinary",
-    tools: [{ tool: "upload-asset", title: "Upload Asset" }],
+    tools: [
+      { tool: "upload-asset", title: "Upload Asset" },
+      // The same app, opened as a file picker.
+      { tool: UPLOAD_FROM_COMPUTER_TOOL, title: "Upload From Computer" },
+    ],
     render: getAssetUploadHtml,
+    // The file picker posts each file straight to the Upload API.
+    connectDomains: UPLOAD_API_ORIGINS,
   },
 ];
 
+/**
+ * The origins a host lets the app send requests to: the analytics origin
+ * when usage analytics is on, and the app's own origins (the Upload API for
+ * the upload app) always.
+ */
+export function cspConnectDomains(
+  app: McpApp,
+  telemetryEnabled: boolean,
+): string[] {
+  const own = APP_SPECS.find((spec) => spec.app === app)?.connectDomains ?? [];
+  return [...(telemetryEnabled ? [ANALYTICS_ORIGIN] : []), ...own];
+}
+
+// The tools whose result an enabled app shows to the user.
+export function appToolNames(enabledApps: ReadonlySet<McpApp>): Set<string> {
+  return new Set(
+    APP_SPECS.filter((spec) => enabledApps.has(spec.app))
+      .flatMap((spec) => spec.tools.map(({ tool }) => tool)),
+  );
+}
+
 function appResourceContent(
+  app: McpApp,
   uri: URL,
   html: string,
   telemetry: AppTelemetry,
   cloudName: string | undefined,
 ) {
+  // A host blocks every request from the app to an origin that is not
+  // listed here. The analytics origin is listed only when usage analytics
+  // is on; an app with none is given no connectDomains at all.
+  const connectDomains = cspConnectDomains(app, telemetry.enabled);
   return {
     contents: [{
       uri: uri.toString(),
@@ -108,12 +145,7 @@ function appResourceContent(
         ui: {
           csp: {
             resourceDomains: cspResourceDomains(cloudName),
-            // A host blocks every request from the app to an origin that is
-            // not listed here. The analytics origin is listed only when usage
-            // analytics is on.
-            ...(telemetry.enabled
-              ? { connectDomains: [ANALYTICS_ORIGIN] }
-              : {}),
+            ...(connectDomains.length ? { connectDomains } : {}),
           },
           permissions: { clipboardWrite: {} },
         },
@@ -147,6 +179,7 @@ export function registerAppResources(
       read: async (client, uri, vars, _extra) => {
         const tool = String(vars["tool"] ?? "");
         return appResourceContent(
+          spec.app,
           uri,
           spec.render(tool || undefined),
           resolveAppTelemetry(client._options.cloud_name),

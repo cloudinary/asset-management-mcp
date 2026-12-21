@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The app frame inherits this policy: it may only call this server, like
-     a real host that has not listed any connect domain. -->
+     a real host that has not listed any connect domain. A file the upload
+     app posts to the Cloudinary Upload API is routed to this server before
+     the request is made (uploadStub in server.mjs), so it is allowed. -->
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
 <title>MCP Apps test host</title>
 <style>
@@ -33,7 +35,7 @@
 <header>
   <h1>MCP Apps test host</h1>
   <label>tool <select id="tool">
-    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option>
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option><option>upload-from-computer</option>
   </select></label>
   <label><input type="checkbox" id="modelContext"> host takes model context</label>
   <label><input type="checkbox" id="telemetry"> analytics on</label>
@@ -54,7 +56,9 @@
  * exact host it needs:
  *   tool=search-assets|list-images|...   the tool the assistant called
  *                                        (get-asset-details opens the details
- *                                        app, upload-asset the upload app)
+ *                                        app, upload-asset the upload app,
+ *                                        upload-from-computer the same app
+ *                                        as a file picker)
  *   args=<json>                          its arguments (default: /defaults)
  *   result=none                          send the tool input, but no result yet
  *   result=cancel                        cancel the call instead of answering
@@ -66,6 +70,15 @@
  *                                        serves thumbnails from a mock gateway
  *   mode=hosted-flag-off                 a hosted server with hosted thumbnails off
  *   theme=dark                           host theme (default light)
+ *   viewState=1                          host that keeps view state (ui/set-view-state)
+ *   viewId=0                             host that drops the result's _meta (no view ID)
+ *   storage=off                          app frame whose localStorage throws
+ *   sign=<shape>                         the shape of the sign-upload answer
+ *                                        (mockSignUpload in fixtures.mjs)
+ *
+ * window.reloadApp() loads the app frame again, as a host does when the user
+ * comes back to the chat: the frame keeps its height and gets the same tool
+ * result again.
  */
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
@@ -78,13 +91,21 @@ const config = {
   mode: q.get("mode") || "local",
   theme: q.get("theme") === "dark" ? "dark" : "light",
   result: q.get("result") || "",
+  viewState: q.get("viewState") === "1",
+  viewId: q.get("viewId") !== "0",
 };
+// One view: its tool result and its saved state outlive a frame reload.
+let appHtml = "";
+let firstResult = null;
+let savedViewState = null;
 const frame = $("app");
 
-// Read by the tests: every JSON-RPC message from the app, and every analytics
-// request it tried to send.
+// Read by the tests: every JSON-RPC message from the app, every analytics
+// request it tried to send, and the form fields of every file it posted to
+// the Upload API.
 window.hostLog = [];
 window.analyticsEvents = [];
+window.uploadRequests = [];
 
 $("tool").value = config.tool;
 $("modelContext").checked = config.modelContext;
@@ -116,11 +137,13 @@ function hostCapabilities() {
   const caps = { openLinks: {}, serverTools: {} };
   if (config.message) caps.message = { text: {} };
   if (config.modelContext) caps.updateModelContext = { text: {}, image: {} };
+  if (config.viewState) caps.viewState = { maxBytes: 4096 };
   return caps;
 }
 
 function hostContext() {
   return {
+    ...(config.viewState ? { viewState: savedViewState } : {}),
     theme: config.theme,
     displayMode: "inline",
     availableDisplayModes: ["inline"],
@@ -137,8 +160,12 @@ function hostContext() {
 }
 
 async function callTool(params) {
-  // The plain address in local mode, so a test can route "**/call".
-  const path = config.mode === "local" ? "/call" : "/call?mode=" + encodeURIComponent(config.mode);
+  // The plain address in local mode with no sign shape, so a test can route
+  // "**/call".
+  const cq = new URLSearchParams();
+  if (config.mode !== "local") cq.set("mode", config.mode);
+  if (q.get("sign")) cq.set("sign", q.get("sign"));
+  const path = "/call" + (cq.toString() ? "?" + cq : "");
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
   return r.json();
 }
@@ -149,6 +176,12 @@ window.addEventListener("message", async (ev) => {
   if (m && m.testHostAnalytics) {
     window.analyticsEvents.push(m.testHostAnalytics);
     log("analytics event (not sent)", decodeURIComponent(m.testHostAnalytics.split("?")[1] || "").replace(/&/g, "\n"));
+    return;
+  }
+  if (m && m.testHostUpload) {
+    window.uploadRequests.push(m.testHostUpload);
+    log("upload to " + m.testHostUpload.host + " (answered by the test host)",
+      m.testHostUpload.fields.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join("\n"));
     return;
   }
   if (!m || m.jsonrpc !== "2.0" || !m.method) return;
@@ -169,8 +202,11 @@ window.addEventListener("message", async (ev) => {
       post({ method: "ui/notifications/tool-input", params: { arguments: config.args } });
       if (config.result === "none") return;
       if (config.result === "cancel") return post({ method: "ui/notifications/tool-cancelled", params: { reason: "user" } });
-      const result = await callTool({ name: config.tool, arguments: config.args });
-      return post({ method: "ui/notifications/tool-result", params: result });
+      if (!firstResult) {
+        firstResult = await callTool({ name: config.tool, arguments: config.args });
+        if (!config.viewId) delete firstResult._meta;
+      }
+      return post({ method: "ui/notifications/tool-result", params: firstResult });
     }
     case "ui/notifications/size-changed":
       // ?tall=1: grow with the app, as a chat does once the user expands it.
@@ -188,6 +224,11 @@ window.addEventListener("message", async (ev) => {
       if (!config.modelContext) return unsupported();
       log("ui/update-model-context", (m.params.content || []).map((c) => c.type === "text" ? c.text : "[" + c.type + "]").join("\n"));
       return reply({});
+    case "ui/set-view-state":
+      if (!config.viewState) return unsupported();
+      savedViewState = m.params.state;
+      log("ui/set-view-state", m.params.state);
+      return reply({});
     case "ui/open-link":
       log("ui/open-link", m.params.url);
       return reply({});
@@ -204,8 +245,16 @@ window.addEventListener("message", async (ev) => {
   $("bubble").innerHTML = "The assistant called <code></code>";
   $("bubble").querySelector("code").textContent = config.tool + " " + JSON.stringify(config.args);
   const p = new URLSearchParams({ tool: config.tool, telemetry: config.telemetry, mode: config.mode });
-  frame.srcdoc = await (await fetch("/app?" + p)).text();
+  if (q.get("storage") === "off") p.set("storage", "off");
+  appHtml = await (await fetch("/app?" + p)).text();
+  frame.srcdoc = appHtml;
 })();
+
+window.reloadApp = () => {
+  log("frame reloaded");
+  frame.removeAttribute("srcdoc");
+  frame.srcdoc = appHtml;
+};
 </script>
 </body>
 </html>

@@ -141,21 +141,22 @@ export function signedThumbnailUrl(
 }
 
 /**
- * The cloud name and API secret, with the same precedence as
+ * The cloud name, API key and API secret, with the same precedence as
  * CloudinaryAuthHook: an OAuth token wins (and has no secret), then the
  * server's own credentials override the environment.
  */
-async function signingCredentials(
+export async function signingCredentials(
   client: CloudinaryAssetMgmtCore,
-): Promise<{ cloudName: string; apiSecret: string } | null> {
+): Promise<{ cloudName: string; apiKey: string; apiSecret: string } | null> {
   const config = new CloudConfig();
   const source = client._options.security;
   const security = typeof source === "function" ? await source() : source;
   if (security?.oauth2) return null;
   const apiSecret = security?.cloudinaryAuth?.api_secret || config.apiSecret;
+  const apiKey = security?.cloudinaryAuth?.api_key || config.apiKey;
   const cloudName = client._options.cloud_name || config.cloudName;
   if (!apiSecret || !cloudName) return null;
-  return { cloudName, apiSecret };
+  return { cloudName, apiKey, apiSecret };
 }
 
 const signArgs = {
