@@ -815,9 +815,15 @@ function needsSignedThumb(r) {
 // CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
 // Each app sets TRACK_APP (its name) and TRACK_TOOLS (the tools that open
 // it), and keeps pendingCall and displayMode up to date.
+//
+// The event name is the path, as in Cloudinary's other clients (the video
+// player's video_player_source, the gallery widget's gallery_widget_init):
+// mcp_app_<app>_<what happened>, for example mcp_app_gallery_copy_url or
+// mcp_app_details_rendered. The warehouse keeps the path, and only the names
+// of the query fields, so anything a report must tell apart goes in the path.
 export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
-var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
+var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
 var KNOWN_MODES = ["inline", "fullscreen", "pip"];
 
 function hostBucket() {
@@ -853,9 +859,12 @@ function track(event, fields) {
       cloud_name: String(TELEMETRY.cloudName || "")
     };
     for (var k in (fields || {})) p[k] = fields[k];
+    // An action is named by the action, an error by its code.
+    var what = event === "action" ? p.action : event === "error" ? "error_" + p.error_code : event;
+    var name = ("mcp_app_" + TRACK_APP.replace("asset-", "") + "_" + what).toLowerCase().replace(/[^a-z0-9_]/g, "_");
     var q = [];
     for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
-    fetch(ANALYTICS_URL + "?" + q.join("&"), {
+    fetch(ANALYTICS_URL + name + "?" + q.join("&"), {
       mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
     }).catch(function() {});
   } catch (e) { /* dropped */ }

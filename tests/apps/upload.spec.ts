@@ -17,7 +17,8 @@ declare global {
   }
 }
 
-const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+// The event name is the path: mcp_app_<app>_<what happened>.
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_upload_";
 const UPLOAD_TOOL = "upload-asset";
 const SIGN_TOOL = "get-signed-thumbnails";
 
@@ -63,7 +64,8 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    return Object.fromEntries(new URL(u).searchParams);
+    const url = new URL(u);
+    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
   });
 }
 

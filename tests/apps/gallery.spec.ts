@@ -15,7 +15,8 @@ declare global {
   }
 }
 
-const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+// The event name is the path: mcp_app_<app>_<what happened>.
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_gallery_";
 
 // Nothing may leave the machine: not an analytics event, not a request to
 // Cloudinary. The host page stubs analytics; this catches anything it misses.
@@ -46,7 +47,8 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    return Object.fromEntries(new URL(u).searchParams);
+    const url = new URL(u);
+    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
   });
 }
 
@@ -423,6 +425,10 @@ test.describe("Usage analytics", () => {
     await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
     await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["action"]))
       .toEqual(expect.arrayContaining(["select_all", "load_more"]));
+    // The path names the event, as Cloudinary's other clients do.
+    expect((await analyticsEvents(page)).map((e) => e["_name"])).toEqual(expect.arrayContaining([
+      "mcp_app_gallery_rendered", "mcp_app_gallery_select_all", "mcp_app_gallery_load_more",
+    ]));
 
     const events = await analyticsEvents(page);
     for (const event of events) {
