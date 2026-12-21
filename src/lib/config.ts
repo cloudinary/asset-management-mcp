@@ -114,7 +114,7 @@ export const SDK_METADATA = {
   language: "typescript",
   openapiDocVersion: "0.7.14",
   sdkVersion: "0.11.13",
-  genVersion: "2.973.1",
+  genVersion: "2.973.8",
   userAgent:
-    "speakeasy-sdk/mcp-typescript 0.11.13 2.973.1 0.7.14 @cloudinary/asset-management-mcp",
+    "speakeasy-sdk/mcp-typescript 0.11.13 2.973.8 0.7.14 @cloudinary/asset-management-mcp",
 } as const;
