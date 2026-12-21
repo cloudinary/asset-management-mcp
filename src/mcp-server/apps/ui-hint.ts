@@ -6,17 +6,26 @@
  *
  * The note is added only when the client declared MCP Apps support and the
  * tool opens an enabled app, so it is never sent to a host that shows nothing.
+ * When the server cannot tell (see clientAppSupport), no note is added.
  * It goes in a second text item: the apps read only the first one, which keeps
  * the JSON they need unchanged.
  *
  * upload-from-computer is the exception: its view is a file picker, not a
- * result, so its whole text is replaced by one that says the picker is open
- * and nothing was uploaded yet.
+ * result, so its whole text is replaced: by one that says the picker is open
+ * and nothing was uploaded yet, or, when the server cannot tell, by one that
+ * says what to do with a view and without one.
  */
 
-import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  type McpServer,
+  type ServerContext,
+} from "@modelcontextprotocol/server";
+import { isRemoteMCP } from "../../hooks/runtimeMode.js";
 import {
   PICKER_OPEN_TEXT,
+  PICKER_UNKNOWN_TEXT_HOSTED,
+  PICKER_UNKNOWN_TEXT_LOCAL,
   UPLOAD_FROM_COMPUTER_TOOL,
 } from "./upload-from-computer.js";
 import { MCP_APP_MIME_TYPE } from "./uri.js";
@@ -29,10 +38,39 @@ export const APP_SHOWN_HINT =
   + "Do not show it again in your reply: no markdown images, no image links and no list of the assets. "
   + "Reply with one short sentence, and give details only if the user asks for them.";
 
-// True when the client said it can show MCP App views.
-export function clientShowsApps(capabilities: unknown): boolean {
-  const extensions = (capabilities as { extensions?: Record<string, unknown> } | undefined)
-    ?.extensions;
+export type AppSupport = "yes" | "no" | "unknown";
+
+/**
+ * Whether the client can show MCP App views: "yes", "no", or "unknown" when
+ * no client capabilities at all are available for this request.
+ *
+ * - Protocol 2026-07-28: every request carries the client's capabilities in
+ *   its own `_meta` envelope, which the SDK lifts into ctx.mcpReq.envelope.
+ * - 2025-era connection: the client declares them once, in initialize. Over
+ *   stdio the same server keeps them, so they are known after the handshake.
+ *   getClientCapabilities() is the only accessor for them (it is marked
+ *   deprecated in favour of the envelope, which these requests do not have).
+ * - Unknown: a 2025-era request on the hosted server, which answers each
+ *   request with a new server that never saw initialize, and a request sent
+ *   before initialize.
+ *
+ * Capabilities without the UI extension, `{}` included, are a known "no".
+ */
+export function clientAppSupport(
+  server: McpServer,
+  ctx: Pick<ServerContext, "mcpReq">,
+): AppSupport {
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+  const capabilities = envelope?.[CLIENT_CAPABILITIES_META_KEY]
+    ?? server.server.getClientCapabilities();
+  if (typeof capabilities !== "object" || capabilities === null) return "unknown";
+  return clientShowsApps(capabilities) ? "yes" : "no";
+}
+
+// True when the capabilities say the client can show MCP App views.
+function clientShowsApps(capabilities: object): boolean {
+  const extensions = (capabilities as { extensions?: Record<string, unknown> })
+    .extensions;
   const ui = extensions?.[UI_EXTENSION_ID] as { mimeTypes?: unknown } | undefined;
   return Array.isArray(ui?.mimeTypes) && ui.mimeTypes.includes(MCP_APP_MIME_TYPE);
 }
@@ -48,10 +86,10 @@ export function withAppShownHint<R extends object>(result: R): R {
   return { ...result, content: [...content, { type: "text", text: APP_SHOWN_HINT }] };
 }
 
-// The text of upload-from-computer for a client that shows its file picker.
-export function withPickerOpenText<R extends object>(result: R): R {
+// Replaces the text of upload-from-computer.
+export function withPickerText<R extends object>(result: R, text: string): R {
   if ((result as { isError?: unknown }).isError === true) return result;
-  return { ...result, content: [{ type: "text", text: PICKER_OPEN_TEXT }] };
+  return { ...result, content: [{ type: "text", text }] };
 }
 
 export function attachAppShownHint(
@@ -63,8 +101,18 @@ export function attachAppShownHint(
     const result = await next(request, ctx);
     const name = (request.params as { name?: unknown } | undefined)?.name;
     if (typeof name !== "string" || !appTools.has(name)) return result;
-    if (!clientShowsApps(server.server.getClientCapabilities())) return result;
-    if (name === UPLOAD_FROM_COMPUTER_TOOL) return withPickerOpenText(result);
-    return withAppShownHint(result);
+    const support = clientAppSupport(server, ctx);
+    if (name === UPLOAD_FROM_COMPUTER_TOOL) {
+      if (support === "yes") return withPickerText(result, PICKER_OPEN_TEXT);
+      if (support === "unknown") {
+        return withPickerText(
+          result,
+          isRemoteMCP() ? PICKER_UNKNOWN_TEXT_HOSTED : PICKER_UNKNOWN_TEXT_LOCAL,
+        );
+      }
+      // "no": the tool's own text for a client that cannot show the picker.
+      return result;
+    }
+    return support === "yes" ? withAppShownHint(result) : result;
   });
 }

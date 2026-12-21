@@ -15,13 +15,20 @@
  *   model there to use upload-asset with a file:// path (local mode), so
  *   that call has to keep working.
  *
+ * When the server cannot tell whether the client shows apps (a 2025-era
+ * client of the hosted server: see clientAppSupport in ui-hint.ts), a hosted
+ * server still refuses, since it can never read the user's disk, and its text
+ * covers a client without the picker too. A local server lets the call
+ * through: it can read the file.
+ *
  * The server registers this only when it lists upload-from-computer. Without
  * it (upload app off, --tool without it, or dynamic mode, where execute_tool
  * opens no view) upload-asset is left as it is.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
-import { clientShowsApps } from "./ui-hint.js";
+import { isRemoteMCP } from "../../hooks/runtimeMode.js";
+import { clientAppSupport } from "./ui-hint.js";
 import { UPLOAD_FROM_COMPUTER_TOOL } from "./upload-from-computer.js";
 
 export const UPLOAD_ASSET_TOOL = "upload-asset";
@@ -29,6 +36,12 @@ export const UPLOAD_ASSET_TOOL = "upload-asset";
 export const LOCAL_FILE_REFUSAL =
   "This is a file on the user's computer. "
   + `Call ${UPLOAD_FROM_COMPUTER_TOOL}: it opens a view where the user picks the files, and the view uploads them. `
+  + `Do not retry ${UPLOAD_ASSET_TOOL} with this path.`;
+
+// A hosted server, for a client whose capabilities it does not know.
+export const LOCAL_FILE_REFUSAL_UNKNOWN =
+  "This is a file on the user's computer, which this server cannot read. "
+  + `Call ${UPLOAD_FROM_COMPUTER_TOOL}, and if no file picker view appears, ask the user for a public HTTPS URL of the file. `
   + `Do not retry ${UPLOAD_ASSET_TOOL} with this path.`;
 
 // The generated text this module rewrites (src/mcp-server/tools/uploadUpload.ts
@@ -139,9 +152,16 @@ export function attachLocalFileGuard(server: McpServer): void {
     if (
       params?.name === UPLOAD_ASSET_TOOL
       && localFileOf(params.arguments) !== undefined
-      && clientShowsApps(server.server.getClientCapabilities())
     ) {
-      return { content: [{ type: "text", text: LOCAL_FILE_REFUSAL }], isError: true };
+      const support = clientAppSupport(server, ctx);
+      const refusal = support === "yes"
+        ? LOCAL_FILE_REFUSAL
+        : support === "unknown" && isRemoteMCP()
+        ? LOCAL_FILE_REFUSAL_UNKNOWN
+        : undefined;
+      if (refusal !== undefined) {
+        return { content: [{ type: "text", text: refusal }], isError: true };
+      }
     }
     return next(request, ctx);
   });
