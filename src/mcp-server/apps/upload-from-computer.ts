@@ -11,10 +11,12 @@
  * this server (see sign-upload.ts).
  *
  * The result is text for the model only. By default it is the text for a
- * client that cannot show the view; ui-hint.ts swaps in the "picker is open"
- * text when the client declared MCP Apps support and called the tool by its
- * own name. A call through the dynamic mode's execute_tool therefore keeps
- * the fallback text, which is right: no view opens there.
+ * client that cannot show the view. When the client called the tool by its
+ * own name, ui-hint.ts swaps in the "picker is open" text if the client
+ * declared MCP Apps support, or a text for both kinds of client if the server
+ * cannot tell (a 2025-era client of the hosted server: see clientAppSupport).
+ * A call through the dynamic mode's execute_tool therefore keeps the
+ * fallback text, which is right: no view opens there.
  */
 
 import * as z from "zod";
@@ -49,6 +51,21 @@ export const NO_PICKER_TEXT_LOCAL =
 export const NO_PICKER_TEXT_HOSTED =
   "This client cannot show the file picker, and this server cannot read files on the user's computer, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
+
+// For a client whose capabilities the server does not know: true whether or
+// not the view opens, and it says what to do in each case.
+const PICKER_IF_SHOWN =
+  "Note for the assistant: nothing has been uploaded yet. "
+  + "If a file picker view is shown in the chat, tell the user in one short sentence to choose their files there. "
+  + "The view uploads them itself: do not call upload-asset for them, and do not say that anything was uploaded. ";
+
+export const PICKER_UNKNOWN_TEXT_LOCAL = PICKER_IF_SHOWN
+  + "If no view is shown, this client cannot show it: upload the file with upload-asset and pass its path as file:///absolute/path. "
+  + "Ask the user for the path if you do not have it.";
+
+export const PICKER_UNKNOWN_TEXT_HOSTED = PICKER_IF_SHOWN
+  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's computer: "
+  + "ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 
 const args = {
   asset_folder: z.string().optional().describe(
