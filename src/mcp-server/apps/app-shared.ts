@@ -894,7 +894,8 @@ function gwThumbUrl(r, variant) {
 // search text or user detail is ever sent. The server bakes the settings in;
 // CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
 // Each app sets TRACK_APP (its name) and TRACK_TOOLS (the tools that open
-// it), and keeps pendingCall and displayMode up to date.
+// it), keeps pendingCall and displayMode up to date, and passes the result of
+// its tool to resolveCloudName before it shows it.
 //
 // The event name is the path, as in Cloudinary's other clients (the video
 // player's video_player_source, the gallery widget's gallery_widget_init):
@@ -905,6 +906,95 @@ export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
 var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
 var KNOWN_MODES = ["inline", "fullscreen", "pip"];
+
+// ── The cloud name in the events ──
+// The first of:
+// (a) the one the server wrote into this page (a local server has it in its
+//     settings);
+// (b) the one next to the tool result, _meta["cloudinary/cloudName"] (a
+//     hosted server takes it from the user's sign-in);
+// (c) the one in the result's first delivery URL,
+//     https://res.cloudinary.com/<cloud>/... or https://<cloud>-res.cloudinary.com/...;
+// (d) the last one (b) or (c) gave on this device, kept in localStorage;
+// (e) none.
+// It goes only in the cloud_name field of the events. Nothing is read or
+// kept while analytics is off, or when the server wrote one into the page.
+var CLOUD_NAME_META_KEY = "cloudinary/cloudName";
+var CLOUD_NAME_STORE = "cld-mcp-cloud-name";
+var BAKED_CLOUD_NAME = TELEMETRY ? String(TELEMETRY.cloudName || "") : "";
+var _cloudName = BAKED_CLOUD_NAME || storedCloudName();
+var _heldEvents = null;   // events that wait for the cloud name, in order
+
+// Lowercase letters, digits, "-" and "_", and short, as the server checks it.
+function validCloudName(v) {
+  return typeof v === "string" && /^[a-z0-9_-]{1,64}$/.test(v) ? v : "";
+}
+
+// A sandboxed frame may have no storage, or storage that throws.
+function storedCloudName() {
+  if (!TELEMETRY) return "";
+  try { return validCloudName(localStorage.getItem(CLOUD_NAME_STORE)); } catch (e) { return ""; }
+}
+
+function storeCloudName(name) {
+  try {
+    if (localStorage.getItem(CLOUD_NAME_STORE) !== name) localStorage.setItem(CLOUD_NAME_STORE, name);
+  } catch (e) { /* no storage here: nothing is kept */ }
+}
+
+// Any other host, a custom delivery domain included, names no cloud.
+function cloudNameFromUrl(u) {
+  try {
+    var url = new URL(String(u));
+    if (url.protocol !== "https:") return "";
+    if (url.hostname === "res.cloudinary.com") return validCloudName(url.pathname.split("/")[1] || "");
+    var m = /^([a-z0-9_-]+)-res\\.cloudinary\\.com$/.exec(url.hostname);
+    return m ? validCloudName(m[1]) : "";
+  } catch (e) { return ""; }
+}
+
+// The delivery URL of the first asset that has one: in a list or a search
+// (resources), or the one asset of the details and upload results.
+function firstDeliveryUrl(data) {
+  if (!data || typeof data !== "object") return "";
+  var list = Array.isArray(data.resources) ? data.resources : [data];
+  for (var i = 0; i < list.length; i++) {
+    var u = list[i] && (list[i].secure_url || list[i].url);
+    if (typeof u === "string" && u) return u;
+  }
+  return "";
+}
+
+// Call with each result of the tool that opened the view, before the view
+// shows it, so its first event already carries the cloud name. result is the
+// tool result as the host or callServerTool gave it, data its parsed JSON
+// (ingestResult) or null. Sends the events that waited for it.
+function resolveCloudName(result, data) {
+  if (TELEMETRY && !BAKED_CLOUD_NAME) {
+    try {
+      var meta = ((result && (result.result || result)) || {})._meta || {};
+      var found = validCloudName(meta[CLOUD_NAME_META_KEY]) || cloudNameFromUrl(firstDeliveryUrl(data));
+      if (found) { _cloudName = found; storeCloudName(found); }
+      else if (!_cloudName) _cloudName = storedCloudName();
+    } catch (e) { /* the cloud name stays as it was */ }
+  }
+  releaseEvents();
+}
+
+// For a view that is on screen before its tool result arrives (the upload
+// picker): its events wait, in order, until resolveCloudName runs, and ms at
+// most. Only where the server wrote no cloud name into the page.
+function holdEventsForCloudName(ms) {
+  if (!TELEMETRY || BAKED_CLOUD_NAME || _heldEvents) return;
+  _heldEvents = [];
+  setTimeout(releaseEvents, ms);
+}
+
+function releaseEvents() {
+  var held = _heldEvents;
+  _heldEvents = null;
+  if (held) for (var i = 0; i < held.length; i++) sendEvent(held[i]);
+}
 
 function hostBucket() {
   var n = String((app.getHostVersion() || {}).name || "").toLowerCase();
@@ -922,7 +1012,8 @@ function countBucket(n) {
   return "51+";
 }
 
-// Never throws and never waits: a failed send is dropped.
+// Never throws and never blocks: a failed send is dropped. While events are
+// held (holdEventsForCloudName) it queues the event instead.
 function track(event, fields) {
   if (!TELEMETRY) return;
   try {
@@ -936,11 +1027,19 @@ function track(event, fields) {
       app_version: String(TELEMETRY.appVersion || ""),
       theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
       display_mode: KNOWN_MODES.indexOf(displayMode) !== -1 ? displayMode : "inline",
-      cloud_name: String(TELEMETRY.cloudName || "")
+      cloud_name: ""            // filled in when the event is sent
     };
     for (var k in (fields || {})) p[k] = fields[k];
+    if (_heldEvents) _heldEvents.push(p);
+    else sendEvent(p);
+  } catch (e) { /* dropped */ }
+}
+
+function sendEvent(p) {
+  try {
+    p.cloud_name = String(_cloudName || "");
     // An action is named by the action, an error by its code.
-    var what = event === "action" ? p.action : event === "error" ? "error_" + p.error_code : event;
+    var what = p.event === "action" ? p.action : p.event === "error" ? "error_" + p.error_code : p.event;
     var name = ("mcp_app_" + TRACK_APP.replace("asset-", "") + "_" + what).toLowerCase().replace(/[^a-z0-9_]/g, "_");
     var q = [];
     for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));

@@ -1662,6 +1662,7 @@ app.ontoolresult = function(result) {
   var meta = (result && (result.result || result)._meta) || {};
   _viewId = typeof meta.viewUUID === "string" && /^[A-Za-z0-9-]{8,64}$/.test(meta.viewUUID) ? meta.viewUUID : null;
   var data = ingestResult(result);
+  resolveCloudName(result, data);
   var name = resolveToolName(result);
   if (name) pendingCall.name = name;
   if (data && data.resources) {
@@ -1744,6 +1745,7 @@ async function fetchDirect() {
   try {
     var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
+    resolveCloudName(res, data);
     if (data && data._error) {
       showPersistentError("Error", data._message || JSON.stringify(data));
     } else if (data && data.resources) {

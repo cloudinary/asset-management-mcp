@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
-  BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, GATEWAY_PATH, GATEWAY_THUMBS_PATH, PREVIEW_CLIP_BASE64,
+  BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, DELIVERY_BASES, GATEWAY_PATH, GATEWAY_THUMBS_PATH, PREVIEW_CLIP_BASE64,
   THUMB_TOKEN, TOKEN_ONLY, VIDEO_VARIANT, mockToolCall, mockUploadApi,
 } from "./fixtures.mjs";
 
@@ -37,7 +37,11 @@ await checkBuild();
 //   local             API key mode, as a user runs it (the default)
 //   hosted            a hosted server with hosted thumbnails turned on
 //   hosted-flag-off   a hosted server as it ships: hosted thumbnails off
-// The two local servers start now; a hosted one starts when first asked for.
+//   hosted-oauth      a hosted server as it ships with no cloud name in its
+//                     settings, so none is written into the HTML: the cloud
+//                     name comes next to each result (server=hosted on the
+//                     host page, cloudMeta)
+// The two local servers start now; any other starts when first asked for.
 const MODES = ["local", "hosted", "hosted-flag-off"];
 const servers = new Map();
 function server(mode, telemetry) {
@@ -72,11 +76,13 @@ async function startServer(mode, telemetry) {
     if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK" || k === "OAUTH_WRAPPER_ORIGIN") continue;
     env[k] = v;
   }
-  env.CLOUDINARY_CLOUD_NAME = CLOUD;
+  // A hosted server signed in with OAuth has no cloud name of its own.
+  if (mode !== "hosted-oauth") env.CLOUDINARY_CLOUD_NAME = CLOUD;
   env.CLOUDINARY_MCP_TELEMETRY = telemetry ? "on" : "off";
   if (mode !== "local") {
-    // What makes a server "hosted" (src/hooks/runtimeMode.ts). No sign-in
-    // happens here: the app's tool calls are answered by the mock.
+    // What makes a server "hosted" (src/hooks/runtimeMode.ts); its value is
+    // not used here. No sign-in happens: the app's tool calls are answered by
+    // the mock.
     env.OAUTH_WRAPPER_ORIGIN = "https://mcp.example.com";
   }
   if (mode === "hosted") {
@@ -170,6 +176,28 @@ const GALLERY_TOOLS = ["list-images", "list-videos", "list-files", "search-asset
 function withViewId(name, result) {
   if (!GALLERY_TOOLS.includes(name) || result.isError) return result;
   return { ...result, _meta: { viewUUID: randomUUID() } };
+}
+
+// cloudMeta=<name>: a hosted server hands the app the cloud name from the
+// user's OAuth token next to the result of every tool that opens an app
+// (withCloudName in src/mcp-server/apps/tool-hooks.ts). The value is passed
+// as given, so a test can send one the app must drop.
+const APP_TOOLS = [...GALLERY_TOOLS, "get-asset-details", "upload-asset", "upload-from-computer"];
+function withCloudName(name, result, cloudMeta) {
+  if (!cloudMeta || !APP_TOOLS.includes(name) || result.isError) return result;
+  return { ...result, _meta: { ...result._meta, "cloudinary/cloudName": cloudMeta } };
+}
+
+// delivery=shared|private|custom: the assets' URLs point elsewhere than this
+// server (DELIVERY_BASES in fixtures.mjs).
+function withDelivery(result, delivery, origin) {
+  const base = DELIVERY_BASES[delivery];
+  if (!base || result.isError || !Array.isArray(result.content)) return result;
+  const local = `${origin}/${CLOUD}/`;
+  return {
+    ...result,
+    content: result.content.map((c) => c.type === "text" ? { ...c, text: c.text.split(local).join(base) } : c),
+  };
 }
 
 // ── Thumbnails ─────────────────────────────────────────────────────
@@ -272,7 +300,9 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const tool = url.searchParams.get("tool") || "search-assets";
     const telemetry = url.searchParams.get("telemetry") === "off" ? "off" : "on";
-    const mode = MODES.includes(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "local";
+    // server=hosted: the hosted server the cloud name tests use.
+    const mode = url.searchParams.get("server") === "hosted" ? "hosted-oauth"
+      : MODES.includes(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "local";
 
     if (url.pathname === "/") {
       return send(res, 200, "text/html; charset=utf-8", await readFile(path.join(here, "host.html")));
@@ -292,7 +322,9 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
       const options = { sign: url.searchParams.get("sign") || "", hostedThumbnails: mode === "hosted" };
-      return send(res, 200, "application/json", JSON.stringify(withViewId(name, mockToolCall(name, args || {}, url.origin, options))));
+      const result = withDelivery(withViewId(name, mockToolCall(name, args || {}, url.origin, options)),
+        url.searchParams.get("delivery"), url.origin);
+      return send(res, 200, "application/json", JSON.stringify(withCloudName(name, result, url.searchParams.get("cloudMeta"))));
     }
     if (url.pathname.startsWith(GATEWAY_THUMBS_PATH + "/")) {
       const g = gatewayResponse(url);

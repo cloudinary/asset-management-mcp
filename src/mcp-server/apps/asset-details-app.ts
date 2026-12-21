@@ -89,7 +89,10 @@ async function fetchDirect() {
   closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching asset details\\u2026</div>';
   try {
-    showData(ingestResult(await app.callServerTool({ name: pendingCall.name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS })));
+    var res = await app.callServerTool({ name: pendingCall.name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
+    var data = ingestResult(res);
+    resolveCloudName(res, data);
+    showData(data);
   } catch (e) {
     showPersistentError("Fetch Failed", e && e.message ? e.message : String(e));
   }
@@ -107,6 +110,7 @@ app.ontoolcancelled = function(params) {
 
 app.ontoolresult = function(result) {
   var data = ingestResult(result);
+  resolveCloudName(result, data);
   if (data && !data._error && !data._truncated && !data._parseError) { renderPage(data); return; }
   if (data && data._error) { showPersistentError("Error", data._message || JSON.stringify(data)); return; }
   console.warn(LOG_PREFIX, "host result unusable:", data && data._message ? data._message.substring(0, 200) : "null");

@@ -1,3 +1,4 @@
+import { readExtClaim } from "./tokenClaims.js";
 import { BeforeRequestContext, BeforeRequestHook } from "./types.js";
 
 const CUSTOMER_ID_HEADER = "X-Cld-Customer-External-Id";
@@ -25,27 +26,14 @@ export class CustomerIdHook implements BeforeRequestHook {
             return request;
         }
 
-        const customerId = readCustomerId(authHeader.slice("Bearer ".length));
+        const customerId = readExtClaim(
+            authHeader.slice("Bearer ".length),
+            "customer_external_id",
+        );
         if (customerId) {
             request.headers.set(CUSTOMER_ID_HEADER, customerId);
         }
 
         return request;
-    }
-}
-
-// Reads ext.customer_external_id from an unverified JWT payload.
-function readCustomerId(token: string): string | undefined {
-    const payload = token.split(".")[1];
-    if (!payload) {
-        return undefined;
-    }
-
-    try {
-        const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-        const value = claims?.ext?.customer_external_id;
-        return typeof value === "string" && value.length > 0 ? value : undefined;
-    } catch {
-        return undefined;
     }
 }

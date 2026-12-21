@@ -265,7 +265,7 @@ Each event holds:
 - the event type (`rendered`, `action`, `page_loaded`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`; when you open a section of the asset details screen, the section's name (`links`, `metadata`, `analysis`, `versions` or `json`)
 - the app name, the tool that opened it, and the server version
 - the host (`claude`, `chatgpt`, `vscode`, `cursor` or `other`), the theme and the display mode
-- your cloud name
+- your cloud name. A local server takes it from its settings. On a hosted server the app gets it from your sign-in or from your assets' delivery URLs, and keeps the last one in its browser storage for a later view that has none
 - a size bucket (`0`, `1-10`, `11-50`, `51+`) and, for an error, a code from a fixed list
 
 The apps never put an asset name, public ID, URL, folder, tag, search text, error text, API key, user name or email in an event.
