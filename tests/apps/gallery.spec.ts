@@ -844,8 +844,17 @@ test.describe("Video hover preview", () => {
   test("a pointer that only passes over the card starts nothing", async ({ page }) => {
     const seen = clipRequests(page);
     const app = await openGallery(page, hosted);
-    await card(app, VIDEO).hover();
-    await card(app, "Blue ceramic mug").hover();
+    // The pointer enters the video card and leaves it for the next card in
+    // one step inside the page. Two separate hover() calls can take longer
+    // than the wait before a clip starts on a busy machine, and then the clip
+    // starts as it should and this test fails for no reason.
+    const video = (await card(app, VIDEO).elementHandle())!;
+    const mug = (await card(app, "Blue ceramic mug").elementHandle())!;
+    await video.evaluate((from, to) => {
+      from.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      from.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: to }));
+      to.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: from }));
+    }, mug);
     await settle(page);
     await expect(app.locator("video.thumb-preview")).toHaveCount(0);
     expect(seen).toEqual([]);
