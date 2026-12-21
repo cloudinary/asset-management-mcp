@@ -821,10 +821,6 @@ var GW_TOOL = "get-thumbnail-access";
 // Ready-made sizes of the thumbnail service: a card, and the large preview.
 var GW_CARD_VARIANT = "grid_landscape";
 var GW_PREVIEW_VARIANT = "preview";
-// The short clip a video card plays on hover (gallery): the service's grid
-// video variant. The gateway route takes a variant name only, so the clip
-// comes as the service makes it, and the app mutes and loops it.
-var GW_VIDEO_VARIANT = "grid_video_landscape";
 var GW_REFRESH_MARGIN_MS = 60000;   // ask again this long before the token expires
 var GW_RETRY_MS = 60000;            // after a failure, wait before asking again
 var _gwAccess = null;               // { token, base, until }

@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
-  BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, DELIVERY_BASES, GATEWAY_PATH, GATEWAY_THUMBS_PATH, PREVIEW_CLIP_BASE64,
-  THUMB_TOKEN, TOKEN_ONLY, VIDEO_VARIANT, mockToolCall, mockUploadApi,
+  BROKEN_THUMBNAILS, CLOUD, DEFAULT_ARGS, DELIVERY_BASES, GATEWAY_PATH, GATEWAY_THUMBS_PATH,
+  THUMB_TOKEN, TOKEN_ONLY, mockToolCall, mockUploadApi,
 } from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -236,9 +236,7 @@ function mediaResponse(pathname) {
 // gateway cannot tell the cloud and answers 400.
 // It answers any asset, restricted or not, when the token is the mock's own,
 // and 401 otherwise. A drawing with a square, so a test can tell it from a
-// delivery thumbnail (a circle). The video variant answers a video with a
-// short clip, and 400 for anything else, as the thumbnail service does for an
-// account without video previews.
+// delivery thumbnail (a circle).
 function gatewayResponse(url) {
   const parts = url.pathname.slice(GATEWAY_THUMBS_PATH.length + 1).split("/");
   const [rt, type, version, variant] = parts;
@@ -254,12 +252,6 @@ function gatewayResponse(url) {
   }
   if (BROKEN_THUMBNAILS.includes(publicId)) {
     return { code: 404, type: "application/json", body: '{"error":"Thumbnail fetch failed"}' };
-  }
-  if (variant === VIDEO_VARIANT) {
-    if (rt !== "video") {
-      return { code: 400, type: "application/json", body: '{"error":"Thumbnail fetch failed"}' };
-    }
-    return { code: 200, type: "video/webm", body: Buffer.from(PREVIEW_CLIP_BASE64, "base64") };
   }
   const [w, h] = variant === "preview" ? [700, 525] : [640, 400];
   let hash = 0;
