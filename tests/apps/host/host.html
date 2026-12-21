@@ -81,9 +81,14 @@
  *                                        next to an app tool's result (_meta)
  *   delivery=shared|private|custom       where the assets' URLs point
  *                                        (DELIVERY_BASES in fixtures.mjs)
+ *   hostName=<name>                      the name the host reports in
+ *                                        ui/initialize (default local-test-host)
  *
  * A test can hand the host the first tool result itself, for example one a
  * real server returned: window.testHostResult, set before the page loads.
+ *
+ * window.testHostChanged = true, set once the app is open: from then on the
+ * mock answers as if the account changed (options.changed in fixtures.mjs).
  *
  * window.reloadApp() loads the app frame again, as a host does when the user
  * comes back to the chat: the frame keeps its height and gets the same tool
@@ -174,6 +179,7 @@ async function callTool(params) {
   const cq = new URLSearchParams();
   if (config.mode !== "local") cq.set("mode", config.mode);
   for (const k of ["sign", "cloudMeta", "delivery"]) if (q.get(k)) cq.set(k, q.get(k));
+  if (window.testHostChanged) cq.set("changed", "1");
   const path = "/call" + (cq.toString() ? "?" + cq : "");
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
   return r.json();
@@ -203,7 +209,7 @@ window.addEventListener("message", async (ev) => {
     case "ui/initialize":
       return reply({
         protocolVersion: "2026-01-26",
-        hostInfo: { name: "local-test-host", version: "0.0.1" },
+        hostInfo: { name: q.get("hostName") || "local-test-host", version: "0.0.1" },
         hostCapabilities: hostCapabilities(),
         hostContext: hostContext(),
       });

@@ -471,6 +471,32 @@ test.describe("Usage analytics", () => {
     expectNoAssetDetails(await analyticsEvents(page));
   });
 
+  test("the host field maps the name the host reports to a closed list", async ({ page }) => {
+    // Names real hosts send in ui/initialize. Claude Code's desktop tab sends
+    // "Claude" too, so it counts as claude.
+    const names: [string, string][] = [
+      ["Claude", "claude"],
+      ["claude-ios", "claude"],
+      ["ClaudeAndroid", "claude"],
+      ["chatgpt", "chatgpt"],
+      ["Cursor", "cursor"],
+      ["Visual Studio Code", "vscode"],
+      ["github-app", "copilot"],
+      ["M365Copilot", "copilot"],
+      ["UCS Widget", "gemini"],
+      ["MCP-UI Host", "goose"],
+      ["Le Chat", "mistral"],
+      ["Slackbot", "other"],
+      ["local-test-host", "other"],
+    ];
+    for (const [hostName, bucket] of names) {
+      await openDetails(page, DETAILS.rich, { hostName });
+      await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["event"])).toContain("rendered");
+      const [rendered] = (await analyticsEvents(page)).filter((e) => e["event"] === "rendered");
+      expect(rendered!["host"], hostName).toBe(bucket);
+    }
+  });
+
   test("with CLOUDINARY_MCP_TELEMETRY=off no event fires, and the CSP has no analytics origin", async ({ page, request }) => {
     const app = await openDetails(page, DETAILS.rich, { telemetry: "off" });
     expect(await app.locator("body").evaluate(() => window.__MCP_TELEMETRY__)).toEqual({ enabled: false });

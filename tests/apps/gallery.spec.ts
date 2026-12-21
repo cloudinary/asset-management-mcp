@@ -10,9 +10,11 @@ import {
   ARCHIVE_TOOL,
   CLOUD,
   DEFAULT_ARGS,
+  DELETED_LATER,
   GATEWAY_THUMBS_PATH,
   THUMBNAIL_ACCESS_TOOL,
   THUMB_TOKEN,
+  UPLOADED_LATER,
 } from "./host/fixtures.mjs";
 import { withViewId } from "../../src/mcp-server/apps/tool-hooks.js";
 
@@ -23,6 +25,7 @@ declare global {
     hostLog: HostMessage[];
     analyticsEvents: string[];
     reloadApp: () => void;
+    testHostChanged?: boolean;
     __MCP_TELEMETRY__?: unknown;
   }
 }
@@ -121,6 +124,28 @@ test.describe("Load more", () => {
     expect(calls.map((c) => ({ name: c.params.name, arguments: c.params.arguments }))).toEqual([
       { name: "list-images", arguments: { ...args, next_cursor: cursor, max_results: 30 } },
     ]);
+  });
+
+  test("an asset that a later page returns again is shown once", async ({ page }) => {
+    const args = { request: { expression: "tags=spring-catalog", max_results: 2 } };
+    const app = await openGallery(page, { tool: "search-assets", args: JSON.stringify(args) });
+    const cards = app.locator("#gallery-grid .card");
+    await expect(cards).toHaveCount(2);
+    // An upload after the first call moves every asset one place down, so the
+    // next page starts with the last asset of the first page.
+    await page.evaluate(() => { window.testHostChanged = true; });
+
+    await app.locator("#load-more-btn").click();
+    // 28 assets on that page, one of them already shown.
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("27 more loaded");
+    await expect(cards).toHaveCount(29);
+    await expect(card(app, "Unreleased desk lamp")).toHaveCount(1);
+    const names = await cards.locator(".name").allTextContents();
+    expect(new Set(names).size).toBe(29);
+    await expect(app.locator("#count-badge")).toHaveText("30 assets");
+    await expect(app.locator("#load-more-btn")).toHaveCount(0);
+    await app.locator("#select-all-btn").click();
+    await expect(app.locator("#select-count")).toHaveText("29 of 30 assets selected");
   });
 });
 
@@ -339,6 +364,109 @@ test("the server puts a view ID on a gallery result, and on nothing else", () =>
   expect(withViewId(gallery, enabled, failed)).toBe(failed);
 });
 
+// The gallery is a snapshot of the call that opened it. Refresh runs that
+// call again, with as many pages as are loaded, and replaces the list.
+test.describe("Refresh", () => {
+  const cards = (app: FrameLocator) => app.locator("#gallery-grid .card");
+  const refreshButton = (app: FrameLocator) => app.getByRole("button", { name: "Refresh" });
+  const uploaded = UPLOADED_LATER.display_name;
+  const deleted = ALL_ASSETS.find((a) => a.public_id === DELETED_LATER)!.display_name;
+  const searchCalls = async (page: Page, from: number) =>
+    (await page.evaluate((n) => window.hostLog.slice(n), from))
+      .filter((m) => m.method === "tools/call" && m.params.name === "search-assets")
+      .map((m) => m.params.arguments);
+  const lastContext = async (page: Page): Promise<string> =>
+    (await hostMessages(page, "ui/update-model-context")).at(-1)?.params.content[0].text ?? "";
+  // The host's tool calls, with or without a query string (?changed=1).
+  const toolCall = (url: URL) => url.pathname === "/call";
+
+  test("shows what changed, keeps the selection of an asset still there and drops the rest", async ({ page }) => {
+    const original = DEFAULT_ARGS["search-assets"];
+    const app = await openGallery(page);
+    const refresh = refreshButton(app);
+    await expect(refresh).toHaveAttribute("title", "Refresh");
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(30);
+    const cursor = await firstCursor(page, "search-assets", original);
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await card(app, deleted).locator(".name").click();
+    await expect.poll(() => lastContext(page)).toContain("copper-kettle");
+
+    // Since the call, one asset was uploaded and one deleted. The answer is
+    // held back to see the gallery while it waits.
+    await page.evaluate(() => { window.testHostChanged = true; });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(toolCall, async (route) => { await held; await route.continue(); });
+    const mark = await page.evaluate(() => window.hostLog.length);
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toHaveAttribute("aria-busy", "true");
+    // The old cards stay and still work; a menu open on one closes when the
+    // list is replaced.
+    await expect(cards(app)).toHaveCount(30);
+    await expect(card(app, deleted)).toHaveCount(1);
+    await card(app, "Oak cutting board").hover();
+    await card(app, "Oak cutting board").getByRole("button", { name: "More actions" }).click();
+    await expect(app.getByRole("menu", { name: "Actions" })).toBeVisible();
+    release();
+
+    await expect(card(app, uploaded)).toHaveCount(1);
+    await expect(card(app, deleted)).toHaveCount(0);
+    await expect(cards(app)).toHaveCount(30);
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("Refreshed");
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).not.toHaveAttribute("aria-busy");
+    // The original call, then as many pages as were loaded.
+    expect(await searchCalls(page, mark)).toEqual([
+      original,
+      { request: { ...original.request, next_cursor: cursor, max_results: 30 } },
+    ]);
+
+    // The mug moved one place (the new asset is first) and is still selected;
+    // the deleted asset left the selection, and the assistant is told so.
+    await expect(app.locator("#card-1")).toHaveAccessibleName(/^Blue ceramic mug/);
+    await expect(app.locator("#card-1")).toHaveAttribute("aria-selected", "true");
+    await expect(app.locator('#gallery-grid .card[aria-selected="true"]')).toHaveCount(1);
+    await expect(app.locator("#select-count")).toHaveText("1 image selected");
+    await expect.poll(() => lastContext(page)).not.toContain("copper-kettle");
+    expect(await lastContext(page)).toMatch(/^The user selected this asset/);
+    expect(await lastContext(page)).toContain("blue-ceramic-mug");
+    expect(await hostMessages(page, "ui/message")).toEqual([]);
+    expect((await analyticsEvents(page)).map((e) => e._name)).toContain("mcp_app_gallery_refresh");
+  });
+
+  test("a failed Refresh keeps the cards and the selection and shows the error", async ({ page }) => {
+    const app = await openGallery(page);
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await page.evaluate(() => { window.testHostChanged = true; });
+    await page.route(toolCall, (route) =>
+      route.request().postDataJSON().name === "search-assets"
+        ? route.fulfill({ json: { isError: true, content: [{ type: "text", text: "Rate limit exceeded" }] } })
+        : route.continue());
+    await refreshButton(app).click();
+
+    const error = app.locator("#error-toast");
+    await expect(error.locator(".error-toast-title")).toHaveText("Refresh Failed");
+    await expect(error.locator(".error-toast-msg")).toHaveText("Rate limit exceeded");
+    await expect(cards(app)).toHaveCount(24);
+    await expect(card(app, deleted)).toHaveCount(1);
+    await expect(card(app, uploaded)).toHaveCount(0);
+    await expect(card(app, "Blue ceramic mug")).toHaveAttribute("aria-selected", "true");
+    await expect(refreshButton(app)).toBeEnabled();
+    await expect(refreshButton(app)).not.toHaveAttribute("aria-busy");
+    await expect(app.locator("#load-more-btn")).toBeEnabled();
+    expect((await analyticsEvents(page)).map((e) => e._name)).toContain("mcp_app_gallery_error_refresh_failed");
+
+    // The next try works.
+    await page.unroute(toolCall);
+    await refreshButton(app).click();
+    await expect(card(app, uploaded)).toHaveCount(1);
+    await expect(card(app, deleted)).toHaveCount(0);
+  });
+});
+
 test.describe("Count badge and Select all", () => {
   test("search results: the total is known", async ({ page }) => {
     const app = await openGallery(page);
@@ -404,7 +532,8 @@ test("an authenticated asset: no optimized URL, and Download opens its signed UR
   await lamp.hover();
   await lamp.getByRole("button", { name: "More actions" }).click();
   const menu = app.getByRole("menu", { name: "Actions" });
-  await expect(menu.getByRole("menuitem", { name: "Copy URL", exact: true })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Share" }).click();
+  await expect(menu.getByRole("menuitem", { name: "Copy original URL" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Copy optimized URL" })).toHaveCount(0);
 
   await menu.getByRole("menuitem", { name: "Download" }).click();
@@ -418,6 +547,7 @@ test("an authenticated asset: no optimized URL, and Download opens its signed UR
   const mug = card(app, "Blue ceramic mug");
   await mug.hover();
   await mug.getByRole("button", { name: "More actions" }).click();
+  await app.getByRole("menuitem", { name: "Share" }).click();
   await expect(app.getByRole("menuitem", { name: "Copy optimized URL" })).toBeVisible();
   await app.getByRole("menuitem", { name: "Download" }).click();
   await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(2);
@@ -433,12 +563,12 @@ test.describe("An asset that needs an access token", () => {
     return app.getByRole("menu", { name: "Actions" });
   };
 
-  test("its Download and URL copies are greyed with the reason; a public asset keeps them", async ({ page }) => {
+  test("its Download and Share are greyed with the reason; a public asset keeps them", async ({ page }) => {
     const app = await openGallery(page, embargo);
     let menu = await openMenu(app, "Embargoed lookbook");
     await expect(menu.getByRole("menuitem")).toHaveText(
-      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy API response"]);
-    for (const name of ["Download", "Copy URL", "Copy optimized URL"]) {
+      ["Open in Console", "Download", "Share", "Copy API response"]);
+    for (const name of ["Download", "Share"]) {
       const item = menu.getByRole("menuitem", { name, exact: true });
       await expect(item).toHaveAttribute("aria-disabled", "true");
       await expect(item).toHaveAttribute("title", REASON);
@@ -448,8 +578,11 @@ test.describe("An asset that needs an access token", () => {
       // Playwright refuses to click an aria-disabled element unless forced.
       await item.click({ force: true });
     }
-    // The clicks did nothing: the menu is open, no link opened, no toast.
+    // The clicks did nothing: the menu is open, no link opened, no toast, and
+    // Share showed no URL.
     await expect(menu).toBeVisible();
+    await expect(menu.locator(".menu-share, [data-copy]")).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Share" })).not.toHaveAttribute("aria-expanded");
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
     await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
     for (const name of ["Open in Console", "Copy API response"]) {
@@ -469,7 +602,7 @@ test.describe("An asset that needs an access token", () => {
     // A public asset, and one whose anonymous window is open, keep every action.
     for (const name of ["Lookbook cover", "Launch teaser"]) {
       menu = await openMenu(app, name);
-      await expect(menu.getByRole("menuitem")).toHaveCount(5);
+      await expect(menu.getByRole("menuitem")).toHaveCount(4);
       await expect(menu.locator('[aria-disabled="true"]')).toHaveCount(0);
       await page.keyboard.press("Escape");
     }
@@ -521,6 +654,147 @@ test.describe("An asset that needs an access token", () => {
     await expect(toast).toHaveText("Downloading Lookbook cover (2 restricted assets skipped)");
     await expect.poll(async () => (await hostMessages(page, "ui/open-link")).length).toBe(1);
     expect((await hostMessages(page, "ui/open-link"))[0]!.params.url).toContain("/embargo/lookbook-cover.jpg");
+  });
+});
+
+// One "Share" item in a card's menu took the place of "Copy URL" and "Copy
+// optimized URL": it shows the URLs in place, each with a copy button.
+test.describe("Share in a card's menu", () => {
+  const mug = ALL_ASSETS.find((a) => a.display_name === "Blue ceramic mug")!;
+  const openActions = async (app: FrameLocator, name: string) => {
+    await card(app, name).hover();
+    await card(app, name).getByRole("button", { name: "More actions" }).click();
+    return app.getByRole("menu", { name: "Actions" });
+  };
+  const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+  const luminance = (rgb: string) => {
+    const [r, g, b] = rgb.match(/\d+(\.\d+)?/g)!.map(Number);
+    return (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255;
+  };
+
+  test("an image: both URLs in place; each copy button copies and sends the event Copy URL sent", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const app = await openGallery(page);
+    const original = new URL(page.url()).origin + mug.secure_url;
+    const optimized = original.replace("/image/upload/", "/image/upload/f_auto,q_auto/");
+    const menu = await openActions(app, "Blue ceramic mug");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Open in Console", "Download", "Share", "Copy API response"]);
+    const share = menu.getByRole("menuitem", { name: "Share" });
+    await expect(share).toHaveAttribute("aria-expanded", "false");
+    await share.click();
+
+    // The menu stays open, with the two URLs under Share.
+    await expect(menu).toBeVisible();
+    await expect(share).toHaveAttribute("aria-expanded", "true");
+    const panel = menu.getByRole("group", { name: "Share" });
+    await expect(panel.locator(".share-label")).toHaveText(["Original", "Optimized"]);
+    await expect(panel.locator(".share-url")).toHaveText([original, optimized]);
+    await expect(panel.locator(".share-url").first()).toHaveAttribute("title", original);
+    const copyOriginal = menu.getByRole("menuitem", { name: "Copy original URL" });
+    const copyOptimized = menu.getByRole("menuitem", { name: "Copy optimized URL" });
+    await expect(copyOriginal).toBeFocused();
+    await expect(copyOriginal).toHaveAccessibleDescription(original);
+    await expect(copyOptimized).toHaveAccessibleDescription(optimized);
+
+    const toast = app.locator('#gallery-toast[role="status"]');
+    await copyOriginal.click();
+    await expect.poll(() => clipboard(page)).toBe(original);
+    await expect(toast).toHaveText("URL copied");
+    await expect(menu).toBeVisible();
+    await copyOptimized.click();
+    await expect.poll(() => clipboard(page)).toBe(optimized);
+    await expect(toast).toHaveText("Optimized URL copied");
+    const actions = async () =>
+      (await analyticsEvents(page)).filter((e) => e["event"] === "action").map((e) => e["_name"]);
+    await expect.poll(actions).toEqual(["mcp_app_gallery_copy_url", "mcp_app_gallery_copy_optimized_url"]);
+
+    // A second click on Share closes the panel; the menu stays.
+    await share.click();
+    await expect(share).toHaveAttribute("aria-expanded", "false");
+    await expect(panel).toBeHidden();
+    await expect(menu).toBeVisible();
+  });
+
+  test("a file that can't be optimized shows its URL alone", async ({ page }) => {
+    const app = await openGallery(page);
+    const menu = await openActions(app, "Spring price list");
+    await menu.getByRole("menuitem", { name: "Share" }).click();
+    await expect(menu.locator(".share-label")).toHaveText(["Original"]);
+    await expect(menu.getByRole("menuitem", { name: "Copy original URL" })).toBeFocused();
+    await expect(menu.getByRole("menuitem", { name: "Copy optimized URL" })).toHaveCount(0);
+  });
+
+  test("keyboard: Enter or Space opens it on the first copy button, arrows reach the copy buttons, Escape steps back, then closes", async ({ page }) => {
+    const app = await openGallery(page);
+    await card(app, "Blue ceramic mug").focus();
+    await page.keyboard.press("Shift+F10");
+    const menu = app.getByRole("menu", { name: "Actions" });
+    const share = menu.getByRole("menuitem", { name: "Share" });
+    const copyOriginal = menu.getByRole("menuitem", { name: "Copy original URL" });
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(share).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(share).toHaveAttribute("aria-expanded", "true");
+    await expect(copyOriginal).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Copy optimized URL" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Copy API response" })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await expect(share).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(share).toHaveAttribute("aria-expanded", "false");
+    await expect(menu.getByRole("group", { name: "Share" })).toBeHidden();
+    await expect(share).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(copyOriginal).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(share).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(card(app, "Blue ceramic mug").locator("[data-menu]")).toBeFocused();
+  });
+
+  test("fits a narrow frame, in the dark theme too", async ({ page }) => {
+    // The frame is the page less the host's side panel: about 340px wide.
+    await page.setViewportSize({ width: 770, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      const app = await openGallery(page, { theme });
+      const frame = (await page.locator("#app").boundingBox())!;
+      expect(frame.width).toBeGreaterThan(300);
+      expect(frame.width).toBeLessThan(400);
+      const menu = await openActions(app, "Blue ceramic mug");
+      await menu.getByRole("menuitem", { name: "Share" }).click();
+      const box = (await menu.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(frame.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+      // Each URL stays on its line inside the menu: the middle gives way, the
+      // file name stays whole.
+      for (const url of await menu.locator(".share-url").all()) {
+        const u = (await url.boundingBox())!;
+        expect(u.x + u.width).toBeLessThanOrEqual(box.x + box.width);
+        expect(u.height).toBeLessThan(24);
+        // Cut with an ellipsis: a block, not a flex box (another rule's look).
+        expect(await url.locator(".url-head").evaluate((e) =>
+          [e.scrollWidth > e.clientWidth, getComputedStyle(e).display, getComputedStyle(e).textOverflow]))
+          .toEqual([true, "block", "ellipsis"]);
+        expect(await url.locator(".url-tail").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+        await expect(url.locator(".url-tail")).toHaveText("/blue-ceramic-mug.jpg");
+      }
+      for (const copy of await menu.locator("[data-copy]").all()) {
+        const c = (await copy.boundingBox())!;
+        expect(c.x + c.width).toBeLessThanOrEqual(box.x + box.width);
+      }
+      // The menu follows the theme: dark ground and light text in the dark one.
+      const bg = luminance(await menu.evaluate((e) => getComputedStyle(e).backgroundColor));
+      const text = luminance(await menu.locator(".share-url").first().evaluate((e) => getComputedStyle(e).color));
+      if (theme === "dark") { expect(bg).toBeLessThan(0.3); expect(text).toBeGreaterThan(0.7); }
+      else { expect(bg).toBeGreaterThan(0.9); expect(text).toBeLessThan(0.3); }
+    }
   });
 });
 
@@ -636,6 +910,25 @@ test.describe("Selection and the host", () => {
     expect(update!.params.content[0].text).toContain("The user selected this asset");
     expect(update!.params.content[0].text).toContain("Blue ceramic mug");
     expect(await hostMessages(page, "ui/message")).toEqual([]);
+  });
+
+  test("the selection context gives a video's duration and none for an image", async ({ page }) => {
+    const app = await openGallery(page);
+    await card(app, "Walnut chair spin").locator(".name").click();
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("walnut-chair-spin");
+    const video: string = (await hostMessages(page, "ui/update-model-context")).at(-1)!.params.content[0].text;
+    // Type, format, size, duration, file size: the same 0:14 the card shows.
+    expect(video).toMatch(/Walnut chair spin \(video, mp4, 1920x1080, 0:14, [^,)]+\)/);
+
+    await card(app, "Walnut chair spin").locator(".name").click();
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await expect.poll(async () => JSON.stringify((await hostMessages(page, "ui/update-model-context")).at(-1) ?? ""))
+      .toContain("blue-ceramic-mug");
+    const image: string = (await hostMessages(page, "ui/update-model-context")).at(-1)!.params.content[0].text;
+    // No duration slot for an image: type, format, size, file size only.
+    expect(image).toMatch(/Blue ceramic mug \(image, jpg, 1600x1200, [^,)]+\)/);
+    expect(image).not.toContain("walnut-chair-spin");
   });
 
   test("a host that answers ui/message with 'method not found' gets Send to chat greyed out, with the reason", async ({ page }) => {
@@ -870,11 +1163,14 @@ test.describe("Hosted thumbnails from the gateway", () => {
     await app.locator("#bar-download").click();
 
     // Every action of one card's menu.
-    for (const name of ["Copy URL", "Copy optimized URL", "Download", "Open in Console"]) {
+    for (const name of ["Copy original URL", "Copy optimized URL", "Download", "Open in Console"]) {
       await mug.hover();
       await mug.getByRole("button", { name: "More actions" }).click();
-      await app.getByRole("menu", { name: "Actions" }).getByRole("menuitem", { name, exact: true }).click();
-      if (name.startsWith("Copy")) await clip();
+      const cardMenu = app.getByRole("menu", { name: "Actions" });
+      // The two URLs sit under Share.
+      if (name.startsWith("Copy")) await cardMenu.getByRole("menuitem", { name: "Share" }).click();
+      await cardMenu.getByRole("menuitem", { name, exact: true }).click();
+      if (name.startsWith("Copy")) { await clip(); await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); }
     }
     // The player, with its poster from the gateway.
     await card(app, "Walnut chair spin").locator("[data-play]").click({ force: true });
@@ -1029,6 +1325,8 @@ test.describe("One result", () => {
     await expect(app.locator(".details .facts")).toContainText("spring-catalog/walnut-chair-spin");
     await expect(app.locator("#gallery-grid")).toHaveCount(0);
     await expect(app.locator("#select-all-btn")).toHaveCount(0);
+    // Like the details screen, it has no Refresh.
+    await expect(app.locator("#refresh-btn")).toHaveCount(0);
     await expect(app.locator(".row-btn")).not.toHaveCount(0);
     expect((await analyticsEvents(page)).map((e) => e._name)).toContain("mcp_app_gallery_rendered");
   });

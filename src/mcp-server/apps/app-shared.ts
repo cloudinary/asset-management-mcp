@@ -278,6 +278,7 @@ var IC = {
   copy:       '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
   play:       '<svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
   external:   '<svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+  refresh:    '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
 };
 `;
 
@@ -293,8 +294,11 @@ var INIT_TIMEOUT_MS = 10000;
 
 // The apps report their own height (setupResize) and register no tools of
 // their own, so the SDK's automatic resize and WebMCP bridge stay off.
+// watchApp (SHARED_JS_TELEMETRY) adds the app to the unexpected-error report.
 function createApp(info, capabilities) {
-  return new McpApp(info, capabilities || {}, { autoResize: false, webMcpBridge: false });
+  var a = new McpApp(info, capabilities || {}, { autoResize: false, webMcpBridge: false });
+  watchApp(a);
+  return a;
 }
 
 // True when the SDK gave up waiting for the host's answer.
@@ -992,12 +996,28 @@ function releaseEvents() {
   if (held) for (var i = 0; i < held.length; i++) sendEvent(held[i]);
 }
 
+// The host field: a closed list, from words in the name the host reports in
+// ui/initialize. The first match wins. "UCS Widget" is Gemini, "MCP-UI Host"
+// is Goose or another host built on mcp-ui. claude.ai, Claude Desktop and
+// Claude Code's desktop tab all report "Claude", so they can't be told apart.
+var HOST_BUCKETS = [
+  ["claude", ["claude"]],
+  ["chatgpt", ["chatgpt", "openai"]],
+  ["cursor", ["cursor"]],
+  ["vscode", ["visual studio code", "vscode"]],
+  ["copilot", ["copilot", "github"]],
+  ["gemini", ["gemini", "ucs widget"]],
+  ["goose", ["mcp-ui host", "goose"]],
+  ["mistral", ["le chat", "mistral"]]
+];
 function hostBucket() {
   var n = String((app.getHostVersion() || {}).name || "").toLowerCase();
-  if (n.indexOf("claude") !== -1) return "claude";
-  if (n.indexOf("chatgpt") !== -1 || n.indexOf("openai") !== -1) return "chatgpt";
-  if (n.indexOf("cursor") !== -1) return "cursor";
-  if (n.indexOf("vscode") !== -1 || n.indexOf("visual studio code") !== -1) return "vscode";
+  for (var i = 0; i < HOST_BUCKETS.length; i++) {
+    var words = HOST_BUCKETS[i][1];
+    for (var k = 0; k < words.length; k++) {
+      if (n.indexOf(words[k]) !== -1) return HOST_BUCKETS[i][0];
+    }
+  }
   return "other";
 }
 
@@ -1047,6 +1067,128 @@ function sendEvent(p) {
 
 function trackAction(action, count) {
   track("action", { action: action, count_bucket: countBucket(count) });
+}
+
+// ── Unexpected script errors ──
+// A script error that no code of the app caught is sent as error_code
+// "unexpected", with closed or checked values only:
+//   error_type      TypeError, ReferenceError, RangeError, SyntaxError or other;
+//   error_function  the name of the function at the top of the stack when it
+//                   is a plain identifier (a name from the app's or the SDK's
+//                   own code), else empty;
+//   error_line, error_column  where that frame is in the page, as whole
+//                   numbers, else empty.
+// Never the message, a URL, a file name or any other text: a message can
+// hold a customer's file name. One event per place, and three per page at
+// most.
+// Caught: an error that reaches the window (a failed <img> or <video> fires
+// "error" on its own element, and that never reaches the window), a promise
+// rejection that nothing handles (one the app handles with .catch never
+// fires "unhandledrejection"), and an error the SDK caught in the app's
+// handlers for host messages (watchApp).
+var UNEXPECTED_TYPES = ["TypeError", "ReferenceError", "RangeError", "SyntaxError"];
+var UNEXPECTED_MAX = 3;
+var JS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,40}$/;
+var _unexpectedSeen = Object.create(null);
+var _unexpectedCount = 0;
+var _unexpectedEarly = [];   // reports from before the handshake, in order
+var _handshakeDone = false;
+
+// The top frame of the stack that has a place in a script: Chrome's
+// "at name (place:line:column)" or "at place:line:column", else Firefox's
+// and Safari's "name@place:line:column". Chrome starts the stack with the
+// error's name and message: that part is cut first, so no line of the
+// message is ever read as a frame.
+function topFrame(err) {
+  var stack = err && typeof err.stack === "string" ? err.stack : "";
+  var head = String(err && err.name) + (err && err.message ? ": " + err.message : "");
+  if (stack.indexOf(head) === 0) stack = stack.slice(head.length);
+  var lines = stack.split("\\n"), i, m;
+  for (i = 0; i < lines.length; i++) {
+    m = /^\\s*at (?:async )?(\\S.*?) \\((.*):(\\d+):(\\d+)\\)$/.exec(lines[i])
+      || /^\\s*at (?:async )?()(.*):(\\d+):(\\d+)$/.exec(lines[i]);
+    if (m) return { fn: m[1], line: Number(m[3]), column: Number(m[4]) };
+  }
+  for (i = 0; i < lines.length; i++) {
+    m = /^(.*?)@(.*):(\\d+):(\\d+)$/.exec(lines[i]);
+    if (m) return { fn: m[1], line: Number(m[3]), column: Number(m[4]) };
+  }
+  return null;
+}
+
+function wholeNumber(n) {
+  return typeof n === "number" && n > 0 && n < 1e7 && Math.floor(n) === n ? String(n) : "";
+}
+
+// err is what was thrown or rejected. ev is the window's ErrorEvent, if any:
+// its line and column count when the stack has no frame.
+function reportUnexpected(err, ev) {
+  if (!TELEMETRY) return;
+  try {
+    if (_unexpectedCount >= UNEXPECTED_MAX) return;
+    var frame = topFrame(err) || { fn: "", line: ev && ev.lineno, column: ev && ev.colno };
+    // Chrome names a method with its object, as in HTMLButtonElement.onclick.
+    var fn = String(frame.fn || "").split(".").pop();
+    var name = err && typeof err.name === "string" ? err.name : "";
+    var fields = {
+      error_code: "unexpected",
+      error_type: UNEXPECTED_TYPES.indexOf(name) !== -1 ? name : "other",
+      error_function: JS_IDENTIFIER.test(fn) ? fn : "",
+      error_line: wholeNumber(frame.line),
+      error_column: wholeNumber(frame.column)
+    };
+    var place = fields.error_function + ":" + fields.error_line + ":" + fields.error_column;
+    if (_unexpectedSeen[place]) return;
+    _unexpectedSeen[place] = true;
+    _unexpectedCount++;
+    if (_handshakeDone) track("error", fields);
+    else _unexpectedEarly.push(fields);
+  } catch (e) { /* never throws */ }
+}
+
+// Called by createApp.
+// - The SDK catches an error that the app's handlers for host messages throw
+//   (ontoolresult, ontoolinput, onhostcontextchanged and the others), wraps
+//   it in an Error whose cause it is, and passes that to onerror. The one
+//   thrown is reported. The SDK's other errors are about the connection, not
+//   the app's code, and are not.
+// - The reports wait for the handshake, so they carry the host; a failed
+//   handshake sends them too.
+function watchApp(a) {
+  try {
+    a.onerror = function(e) {
+      try {
+        if (e && e.cause && /^Uncaught error in notification handler/.test(String(e.message))) reportUnexpected(e.cause, null);
+      } catch (x) { /* never throws */ }
+    };
+    var connect = a.connect;
+    a.connect = function() {
+      var p = connect.apply(a, arguments);
+      p.then(handshakeDone, handshakeDone);
+      return p;
+    };
+  } catch (e) { /* the app works without the report */ }
+}
+
+function handshakeDone() {
+  try {
+    _handshakeDone = true;
+    var early = _unexpectedEarly;
+    _unexpectedEarly = [];
+    for (var i = 0; i < early.length; i++) track("error", early[i]);
+  } catch (e) { /* never throws */ }
+}
+
+// Only listens: the console and the page stay as they were.
+if (TELEMETRY) {
+  window.addEventListener("error", function(e) {
+    try {
+      if (typeof ErrorEvent !== "undefined" && e instanceof ErrorEvent) reportUnexpected(e.error, e);
+    } catch (x) { /* never throws */ }
+  });
+  window.addEventListener("unhandledrejection", function(e) {
+    try { reportUnexpected(e.reason, null); } catch (x) { /* never throws */ }
+  });
 }
 `;
 

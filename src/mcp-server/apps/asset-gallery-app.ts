@@ -32,6 +32,19 @@ const GALLERY_CSS = /* css */ `
 body { padding: 12px; }
 .icon-btn { border-color: var(--app-border); color: var(--app-text2); }
 .icon-btn:hover { background: var(--app-sunken); color: var(--app-text); }
+.icon-btn:disabled { opacity: 0.5; cursor: default; }
+.icon-btn:disabled:hover { background: none; color: var(--app-text2); }
+/* Refresh in the header: as tall as "Select all" next to it, so the header
+ * keeps its height. */
+#header-actions #refresh-btn { padding-top: 0; padding-bottom: 0; align-self: stretch; }
+/* Refresh while it runs: disabled, with the icon turning. */
+.icon-btn.busy, .icon-btn.busy:disabled { opacity: 1; cursor: progress; }
+.icon-btn.busy svg { transform-origin: 50% 50%; animation: spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.busy svg { animation: none; }
+  .icon-btn.busy, .icon-btn.busy:disabled { opacity: 0.5; }
+}
+.empty-actions { margin-top: 12px; }
 
 /* ── Header ── */
 .header {
@@ -170,6 +183,37 @@ body { padding: 12px; }
  * disabled, so the keyboard and a screen reader still reach the reason. */
 .menu-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .menu-sep { height: 1px; background: var(--app-border); margin: 4px 0; }
+/* Share opens in place: the asset's URLs, each on a short row with its own
+ * copy button, as on the Share row of the details screen. The menu widens
+ * for them, within the frame. */
+.menu.share-open { width: min(300px, calc(100vw - 8px)); max-width: none; }
+.menu-item .chev { margin-left: auto; transition: transform 0.15s; }
+.menu-item[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.menu-share {
+  margin: 2px 0 4px; padding: 2px 4px 2px 10px;
+  border-radius: var(--cld-radius-sm); background: var(--app-sunken);
+}
+.share-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label copy" "url copy";
+  column-gap: 8px; align-items: center; padding: 4px 0;
+}
+.share-label {
+  grid-area: label; display: flex; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--app-text2);
+}
+.share-label svg.ic { width: 12px; height: 12px; }
+/* The URL stays on one line. The middle gives way first, so the file name at
+ * the end stays in view; the whole URL is in the title. */
+.share-url {
+  grid-area: url; display: flex; min-width: 0;
+  font-size: 12px; color: var(--app-text); white-space: nowrap;
+}
+.share-url .url-head { min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+.share-url .url-tail { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.share-copy.btn-icon { grid-area: copy; width: 28px; height: 28px; color: var(--app-text2); }
+.share-copy.btn-icon:hover, .share-copy.btn-icon:focus-visible { background: var(--app-bg); color: var(--app-text); }
+.share-copy.btn-icon svg.ic { width: 14px; height: 14px; }
 
 /* ── Skeleton loading ── */
 .skeleton {
@@ -403,6 +447,7 @@ function skippedNote(n) {
 // A toast that reports skipped assets stays longer: it has more to read.
 function toastTime(skipped) { return skipped ? 5000 : 0; }
 
+// Returns the copy's promise, or null when there was nothing to copy.
 function copyUrls(picked, type) {
   var indices = linkable(picked);
   var skipped = picked.length - indices.length;
@@ -414,9 +459,9 @@ function copyUrls(picked, type) {
     if (!url || (type === "optimized" && !canOptimize(r))) return;
     urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
   });
-  if (!urls.length) return;
+  if (!urls.length) return null;
   trackAction(type === "optimized" ? "copy_optimized_url" : "copy_url", urls.length);
-  copyText(urls.join("\\n")).then(function() {
+  return copyText(urls.join("\\n")).then(function() {
     var what = type === "optimized" ? "Optimized URL" : "URL";
     showToast((urls.length === 1 ? what + " copied" : urls.length + " " + what + "s copied") + skippedNote(skipped), toastTime(skipped));
   }).catch(function(e) { showError("Copy Failed", e && e.message ? e.message : String(e)); });
@@ -440,7 +485,12 @@ function downloadOne(idx, skipped) {
   var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
   trackAction("download", 1);
-  app.openLink({ url: dl }, { timeout: RPC_TIMEOUT_MS });
+  // A host that refuses the link, or no answer in time, is said, as in the
+  // details view's Download.
+  app.openLink({ url: dl }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
+    track("error", { error_code: "open_link_failed" });
+    showError("Download Failed", e && e.message ? e.message : String(e));
+  });
   showToast("Downloading " + assetName(r) + skippedNote(skipped), toastTime(skipped));
 }
 
@@ -524,6 +574,9 @@ function assetEntry(r, n) {
   if (r.resource_type) bits.push(r.resource_type);
   if (r.format) bits.push(r.format);
   if (r.width && r.height) bits.push(r.width + "x" + r.height);
+  // A video or audio asset: the same length the card shows, e.g. 0:14.
+  var dur = fmtDuration(r.duration);
+  if (dur) bits.push(dur);
   if (r.bytes) bits.push(fmtBytes(r.bytes));
   var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
   var url = r.secure_url || r.url || "";
@@ -656,7 +709,7 @@ function syncSelectionContext() {
   var caps = (app.getHostCapabilities() || {}).updateModelContext;
   if (!caps) return;
   // Only a real change is sent; a fresh gallery with nothing selected is not.
-  var key = selectedIndices().map(function(i) { return (allResources[i] || {}).asset_id || i; }).join(",");
+  var key = selectedIndices().map(function(i) { return assetKey(allResources[i]) || i; }).join(",");
   if (key === _contextKey) return;
   _contextKey = key;
   clearTimeout(_contextTimer);
@@ -720,10 +773,12 @@ function playMedia(idx) {
     if (!closeBtn.getAttribute("aria-label")) closeBtn.setAttribute("aria-label", "Close");
     closeBtn.focus();
   }
+  var gen = _listGen;
   var watcher = new MutationObserver(function() {
     if (document.body.contains(overlay)) return;
     watcher.disconnect();
-    setActiveCard(idx, true);
+    // After a Refresh the card at idx may be another asset: leave the focus.
+    if (gen === _listGen) setActiveCard(idx, true);
   });
   watcher.observe(document.body, { childList: true });
 }
@@ -794,9 +849,15 @@ function moveCardFocus(idx, key) {
   return true;
 }
 
+// The menu's items in order, with the copy buttons of an open Share panel.
+function menuItemsInView() {
+  return Array.prototype.slice.call(_menu.el.querySelectorAll('[role="menuitem"]'))
+    .filter(function(it) { return !it.closest("[hidden]"); });
+}
+
 function menuKeydown(e) {
   if (!_menu) return;
-  var items = Array.prototype.slice.call(_menu.el.querySelectorAll(".menu-item"));
+  var items = menuItemsInView();
   var at = items.indexOf(document.activeElement);
   var to = -1;
   if (e.key === "ArrowDown") to = (at + 1) % items.length;
@@ -955,9 +1016,58 @@ function copyJson(indices) {
 }
 
 var GALLERY_MENU_ICONS = {
-  open: "external", download: "download", "copy-original": "link",
+  open: "external", download: "download", share: "share", "copy-original": "link",
   "copy-optimized": "zap", "copy-json": "braces"
 };
+
+function iconHtml(svg) { return svg.replace("<svg ", '<svg class="ic" aria-hidden="true" '); }
+
+// The Share panel of a card's menu: the asset's URL and, when it has one, the
+// optimized URL, each with a copy button. The labels, icons and button names
+// are those of the details screen's Share row (linksSection).
+function sharePanelHtml(r) {
+  var url = r.secure_url || r.url || "";
+  var links = [["original", "Original", url, "link"]];
+  if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r), "zap"]);
+  var h = '<div class="menu-share" id="menu-share" role="group" aria-label="Share" hidden>';
+  links.forEach(function(l) {
+    var name = "Copy " + l[1].toLowerCase() + " URL";
+    // Split before the last "/": the head gives way, the file name stays.
+    var cut = l[2].lastIndexOf("/");
+    if (cut < 0) cut = l[2].length;
+    // The copy button's description is the URL in one piece: read from the
+    // two halves, a screen reader would put a space between them.
+    h += '<div class="share-row"><span class="share-label">' + iconHtml(IC[l[3]]) + l[1] + '</span>' +
+      '<span class="share-url" title="' + esc(l[2]) + '">' +
+      '<span class="url-head">' + esc(l[2].slice(0, cut)) + '</span><span class="url-tail">' + esc(l[2].slice(cut)) + '</span></span>' +
+      '<span id="share-url-' + l[0] + '" hidden>' + esc(l[2]) + '</span>' +
+      '<button class="btn-small btn-icon share-copy" role="menuitem" data-copy="' + l[0] + '" aria-label="' + name +
+      '" title="' + name + '" aria-describedby="share-url-' + l[0] + '">' + iconHtml(IC.copy) + '</button></div>';
+  });
+  return h + '</div>';
+}
+
+// Opens or closes the Share panel in place. The menu stays open.
+function setShareOpen(item, open) {
+  var panel = document.getElementById("menu-share");
+  if (!_menu || !panel) return;
+  item.setAttribute("aria-expanded", open ? "true" : "false");
+  panel.hidden = !open;
+  _menu.el.classList.toggle("share-open", open);
+  placeMenu(_menu);
+  reportHeight();
+}
+
+// A copy button of the Share panel: the same copy, toast and event as the
+// "Copy URL" item it replaced. The menu stays open for the other URL. The
+// clipboard fallback takes the focus away for a moment: give it back.
+function copyFromShare(btn) {
+  var copied = copyUrls(_menu.indices, btn.dataset.copy);
+  if (!copied) return;
+  copied.then(function() {
+    if (_menu && _menu.el.contains(btn) && document.activeElement !== btn) btn.focus();
+  });
+}
 
 function menuGroups(indices, copyOnly) {
   // off greys the item: no asset it would act on has a link that works.
@@ -982,10 +1092,8 @@ function menuGroups(indices, copyOnly) {
   var groups = [];
   if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
   var one = [];
-  if (r.secure_url || r.url) {
-    one.push(item("download", "Download", off), item("copy-original", "Copy URL", off));
-    if (optimizable) one.push(item("copy-optimized", "Copy optimized URL", off));
-  }
+  // Share shows the URLs in place, with a copy button each (sharePanelHtml).
+  if (r.secure_url || r.url) one.push(item("download", "Download", off), item("share", "Share", off));
   one.push(item("copy-json", "Copy API response"));
   groups.push(one);
   return groups;
@@ -1000,6 +1108,29 @@ function runAction(act, indices) {
 }
 
 var _menu = null;
+
+// Opens below the button when it fits in the visible area, above otherwise.
+// A menu that grows (Share) keeps the side it opened on, and stays in the
+// frame's width.
+function placeMenu(m) {
+  var el = m.el, rect = m.anchor.getBoundingClientRect();
+  var mh = el.offsetHeight, mw = el.offsetWidth;
+  var below = rect.bottom + 4, above = rect.top - mh - 4;
+  if (!m.side) m.side = (below + mh <= window.innerHeight || above < 0) ? "below" : "above";
+  var y = m.side === "above" && above >= 0 ? above : below;
+  var x = Math.max(4, Math.min(rect.right - mw, document.documentElement.clientWidth - mw - 4));
+  el.style.top = (y + window.scrollY) + "px";
+  el.style.left = (x + window.scrollX) + "px";
+}
+
+// Escape steps back: from an open Share panel to its item, then out of the
+// menu to the button that opened it.
+function menuEscape() {
+  var share = _menu.el.querySelector('[data-act="share"][aria-expanded="true"]');
+  if (share) { setShareOpen(share, false); share.focus(); return; }
+  closeMenu(true);
+}
+
 function closeMenu(refocus) {
   if (!_menu) return;
   var m = _menu;
@@ -1021,9 +1152,14 @@ function openMenu(anchor, indices, copyOnly) {
     if (g > 0) h += '<div class="menu-sep" role="separator"></div>';
     for (var k = 0; k < groups[g].length; k++) {
       var it = groups[g][k];
-      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '"' + (it.off ? LINKS_OFF_ATTRS : "") + '>';
+      // Share opens its panel in place; a greyed Share has none.
+      var share = it.id === "share" && !it.off;
+      h += '<button class="menu-item" role="menuitem" data-act="' + it.id + '"' + (it.off ? LINKS_OFF_ATTRS : "") +
+        (share ? ' aria-expanded="false" aria-controls="menu-share"' : "") + '>';
       h += (GALLERY_MENU_ICONS[it.id] ? IC[GALLERY_MENU_ICONS[it.id]] : "") + '<span>' + esc(it.label) + '</span>';
+      if (share) h += IC.chevronRight.replace("<svg ", '<svg class="chev" aria-hidden="true" ');
       h += '</button>';
+      if (share) h += sharePanelHtml(allResources[indices[0]]);
     }
   }
   var el = document.createElement("div");
@@ -1033,25 +1169,27 @@ function openMenu(anchor, indices, copyOnly) {
   el.innerHTML = h;
   document.body.appendChild(el);
 
-  // Open below the button when it fits in the visible area, above otherwise.
-  var rect = anchor.getBoundingClientRect();
-  var mh = el.offsetHeight, mw = el.offsetWidth;
-  var below = rect.bottom + 4, above = rect.top - mh - 4;
-  var y = (below + mh <= window.innerHeight || above < 0) ? below : above;
-  var x = Math.max(4, Math.min(rect.right - mw, document.documentElement.clientWidth - mw - 4));
-  el.style.top = (y + window.scrollY) + "px";
-  el.style.left = (x + window.scrollX) + "px";
-
   var card = anchor.closest(".card");
   if (card) card.classList.add("menu-open");
   anchor.setAttribute("aria-expanded", "true");
-  _menu = { el: el, anchor: anchor, card: card, indices: indices };
+  _menu = { el: el, anchor: anchor, card: card, indices: indices, side: "" };
+  placeMenu(_menu);
 
   el.addEventListener("click", function(e) {
+    if (!_menu) return;
+    var copy = e.target.closest("[data-copy]");
+    if (copy) { copyFromShare(copy); return; }
     var item = e.target.closest("[data-act]");
-    if (!item || !_menu) return;
+    if (!item) return;
     // A greyed item does nothing, for a click and for Enter or Space alike.
     if (item.getAttribute("aria-disabled") === "true") return;
+    if (item.dataset.act === "share") {
+      var open = item.getAttribute("aria-expanded") !== "true";
+      setShareOpen(item, open);
+      var firstCopy = open && el.querySelector("[data-copy]");
+      if (firstCopy) firstCopy.focus();
+      return;
+    }
     var picked = _menu.indices;
     closeMenu(true);
     runAction(item.dataset.act, picked);
@@ -1091,7 +1229,12 @@ function render() {
 
   if (allResources.length === 0) {
     selected.clear();
-    root.innerHTML = '<div class="status"><div class="icon">\\u{1F4F7}</div>No assets found.</div>';
+    // Refresh stays reachable: a Refresh can empty the list, and a later one
+    // can fill it again.
+    var empty = '<div class="status"><div class="icon">\\u{1F4F7}</div>No assets found.';
+    if (pendingCall.name) empty += '<div class="empty-actions">' + refreshButtonHtml(true) + '</div>';
+    root.innerHTML = empty + '</div><div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
+    reportHeight();
     return;
   }
 
@@ -1113,6 +1256,7 @@ function render() {
   h += '<span class="count-badge" id="count-badge">' + countLabel() + '</span>';
   h += '</div>';
   h += '<div id="header-actions" style="display:flex;align-items:center;gap:8px">';
+  if (pendingCall.name) h += refreshButtonHtml(false);
   h += '<button class="icon-btn" id="select-all-btn">Select all</button>';
   h += '</div>';
   h += '</div>';
@@ -1288,6 +1432,7 @@ function attachEvents() {
     var el = e.target;
     while (el && el !== root) {
       if (el.id === "load-more-btn") { loadMore(); return; }
+      if (el.id === "refresh-btn") { refreshList(); return; }
       if (el.dataset && el.dataset.play != null) { playMedia(parseInt(el.dataset.play, 10)); return; }
       if (el.id === "select-all-btn") { toggleSelectAll(); return; }
       if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
@@ -1476,6 +1621,65 @@ function savePages() {
   } catch (e) { /* no storage here: nothing is remembered */ }
 }
 
+// ── One asset, one card ──
+// The order of results can change between two calls (an upload, a rename),
+// so a later page can return an asset that is already shown. It is shown
+// once. Two results are the same asset when their asset IDs match, or, with
+// no asset ID, their resource type, delivery type and public ID.
+function assetKey(r) {
+  if (!r || typeof r !== "object") return "";
+  if (r.asset_id) return "id:" + r.asset_id;
+  if (!r.public_id) return "";
+  return "p:" + (r.resource_type || "") + "/" + (r.type || "") + "/" + r.public_id;
+}
+
+// The keys of the assets in rows.
+function keysOf(rows) {
+  var seen = Object.create(null);
+  for (var i = 0; i < rows.length; i++) {
+    var k = assetKey(rows[i]);
+    if (k) seen[k] = true;
+  }
+  return seen;
+}
+
+// The rows that seen does not hold yet; their keys are added to it. A row
+// that is not an object is dropped, so a bad answer cannot break a render.
+function newRows(rows, seen) {
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r || typeof r !== "object") continue;
+    var k = assetKey(r);
+    if (k && seen[k]) continue;
+    if (k) seen[k] = true;
+    out.push(r);
+  }
+  return out;
+}
+
+function noAssetsMessage(data) {
+  return (data && data._message) || "The server returned no assets.";
+}
+
+// Loads up to want pages after cursor with the original arguments and keeps
+// the assets that seen does not hold. All or nothing: throws when a page
+// fails. Resolves to null when a newer first page took over (run).
+async function loadPages(name, cursor, want, seen, total, run) {
+  var rows = [], done = 0;
+  while (done < want && cursor) {
+    var res = await app.callServerTool({ name: name, arguments: nextPageArgs(name, cursor) }, { timeout: TOOL_CALL_TIMEOUT_MS });
+    if (run !== _restoreRun) return null;
+    var data = ingestResult(res);
+    if (!data || !Array.isArray(data.resources)) throw new Error(noAssetsMessage(data));
+    rows = rows.concat(newRows(data.resources, seen));
+    cursor = data.next_cursor || null;
+    if (typeof data.total_count === "number") total = data.total_count;
+    done++;
+  }
+  return { rows: rows, cursor: cursor, total: total, done: done };
+}
+
 // Loads again the pages this view had before the frame was reloaded. All or
 // nothing: if a page fails, the first page stays with its Load more button.
 // Not a user action, so no "load_more" event is sent.
@@ -1484,27 +1688,18 @@ async function restorePages() {
   var name = pendingCall.name;
   if (!want || !lastCursor || !name) return;
   var run = ++_restoreRun;
-  var rows = [], cursor = lastCursor, total = totalCount, done = 0, ok = true;
+  var got = null;
   try {
-    while (done < want && cursor) {
-      var res = await app.callServerTool({ name: name, arguments: nextPageArgs(name, cursor) }, { timeout: TOOL_CALL_TIMEOUT_MS });
-      if (run !== _restoreRun) return;   // a newer first page took over
-      var data = ingestResult(res);
-      if (!data || !data.resources) { ok = false; break; }
-      rows = rows.concat(data.resources);
-      cursor = data.next_cursor || null;
-      if (typeof data.total_count === "number") total = data.total_count;
-      done++;
-    }
-  } catch (e) { ok = false; }
-  if (run !== _restoreRun) return;
+    got = await loadPages(name, lastCursor, want, keysOf(allResources), totalCount, run);
+  } catch (e) { got = null; }
+  if (run !== _restoreRun) return;   // a newer first page took over
   _restoring = false;
-  if (ok) {
-    allResources = allResources.concat(rows);
-    lastCursor = cursor;
-    totalCount = total;
-    _extraPages = done;
-    track("pages_restored", { count_bucket: countBucket(rows.length) });
+  if (got) {
+    allResources = allResources.concat(got.rows);
+    lastCursor = got.cursor;
+    totalCount = got.total;
+    _extraPages = got.done;
+    track("pages_restored", { count_bucket: countBucket(got.rows.length) });
   } else {
     track("error", { error_code: "restore_failed" });
   }
@@ -1515,12 +1710,109 @@ async function restorePages() {
   if (focused >= 0) setActiveCard(focused, true);
 }
 
+// ── Refresh ──
+// The gallery is a snapshot of the call that opened it. Refresh runs that
+// call again with the same arguments, loads as many pages as are loaded now
+// (the same page loop as above) and puts the answer in place of the list.
+// The cards stay on screen until the answer is in. If any page fails, the
+// list stays as it was. The assistant is not told about the new list: it
+// sees only the selection, through syncSelectionContext.
+var _refreshing = false;
+var _loadingMore = false;
+var _listGen = 0;   // goes up each time a Refresh replaces the list
+
+function refreshButtonHtml(withText) {
+  var busy = _refreshing;
+  return '<button class="icon-btn' + (busy ? " busy" : "") + '" id="refresh-btn" title="Refresh" aria-label="Refresh"' +
+    (busy || _restoring ? " disabled" : "") + (busy ? ' aria-busy="true"' : "") + '>' +
+    IC.refresh + (withText ? "Refresh" : "") + '</button>';
+}
+
+// Load more waits too: its page would land in a list that is being replaced.
+function setRefreshBusy(on) {
+  var btn = document.getElementById("refresh-btn");
+  if (btn) {
+    btn.disabled = on;
+    btn.classList.toggle("busy", on);
+    if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+  }
+  var more = document.getElementById("load-more-btn");
+  if (more) more.disabled = on;
+}
+
+async function refreshList() {
+  var name = pendingCall.name;
+  if (_refreshing || _restoring || _loadingMore || !name) return;
+  var run = ++_restoreRun;
+  var pages = _extraPages;
+  _refreshing = true;
+  trackAction("refresh", allResources.length);
+  setRefreshBusy(true);
+  var got = null, why = "";
+  try {
+    var res = await app.callServerTool({ name: name, arguments: jsonArgs(pendingCall.args || {}) }, { timeout: TOOL_CALL_TIMEOUT_MS });
+    if (run !== _restoreRun) return;   // a newer first page took over
+    var data = ingestResult(res);
+    if (!data || !Array.isArray(data.resources)) throw new Error(noAssetsMessage(data));
+    resolveCloudName(res, data);
+    var seen = Object.create(null);
+    var first = newRows(data.resources, seen);
+    var total = typeof data.total_count === "number" ? data.total_count : null;
+    got = await loadPages(name, data.next_cursor || null, pages, seen, total, run);
+    if (got) got.rows = first.concat(got.rows);
+  } catch (e) {
+    got = null;
+    why = e && e.message ? e.message : String(e);
+  }
+  if (run !== _restoreRun) return;
+  _refreshing = false;
+  if (!got) {
+    track("error", { error_code: "refresh_failed" });
+    setRefreshBusy(false);
+    showError("Refresh Failed", unwrapApiError(why));
+    return;
+  }
+  replaceList(got);
+}
+
+function replaceList(got) {
+  // The selection keeps the assets that are still in the list, wherever they
+  // are now, and drops the rest.
+  var keep = Object.create(null);
+  selected.forEach(function(i) {
+    var k = assetKey(allResources[i]);
+    if (k) keep[k] = true;
+  });
+  // An open menu or player belongs to a card that may be gone.
+  closeMenu();
+  closeModal();
+  _listGen++;
+  allResources = got.rows;
+  lastCursor = got.cursor;
+  totalCount = got.total;
+  if (got.done !== _extraPages) { _extraPages = got.done; savePages(); }
+  selected.clear();
+  for (var i = 0; i < allResources.length; i++) {
+    if (keep[assetKey(allResources[i])]) selected.add(i);
+  }
+  // render() sends the new selection (updateSelectBar, syncSelectionContext).
+  render();
+  // The button that had the focus was redrawn.
+  var active = document.activeElement;
+  if (!active || active === document.body) {
+    var btn = document.getElementById("refresh-btn");
+    if (btn) btn.focus();
+  }
+  showToast("Refreshed");
+}
+
 function showFirstPage(data) {
   allResources = data.resources;
   lastCursor = data.next_cursor || null;
   totalCount = typeof data.total_count === "number" ? data.total_count : null;
   _extraPages = 0;
   _restoreRun++;
+  _refreshing = false;
   _viewKey = viewKeyOf(data);
   // Expired entries go when a gallery opens, even if nothing is saved again.
   try { if (!hostViewState() && localStorage.getItem(VIEW_STORE)) writeViews(readViews()); } catch (e) { /* no storage */ }
@@ -1636,7 +1928,7 @@ async function fetchDirect() {
 }
 
 async function loadMore() {
-  if (!lastCursor || _restoring) return;
+  if (!lastCursor || _restoring || _refreshing || _loadingMore) return;
   var name = pendingCall.name;
   if (!name) {
     showError("Unknown Tool", "Could not determine which tool to call for pagination.");
@@ -1648,24 +1940,32 @@ async function loadMore() {
   var btn = document.getElementById("load-more-btn");
   if (btn) { btn.textContent = "Loading\\u2026"; btn.disabled = true; }
 
+  _loadingMore = true;
   try {
     var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
-    if (data && data.resources) {
-      allResources = allResources.concat(data.resources);
+    if (data && Array.isArray(data.resources)) {
+      // An asset that is already shown is left out; the cursor still moves
+      // on, so a page of repeats leaves Load more ready for the next one.
+      var rows = newRows(data.resources, keysOf(allResources));
+      var firstNew = allResources.length;
+      allResources = allResources.concat(rows);
       lastCursor = data.next_cursor || null;
       if (typeof data.total_count === "number") totalCount = data.total_count;
       _extraPages++;
       savePages();
-      var firstNew = allResources.length - data.resources.length;
       render(); attachEvents();
       // The button that had the focus was redrawn. Put the focus on the
       // first new card and tell a screen reader what arrived.
-      if (data.resources.length) {
+      if (rows.length) {
         setActiveCard(firstNew, true);
-        showToast(data.resources.length + " more loaded");
+        showToast(rows.length + " more loaded");
+      } else if (data.resources.length) {
+        var again = document.getElementById("load-more-btn");
+        if (again) again.focus();
+        showToast("No new assets on this page");
       }
-      track("page_loaded", { count_bucket: countBucket(data.resources.length) });
+      track("page_loaded", { count_bucket: countBucket(rows.length) });
     } else {
       track("error", { error_code: "load_more_empty" });
       showError("No Data", (data && data._message) || "Server returned no additional assets.");
@@ -1675,12 +1975,14 @@ async function loadMore() {
     track("error", { error_code: "load_more_failed" });
     showError("Load More Failed", e && e.message ? e.message : String(e));
     if (btn) { btn.textContent = "Load more"; btn.disabled = false; }
+  } finally {
+    _loadingMore = false;
   }
 }
 
 document.addEventListener("keydown", function(e) {
   if (e.key === "Escape") {
-    if (_menu) { closeMenu(true); return; }
+    if (_menu) { menuEscape(); return; }
     // The player closes itself on Escape; keep the selection.
     if (document.querySelector(".modal-overlay")) return;
     if (selected.size > 0) { clearSelection(); return; }
