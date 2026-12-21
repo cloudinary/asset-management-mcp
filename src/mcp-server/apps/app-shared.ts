@@ -269,6 +269,15 @@ var IC = {
   file:       '<svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>',
   link:       '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
   image:      '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  share:      '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+  chart:      '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
+  layers:     '<svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+  download:   '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  braces:     '<svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>',
+  zap:        '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  copy:       '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  play:       '<svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
+  external:   '<svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
 };
 `;
 
@@ -883,9 +892,15 @@ function gwThumbUrl(r, variant) {
 // CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
 // Each app sets TRACK_APP (its name) and TRACK_TOOLS (the tools that open
 // it), and keeps pendingCall and displayMode up to date.
+//
+// The event name is the path, as in Cloudinary's other clients (the video
+// player's video_player_source, the gallery widget's gallery_widget_init):
+// mcp_app_<app>_<what happened>, for example mcp_app_gallery_copy_url or
+// mcp_app_details_rendered. The warehouse keeps the path, and only the names
+// of the query fields, so anything a report must tell apart goes in the path.
 export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
-var ANALYTICS_URL = "https://analytics-api.cloudinary.com/mcp_app_event";
+var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
 var KNOWN_MODES = ["inline", "fullscreen", "pip"];
 
 function hostBucket() {
@@ -921,9 +936,12 @@ function track(event, fields) {
       cloud_name: String(TELEMETRY.cloudName || "")
     };
     for (var k in (fields || {})) p[k] = fields[k];
+    // An action is named by the action, an error by its code.
+    var what = event === "action" ? p.action : event === "error" ? "error_" + p.error_code : event;
+    var name = ("mcp_app_" + TRACK_APP.replace("asset-", "") + "_" + what).toLowerCase().replace(/[^a-z0-9_]/g, "_");
     var q = [];
     for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
-    fetch(ANALYTICS_URL + "?" + q.join("&"), {
+    fetch(ANALYTICS_URL + name + "?" + q.join("&"), {
       mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
     }).catch(function() {});
   } catch (e) { /* dropped */ }
@@ -935,7 +953,7 @@ function trackAction(action, count) {
 `;
 
 // ── CSS: The asset details view (details app, upload app's result) ────
-// Buttons, the header, the preview with its four facts and tags, the five
+// Buttons, the header, the preview with its four facts and tags, the three
 // closed rows, the More actions menu and the toast.
 export const SHARED_CSS_DETAILS = /* css */ `
 :root { --app-link: var(--cld-accent); --app-on-accent: #ffffff; }
@@ -989,6 +1007,9 @@ svg.ic {
   color: var(--app-text); font-size: 13px; font-weight: 500; white-space: nowrap;
 }
 .btn-small:hover { background: var(--app-sunken); }
+/* A button that is only an icon; its title says what it does. */
+.btn-icon { display: flex; align-items: center; justify-content: center; width: 32px; padding: 0; flex: none; }
+.btn-icon svg.ic { width: 16px; height: 16px; }
 
 /* ── Preview and facts ── */
 .top { display: flex; flex-wrap: wrap; gap: var(--cld-sp-lg); }
@@ -1035,8 +1056,9 @@ video.preview-media { background: #000; }
   color: var(--app-text); display: flex; align-items: center; gap: var(--cld-sp-sm);
   text-align: left;
 }
-.row-btn svg.ic { width: 16px; height: 16px; transition: transform 0.15s; }
-.row-btn[aria-expanded="true"] svg.ic { transform: rotate(90deg); }
+.row-btn > svg.ic { width: 16px; height: 16px; transition: transform 0.15s; }
+.row-btn[aria-expanded="true"] > svg.ic { transform: rotate(90deg); }
+.row-icon { display: flex; color: var(--app-text2); }
 .row-title { font-weight: 600; flex: 1 1 auto; }
 .row-sum { color: var(--app-text2); font-size: 13px; text-align: right; }
 .panel { padding: 0 4px var(--cld-sp-md) 32px; }
@@ -1046,24 +1068,33 @@ video.preview-media { background: #000; }
 .kv-row dd { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .kv-row dd.with-action {
   display: flex; align-items: center; justify-content: flex-end;
-  gap: var(--cld-sp-xs); flex-wrap: wrap; flex: none;
+  gap: var(--cld-sp-md); flex-wrap: wrap; flex: none;
 }
 .kv-row.code { align-items: center; }
 .kv-row.code dt { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-.link-row {
-  display: grid; grid-template-columns: 88px minmax(0, 1fr) auto;
-  grid-template-areas: "label url copy";
-  gap: var(--cld-sp-sm); align-items: center; padding: var(--cld-sp-xs) 0;
+/* One grid for all the link rows: the label column is as wide as the longest
+   label, and the gap on both sides of the URL is the same. The URL stays on
+   one line; its full text is in the title and in the Copy button. */
+.links {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: var(--cld-sp-md); row-gap: var(--cld-sp-sm);
+  align-items: center; padding: var(--cld-sp-xs) 0;
 }
-.link-row .label { grid-area: label; color: var(--app-text2); }
-.link-row a { grid-area: url; overflow-wrap: anywhere; }
-.link-row button { grid-area: copy; }
+.link-row { display: contents; }
+.link-row .label { color: var(--app-text2); display: flex; align-items: center; gap: var(--cld-sp-sm); }
+.link-row .label svg.ic { width: 16px; height: 16px; }
+.link-row a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A narrow frame: the URL gets its own line under the label and button. */
 @media (max-width: 520px) {
+  .links { display: block; padding: 0; }
   .link-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "label copy" "url url";
+    gap: var(--cld-sp-sm); align-items: center; padding: var(--cld-sp-xs) 0;
   }
+  .link-row .label { grid-area: label; }
+  .link-row a { grid-area: url; white-space: normal; overflow-wrap: anywhere; }
+  .link-row button { grid-area: copy; }
 }
 .swatches { display: flex; flex-wrap: wrap; gap: var(--cld-sp-sm); padding-top: var(--cld-sp-xs); }
 .swatch { display: flex; align-items: center; gap: var(--cld-sp-xs); font-size: 13px; }
@@ -1073,14 +1104,6 @@ video.preview-media { background: #000; }
 }
 .swatch-share { color: var(--app-text2); }
 .more-row { padding-top: var(--cld-sp-xs); }
-.json-actions { display: flex; justify-content: flex-end; padding-top: var(--cld-sp-xs); }
-.json {
-  margin-top: var(--cld-sp-xs); padding: var(--cld-sp-sm); border-radius: var(--cld-radius);
-  background: var(--app-sunken); color: var(--app-text); overflow: auto; max-height: 420px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px; line-height: 1.5; white-space: pre;
-}
-
 /* ── More actions menu ── */
 .menu {
   position: absolute; z-index: 1000; min-width: 200px;
@@ -1089,10 +1112,11 @@ video.preview-media { background: #000; }
   box-shadow: 0 8px 28px rgba(0,0,0,0.25);
 }
 .menu-item {
-  display: flex; align-items: center; width: 100%; padding: 8px 12px;
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px;
   border: 0; background: none; border-radius: var(--cld-radius-sm);
   color: var(--app-text); text-align: left; white-space: nowrap;
 }
+.menu-item svg.ic { width: 16px; height: 16px; color: var(--app-text2); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
 /* A link action on an asset that needs an access token. aria-disabled, not
  * disabled, so the keyboard and a screen reader still reach the reason. */
@@ -1378,60 +1402,20 @@ function linksSection(r) {
   if (linksRestricted(r)) {
     return { summary: "Restricted", body: '<p class="links-off">' + esc(LINKS_OFF_REASON) + '</p>' };
   }
-  var links = [["original", "Original", url]];
-  if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r)]);
-  if (r.playback_url) links.push(["playback", "Playback", r.playback_url]);
+  // The same icons as the matching items of the More actions menu.
+  var links = [["original", "Original", url, "link"]];
+  if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r), "zap"]);
+  if (r.playback_url) links.push(["playback", "Playback", r.playback_url, "play"]);
   var body = "";
   links.forEach(function(l) {
-    body += '<div class="link-row"><span class="label">' + l[1] + '</span>' +
-      '<a href="' + esc(l[2]) + '" data-open-link target="_blank" rel="noopener">' + esc(l[2]) + '</a>' +
-      '<button class="btn-small" data-copy="' + l[0] + '" aria-label="Copy ' + l[1].toLowerCase() + ' URL">Copy</button></div>';
+    body += '<div class="link-row"><span class="label">' + icon(IC[l[3]]) + l[1] + '</span>' +
+      '<a href="' + esc(l[2]) + '" title="' + esc(l[2]) + '" data-open-link target="_blank" rel="noopener">' + esc(l[2]) + '</a>' +
+      '<button class="btn-small btn-icon" data-copy="' + l[0] + '" aria-label="Copy ' + l[1].toLowerCase() + ' URL" title="Copy ' + l[1].toLowerCase() + ' URL">' + icon(IC.copy) + '</button></div>';
   });
   var names = links.map(function(l, i) { return i ? l[1].toLowerCase() : l[1]; });
   var summary = names.length === 1 ? names[0]
     : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
-  return { summary: summary, body: body };
-}
-
-function assetInfoRows(r) {
-  var lu = r.last_updated && typeof r.last_updated === "object" ? r.last_updated : {};
-  var rows = [
-    ["Asset ID", r.asset_id],
-    ["Format", String(r.format || "").toUpperCase()],
-    ["Resource type", r.resource_type],
-    ["Delivery type", r.type],
-    ["Dimensions", r.width && r.height ? r.width + " \\u00d7 " + r.height : ""],
-    ["Duration", r.duration ? fmtDuration(r.duration) + " (" + Number(r.duration).toFixed(2) + " s)" : ""],
-    ["Size", r.bytes ? fmtBytes(r.bytes) + " (" + Number(r.bytes).toLocaleString("en-US") + " bytes)" : ""],
-    ["Version", r.version],
-    ["Version ID", r.version_id],
-    ["Access mode", r.access_mode],
-    ["Last updated", fmtDate(lu.updated_at)],
-    ["Uploaded", fmtDate(r.uploaded_at)],
-    ["Filename", r.filename],
-    ["Original filename", r.original_filename],
-    ["Status", r.status],
-    ["Substatus", r.substatus],
-    ["Subtype", r.resource_subtype],
-    ["Pages", r.pages],
-    ["Pixels", r.pixels ? Number(r.pixels).toLocaleString("en-US") : ""],
-    ["Bit rate", r.bit_rate ? Math.round(r.bit_rate / 1000) + " kbps" : ""],
-    ["Animated", r.animated != null ? String(r.animated) : ""],
-    ["Placeholder", r.placeholder != null ? String(r.placeholder) : ""],
-    ["Backup", r.backup != null ? String(r.backup) : ""],
-    ["Backup size", r.backup_bytes ? fmtBytes(r.backup_bytes) : ""],
-    ["Illustration score", r.illustration_score],
-    ["Semi-transparent", r.semi_transparent != null ? String(r.semi_transparent) : ""],
-    ["Grayscale", r.grayscale != null ? String(r.grayscale) : ""],
-    ["ETag", r.etag],
-  ];
-  // The other "last updated" dates: tags, context, metadata and so on.
-  Object.keys(lu).forEach(function(k) {
-    if (k === "updated_at") return;
-    var label = k.replace(/_at$/, "").replace(/_/g, " ");
-    rows.push([label.charAt(0).toUpperCase() + label.slice(1), fmtDate(lu[k])]);
-  });
-  return rows;
+  return { summary: summary, body: '<div class="links">' + body + '</div>' };
 }
 
 function plainValue(v) {
@@ -1440,65 +1424,11 @@ function plainValue(v) {
   return v == null ? "" : String(v);
 }
 
-function objectRows(obj) {
-  if (!obj || typeof obj !== "object") return [];
-  return Object.keys(obj).map(function(k) { return [prettyKey(k), plainValue(obj[k])]; });
-}
-
-function contextRows(ctx) {
-  if (!ctx || typeof ctx !== "object") return [];
-  var pairs = ctx.custom && typeof ctx.custom === "object" ? ctx.custom : ctx;
-  var names = { alt: "Alt text", caption: "Caption" };
-  return Object.keys(pairs).map(function(k) { return [names[k] || prettyKey(k), plainValue(pairs[k])]; });
-}
-
-function audioRows(r) {
-  var a = r.audio || (r.video_metadata && r.video_metadata.audio) || {};
-  var ch = a.channels || r.channels || "";
-  var layout = a.channel_layout || r.channel_layout || "";
-  var bitRate = a.bit_rate || r.audio_bit_rate || "";
-  var freq = a.frequency || r.audio_frequency || "";
-  return [
-    ["Codec", a.codec || r.audio_codec || ""],
-    ["Bit rate", bitRate ? Math.round(Number(bitRate) / 1000) + " kbps" : ""],
-    ["Frequency", freq ? Number(freq).toLocaleString("en-US") + " Hz" : ""],
-    ["Channels", layout ? ch + " (" + layout + ")" : ch],
-  ];
-}
-
-function videoRows(r) {
-  var v = r.video || (r.video_metadata && r.video_metadata.video) || {};
-  var vbr = v.bit_rate || r.video_bit_rate || "";
-  return [
-    ["Codec", v.codec || r.codec || ""],
-    ["Profile", v.profile || r.profile || ""],
-    ["Level", v.level || r.level || ""],
-    ["Pixel format", v.pix_format || r.pix_format || ""],
-    ["Bit rate", vbr ? Math.round(Number(vbr) / 1000) + " kbps" : ""],
-    ["Aspect ratio", v.dar || r.dar || ""],
-    ["Time base", v.time_base || r.time_base || ""],
-    ["Frame rate", r.frame_rate ? r.frame_rate + " fps" : ""],
-    ["Frames", r.nb_frames],
-    ["Rotation", r.rotation ? r.rotation + "\\u00b0" : ""],
-  ];
-}
-
 function sectionFrom(groups, summaryOf) {
   var count = 0, body = "";
   groups.forEach(function(g) { count += g.count; body += g.html; });
   if (!count) return null;
   return { summary: summaryOf(count), body: body };
-}
-
-function metadataSection(r) {
-  return sectionFrom([
-    group("Asset info", assetInfoRows(r)),
-    group("Context", contextRows(r.context)),
-    group("Structured metadata", objectRows(r.metadata)),
-    group("Embedded in the file", objectRows(r.image_metadata || r.media_metadata)),
-    group("Audio", audioRows(r)),
-    group("Video", videoRows(r)),
-  ], function(n) { return plural(n, "field"); });
 }
 
 function swatchesHtml(list) {
@@ -1602,7 +1532,7 @@ function summarize(bits) {
 }
 
 function openButton(url, what) {
-  return url ? '<button class="btn-small" data-open-url="' + esc(url) + '" aria-label="Open ' + esc(what) + '">Open</button>' : "";
+  return url ? '<button class="btn-small btn-icon" data-open-url="' + esc(url) + '" aria-label="Open ' + esc(what) + '" title="Open in the browser">' + icon(IC.external) + '</button>' : "";
 }
 
 function derivedRow(d) {
@@ -1678,20 +1608,10 @@ function versionsSection(r) {
   return sectionFrom(groups, function() { return summarize(bits); });
 }
 
-function jsonSection(r) {
-  return {
-    summary: plural(Object.keys(r).length, "field"),
-    body: '<div class="json-actions"><button class="btn-small" data-copy="json">Copy JSON</button></div>' +
-      '<pre class="json" tabindex="0" aria-label="Asset JSON">' + esc(JSON.stringify(r, null, 2)) + '</pre>',
-  };
-}
-
 var SECTIONS = [
-  { id: "links", title: "Links", build: linksSection },
-  { id: "metadata", title: "Metadata", build: metadataSection },
-  { id: "analysis", title: "Analysis", build: analysisSection },
-  { id: "versions", title: "Versions and derived assets", build: versionsSection },
-  { id: "json", title: "JSON", build: jsonSection },
+  { id: "links", title: "Share", icon: "share", build: linksSection },
+  { id: "analysis", title: "Analysis", icon: "chart", build: analysisSection },
+  { id: "versions", title: "Versions and derived assets", icon: "layers", build: versionsSection },
 ];
 
 function rowsHtml(r) {
@@ -1701,7 +1621,7 @@ function rowsHtml(r) {
     if (!built) return;
     h += '<div class="row" data-section="' + s.id + '">';
     h += '<h2><button class="row-btn" id="row-' + s.id + '" aria-expanded="false" aria-controls="panel-' + s.id + '">';
-    h += icon(IC.chevronRight) + '<span class="row-title">' + esc(s.title) + '</span>';
+    h += icon(IC.chevronRight) + '<span class="row-icon">' + icon(IC[s.icon]) + '</span><span class="row-title">' + esc(s.title) + '</span>';
     if (built.summary) h += '<span class="row-sum">' + esc(built.summary) + '</span>';
     h += '</button></h2>';
     h += '<div class="panel" id="panel-' + s.id + '" role="region" aria-labelledby="row-' + s.id + '" hidden>' + built.body + '</div>';
@@ -1800,7 +1720,7 @@ function runAction(act, anchor) {
     openLink(dl);
     showToast("Downloading " + assetName(r), anchor);
   } else if (act === "json") {
-    copyAndSay(JSON.stringify(r, null, 2), "JSON copied", "copy_json", anchor);
+    copyAndSay(JSON.stringify(r, null, 2), "API response copied", "copy_json", anchor);
   }
 }
 
@@ -1808,6 +1728,7 @@ function runAction(act, anchor) {
 // Only actions that run right away and change nothing. Same keys as the
 // gallery's menu: arrows, Home and End move, Escape and Tab close it.
 var _menu = null;
+var MENU_ICONS = { original: "link", optimized: "zap", download: "download", json: "braces" };
 function menuItems(r) {
   var items = [];
   if (assetUrl(r)) {
@@ -1817,7 +1738,7 @@ function menuItems(r) {
     if (canOptimize(r)) items.push(["optimized", "Copy optimized URL", off]);
     items.push(["download", "Download", off]);
   }
-  items.push(["json", "Copy JSON"]);
+  items.push(["json", "Copy API response"]);
   return items;
 }
 
@@ -1838,7 +1759,7 @@ function openMenu(anchor, focusLast) {
   el.setAttribute("role", "menu");
   el.setAttribute("aria-label", "More actions");
   el.innerHTML = menuItems(current).map(function(it) {
-    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '"' + (it[2] ? LINKS_OFF_ATTRS : "") + '>' + esc(it[1]) + '</button>';
+    return '<button class="menu-item" role="menuitem" data-act="' + it[0] + '"' + (it[2] ? LINKS_OFF_ATTRS : "") + '>' + icon(IC[MENU_ICONS[it[0]]]) + '<span>' + esc(it[1]) + '</span></button>';
   }).join("");
   document.body.appendChild(el);
   var rect = anchor.getBoundingClientRect();

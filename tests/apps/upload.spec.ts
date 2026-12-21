@@ -17,7 +17,8 @@ declare global {
   }
 }
 
-const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+// The event name is the path: mcp_app_<app>_<what happened>.
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_upload_";
 const UPLOAD_TOOL = "upload-asset";
 const SIGN_TOOL = "get-signed-thumbnails";
 
@@ -63,7 +64,8 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    return Object.fromEntries(new URL(u).searchParams);
+    const url = new URL(u);
+    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
   });
 }
 
@@ -214,9 +216,9 @@ test("reports a larger height when a row opens and the smaller one again when it
   };
   await expect.poll(reported).toBeGreaterThan(200);
   const closed = await reported();
-  await app.locator("#row-metadata").click();
+  await app.locator("#row-links").click();
   await expect.poll(reported).toBeGreaterThan(closed + 50);
-  await app.locator("#row-metadata").click();
+  await app.locator("#row-links").click();
   await expect.poll(reported).toBe(closed);
 });
 
@@ -251,7 +253,7 @@ test.describe("Usage analytics", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const app = await openUpload(page);
     await expect(app.locator(".done-status")).toBeVisible();
-    await app.locator("#row-metadata").click();
+    await app.locator("#row-links").click();
     await app.getByRole("button", { name: "More actions" }).click();
     await app.getByRole("menuitem", { name: "Copy URL", exact: true }).click();
     await app.getByRole("button", { name: "Open in Console" }).click();

@@ -16,9 +16,10 @@ declare global {
   }
 }
 
-const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+// The event name is the path: mcp_app_<app>_<what happened>.
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_details_";
 const SIGN_TOOL = "get-signed-thumbnails";
-const ROWS = ["links", "metadata", "analysis", "versions", "json"];
+const ROWS = ["links", "analysis", "versions"];
 
 // Nothing may leave the machine. A test that serves a signed preview routes
 // that one host itself; page routes run before this one.
@@ -54,7 +55,8 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    return Object.fromEntries(new URL(u).searchParams);
+    const url = new URL(u);
+    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
   });
 }
 
@@ -101,18 +103,18 @@ test.describe("Rows", () => {
     await expect.poll(reported).toBeGreaterThan(200);
     const closed = await reported();
 
-    await row(app, "metadata").click();
+    await row(app, "analysis").click();
     await expect.poll(reported).toBeGreaterThan(closed + 100);
 
     // The host has grown the frame by now; the app must still report the smaller height.
-    await row(app, "metadata").click();
+    await row(app, "analysis").click();
     await expect.poll(reported).toBe(closed);
   });
 
   test("closed by default, one open at a time, with real summaries", async ({ page }) => {
     const app = await openDetails(page);
     await expect(app.locator(".row-btn .row-title")).toHaveText([
-      "Links", "Metadata", "Analysis", "Versions and derived assets", "JSON",
+      "Share", "Analysis", "Versions and derived assets",
     ]);
     for (const id of ROWS) {
       await expect(row(app, id)).toHaveAttribute("aria-expanded", "false");
@@ -120,23 +122,21 @@ test.describe("Rows", () => {
     }
     await expect(app.locator(".row-sum")).toHaveText([
       "Original and optimized",
-      "23 fields",
       "Quality 0.92, 5 colors, +3 more",
       "3 versions, 4 derived",
-      `${Object.keys(DETAILS.rich).length} fields`,
     ]);
+    // The rows that were removed stay removed.
+    await expect(app.locator("#row-metadata")).toHaveCount(0);
+    await expect(app.locator("#row-json")).toHaveCount(0);
 
-    await row(app, "metadata").click();
-    await expect(row(app, "metadata")).toHaveAttribute("aria-expanded", "true");
-    await expect(panel(app, "metadata")).toBeVisible();
-    // The count in the summary is the rows the panel shows.
-    await expect(panel(app, "metadata").locator(".kv-row")).toHaveCount(23);
-    await expect(panel(app, "metadata")).toContainText("Oak board on a linen cloth");
+    await row(app, "analysis").click();
+    await expect(row(app, "analysis")).toHaveAttribute("aria-expanded", "true");
+    await expect(panel(app, "analysis")).toBeVisible();
 
     await row(app, "versions").click();
     await expect(row(app, "versions")).toHaveAttribute("aria-expanded", "true");
-    await expect(row(app, "metadata")).toHaveAttribute("aria-expanded", "false");
-    await expect(panel(app, "metadata")).toBeHidden();
+    await expect(row(app, "analysis")).toHaveAttribute("aria-expanded", "false");
+    await expect(panel(app, "analysis")).toBeHidden();
     await expect(panel(app, "versions").locator(".kv-row")).toHaveCount(3 + 4);
 
     // A second click closes it; then every row is closed.
@@ -146,12 +146,12 @@ test.describe("Rows", () => {
 
   test("a group with no data has no row", async ({ page }) => {
     const app = await openDetails(page, DETAILS.plain);
-    await expect(app.locator(".row-btn .row-title")).toHaveText(["Links", "Metadata", "JSON"]);
+    await expect(app.locator(".row-btn .row-title")).toHaveText(["Share"]);
     await expect(row(app, "analysis")).toHaveCount(0);
     await expect(row(app, "versions")).toHaveCount(0);
   });
 
-  test("Links: each URL has its own Copy button, and an authenticated asset has no optimized URL", async ({ page, context }) => {
+  test("Share: each URL has its own Copy button, and an authenticated asset has no optimized URL", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const app = await openDetails(page);
     await row(app, "links").click();
@@ -182,7 +182,7 @@ test.describe("More actions menu", () => {
 
     await app.getByRole("button", { name: "More actions" }).click();
     await expect(app.getByRole("menu", { name: "More actions" }).getByRole("menuitem"))
-      .toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy JSON"]);
+      .toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy API response"]);
     await page.keyboard.press("Escape");
 
     await openMenuItem(app, "Copy URL");
@@ -193,8 +193,8 @@ test.describe("More actions menu", () => {
     await expect(app.getByRole("status")).toHaveText("Optimized URL copied");
     expect(await clipboard()).toContain(`/image/upload/f_auto,q_auto/v${asset.version}/`);
 
-    await openMenuItem(app, "Copy JSON");
-    await expect(app.getByRole("status")).toHaveText("JSON copied");
+    await openMenuItem(app, "Copy API response");
+    await expect(app.getByRole("status")).toHaveText("API response copied");
     expect(JSON.parse(await clipboard()).asset_id).toBe(asset.asset_id);
 
     await openMenuItem(app, "Download");
@@ -210,7 +210,7 @@ test.describe("More actions menu", () => {
   test("an authenticated asset has no Copy optimized URL", async ({ page }) => {
     const app = await openDetails(page, DETAILS.signed);
     await app.getByRole("button", { name: "More actions" }).click();
-    await expect(app.getByRole("menuitem")).toHaveText(["Copy URL", "Download", "Copy JSON"]);
+    await expect(app.getByRole("menuitem")).toHaveText(["Copy URL", "Download", "Copy API response"]);
   });
 });
 
@@ -241,7 +241,7 @@ test.describe("Restricted assets", () => {
     const more = app.getByRole("button", { name: "More actions" });
     await more.click();
     const menu = app.getByRole("menu", { name: "More actions" });
-    await expect(menu.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy JSON"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy API response"]);
     for (const name of ["Copy URL", "Copy optimized URL", "Download"]) {
       const item = menu.getByRole("menuitem", { name, exact: true });
       await expect(item).toHaveAttribute("aria-disabled", "true");
@@ -254,10 +254,10 @@ test.describe("Restricted assets", () => {
     await expect(menu).toBeVisible();
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
     await expect(app.locator("#details-toast")).toHaveText("");
-    await expect(menu.getByRole("menuitem", { name: "Copy JSON" })).not.toHaveAttribute("aria-disabled");
+    await expect(menu.getByRole("menuitem", { name: "Copy API response" })).not.toHaveAttribute("aria-disabled");
     await page.keyboard.press("Escape");
 
-    // The Links row offers no URL that would fail.
+    // The Share row offers no URL that would fail.
     await app.locator("#row-links").click();
     await expect(app.locator("#panel-links")).toHaveText(reason);
     await expect(app.locator("#panel-links a, #panel-links button")).toHaveCount(0);
@@ -270,7 +270,7 @@ test.describe("Restricted assets", () => {
     // A public asset keeps every action and its links.
     const open = await openDetails(page, DETAILS.plain);
     await open.getByRole("button", { name: "More actions" }).click();
-    await expect(open.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy JSON"]);
+    await expect(open.getByRole("menuitem")).toHaveText(["Copy URL", "Copy optimized URL", "Download", "Copy API response"]);
     await expect(open.locator('.menu [aria-disabled="true"]')).toHaveCount(0);
     await expect(open.locator("#links-off-reason")).toHaveCount(0);
   });
@@ -381,12 +381,12 @@ test("keyboard: Tab to the rows, arrows between them, Enter and Space toggle; th
   await page.keyboard.press("Enter");
   await expect(row(app, "links")).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("ArrowDown");
-  await expect(row(app, "metadata")).toBeFocused();
+  await expect(row(app, "analysis")).toBeFocused();
   await page.keyboard.press(" ");
-  await expect(row(app, "metadata")).toHaveAttribute("aria-expanded", "true");
+  await expect(row(app, "analysis")).toHaveAttribute("aria-expanded", "true");
   await expect(row(app, "links")).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("End");
-  await expect(row(app, "json")).toBeFocused();
+  await expect(row(app, "versions")).toBeFocused();
   await page.keyboard.press("Home");
   await expect(row(app, "links")).toBeFocused();
 
@@ -450,7 +450,7 @@ test.describe("Usage analytics", () => {
     await openMenuItem(app, "Copy URL");
     await openMenuItem(app, "Copy optimized URL");
     await openMenuItem(app, "Download");
-    await openMenuItem(app, "Copy JSON");
+    await openMenuItem(app, "Copy API response");
     await app.getByRole("button", { name: "Open in Console" }).click();
     await expect.poll(() => actionsAndErrors(page)).toEqual([
       "section_opened", "copy_url", "copy_optimized_url", "download", "copy_json", "open_in_console",

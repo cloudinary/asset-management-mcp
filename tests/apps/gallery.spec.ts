@@ -15,7 +15,8 @@ declare global {
   }
 }
 
-const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_event?";
+// The event name is the path: mcp_app_<app>_<what happened>.
+const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_gallery_";
 
 // Nothing may leave the machine: not an analytics event, not a request to
 // Cloudinary. The host page stubs analytics; this catches anything it misses.
@@ -46,7 +47,8 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    return Object.fromEntries(new URL(u).searchParams);
+    const url = new URL(u);
+    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
   });
 }
 
@@ -208,7 +210,7 @@ test.describe("An asset that needs an access token", () => {
     const app = await openGallery(page, embargo);
     let menu = await openMenu(app, "Embargoed lookbook");
     await expect(menu.getByRole("menuitem")).toHaveText(
-      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy JSON"]);
+      ["Open in Console", "Download", "Copy URL", "Copy optimized URL", "Copy API response"]);
     for (const name of ["Download", "Copy URL", "Copy optimized URL"]) {
       const item = menu.getByRole("menuitem", { name, exact: true });
       await expect(item).toHaveAttribute("aria-disabled", "true");
@@ -223,7 +225,7 @@ test.describe("An asset that needs an access token", () => {
     await expect(menu).toBeVisible();
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
     await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("");
-    for (const name of ["Open in Console", "Copy JSON"]) {
+    for (const name of ["Open in Console", "Copy API response"]) {
       await expect(menu.getByRole("menuitem", { name })).not.toHaveAttribute("aria-disabled");
     }
     // Arrow keys pass over a greyed item like any other.
@@ -269,7 +271,7 @@ test.describe("An asset that needs an access token", () => {
     let menu = await copyMenu();
     await expect(menu.getByRole("menuitem", { name: "Original URLs" })).toHaveAttribute("aria-disabled", "true");
     await expect(menu.getByRole("menuitem", { name: "Optimized URLs" })).toHaveAccessibleDescription(REASON);
-    await expect(menu.getByRole("menuitem", { name: "JSON" })).not.toHaveAttribute("aria-disabled");
+    await expect(menu.getByRole("menuitem", { name: "API response" })).not.toHaveAttribute("aria-disabled");
     await menu.getByRole("menuitem", { name: "Original URLs" }).click({ force: true });
     await expect(toast).toHaveText("");
     await page.keyboard.press("Escape");
@@ -423,6 +425,10 @@ test.describe("Usage analytics", () => {
     await expect(app.locator("#gallery-grid .card")).toHaveCount(30);
     await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["action"]))
       .toEqual(expect.arrayContaining(["select_all", "load_more"]));
+    // The path names the event, as Cloudinary's other clients do.
+    expect((await analyticsEvents(page)).map((e) => e["_name"])).toEqual(expect.arrayContaining([
+      "mcp_app_gallery_rendered", "mcp_app_gallery_select_all", "mcp_app_gallery_load_more",
+    ]));
 
     const events = await analyticsEvents(page);
     for (const event of events) {
