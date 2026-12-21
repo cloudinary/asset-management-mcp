@@ -34,5 +34,6 @@ ${uploadGuidance}
 - Finding: search-assets is the main entry point (tags, folder, format, metadata, dates) and returns the asset_id and public_id other tools need. visual-search-assets finds images by a text description or a similar image. list-images, list-videos and list-files are for plain listing.
 - Identifiers: get-asset-details, asset-update and delete-asset take asset_id; manage-asset-tags, asset-rename and transform-asset take public_id.
 - Transforming: transform-asset creates derived versions (resize, crop, format, effects). Call get-tx-reference once per session first for valid syntax.
+- Interactive views: on a host that supports MCP Apps, list-images, list-videos, list-files, search-assets, get-asset-details and upload-asset can show their result to the user in an interactive view. When the view is shown, do not repeat the result in your reply: no markdown images, no image links and no list of the assets. Reply with one short sentence. On a host without that view, present the result as usual.
 - Overwrites: upload-asset replaces an existing public_id by default, and delete-asset is permanent. Confirm with the user first.
 - Docs: https://cloudinary.com/documentation/llms.txt indexes all Cloudinary docs; append .md to a documentation URL for Markdown.`;

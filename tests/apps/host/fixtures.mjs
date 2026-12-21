@@ -318,8 +318,44 @@ function withOrigin(a, origin) {
   return { ...a, secure_url: origin + a.secure_url };
 }
 
+// ── ZIP download of several assets ─────────────────────────────────
+// The server's three answers (archive-download.ts), picked by what is in the
+// selection so a test chooses one by what it selects.
+export const ARCHIVE_TOOL = "get-archive-download";
+export const ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
+// A signed link: the kind of text that must stay out of the chat and the clipboard.
+export const ARCHIVE_SIGNED_URL =
+  `https://api.cloudinary.com/v1_1/${CLOUD}/all/generate_archive?mode=download&signature=test-signature&api_key=test-key`;
+export const ARCHIVE_STORED_ID = "mcp-gallery-archive-1767225600000.zip";
+// Selecting this asset stands for an account that does not deliver ZIP files.
+export const ARCHIVE_BLOCKED_BY = `${CATALOG_TAG}/linen-tote-bag`;
+// Selecting this one stands for a ZIP that had to be stored in the account.
+export const ARCHIVE_STORED_BY = `${CATALOG_TAG}/spring-price-list.csv`;
+// And this one for a server that fails.
+export const ARCHIVE_FAILS_BY = `${CATALOG_TAG}/store-jingle`;
+
+function mockArchiveDownload(args) {
+  const ids = (args.assets || []).map((a) => a.public_id);
+  const answer = (body, url) => ({
+    content: [{ type: "text", text: JSON.stringify(body) }],
+    ...(url ? { _meta: { [ARCHIVE_URL_KEY]: url } } : {}),
+  });
+  if (ids.includes(ARCHIVE_FAILS_BY)) {
+    return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { message: "Archive is too large" } }) }] };
+  }
+  if (ids.includes(ARCHIVE_BLOCKED_BY)) return answer({ status: "blocked", stored_public_id: ARCHIVE_STORED_ID });
+  if (ids.includes(ARCHIVE_STORED_BY)) {
+    return answer(
+      { status: "stored", stored_public_id: ARCHIVE_STORED_ID },
+      `https://res.cloudinary.com/${CLOUD}/raw/upload/v1767225600/${ARCHIVE_STORED_ID}`,
+    );
+  }
+  return answer({ status: "download" }, ARCHIVE_SIGNED_URL);
+}
+
 /** Answers a tools/call the way the server would, from the fixtures. */
 export function mockToolCall(name, args, origin) {
+  if (name === ARCHIVE_TOOL) return mockArchiveDownload(args);
   if (name === "search-folders") return searchFolders(args);
   if (name === "upload-asset") return mockUpload(args, origin);
   if (name === "get-asset-details") {

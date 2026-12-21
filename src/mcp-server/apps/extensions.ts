@@ -80,6 +80,14 @@ const APP_SPECS: readonly AppSpec[] = [
   },
 ];
 
+// The tools whose result an enabled app shows to the user.
+export function appToolNames(enabledApps: ReadonlySet<McpApp>): Set<string> {
+  return new Set(
+    APP_SPECS.filter((spec) => enabledApps.has(spec.app))
+      .flatMap((spec) => spec.tools.map(({ tool }) => tool)),
+  );
+}
+
 function appResourceContent(
   uri: URL,
   html: string,

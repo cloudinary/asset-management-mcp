@@ -9,7 +9,9 @@ import { formatResult } from "./tools.js";
 import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
-import { registerAppResources } from "./apps/extensions.js";
+import { tool$getArchiveDownload } from "./apps/archive-download.js";
+import { appToolNames, registerAppResources } from "./apps/extensions.js";
+import { attachAppShownHint } from "./apps/ui-hint.js";
 import { tool$getSignedThumbnails } from "./apps/signed-thumbnails.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
@@ -33,8 +35,19 @@ export function registerMCPExtensions(
     register.tool(tool$getSignedThumbnails);
   }
 
-  // Serve the Cloudinary skills
+  // App-only tool behind the gallery's Download button for several assets.
+  // Registered in both modes: with an API secret it signs a download link
+  // that stores nothing, without one it stores the ZIP and checks that the
+  // account delivers it.
+  if (enabledApps.has("asset-gallery")) {
+    register.tool(tool$getArchiveDownload);
+  }
+
   if (server) {
+    // Tell the model when an app already shows a tool result to the user.
+    attachAppShownHint(server, appToolNames(enabledApps));
+
+    // Serve the Cloudinary skills
     attachSkills(server, loadBundledSkills);
   }
 

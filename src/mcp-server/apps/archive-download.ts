@@ -1,0 +1,262 @@
+/*
+ * App-only tool behind the asset gallery's Download button when several
+ * assets are selected: it answers with one link that downloads them as a ZIP.
+ *
+ * Why not a stored ZIP and its delivery URL: a free account does not deliver
+ * ZIP files from res.cloudinary.com unless "Allow delivery of PDF and ZIP
+ * files" is on in the Console's Security settings (the URL answers 401,
+ * x-cld-error "Untrusted File Access"), and every download would leave a ZIP
+ * in the account. See
+ * https://cloudinary.com/documentation/image_delivery_options and
+ * https://cloudinary.com/documentation/generate_archives.
+ *
+ * Three ways to answer, best first:
+ * 1. "download": a signed link to generate_archive with mode=download (what
+ *    the SDKs' download_zip_url builds). Cloudinary builds the ZIP when the
+ *    link is opened and stores nothing. Needs the API secret, so local mode
+ *    only, and the link has to fit in a URL.
+ * 2. "stored" with a signed link: the selection is too long for a URL, so the
+ *    ZIP is stored in the account and the link is a signed API download of
+ *    it. Local mode only.
+ * 3. "stored" or "blocked", no secret (hosted mode, OAuth): the ZIP is stored
+ *    and the server checks that its delivery URL answers. If it does not, the
+ *    result says "blocked" and carries no link.
+ *
+ * A signed link works like a short-lived key, so it travels in the result's
+ * _meta, never in its content: the model can read content.
+ */
+
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { assetsGenerateArchive } from "../../funcs/assetsGenerateArchive.js";
+import { serverURLFromOptions } from "../../lib/config.js";
+import type { ToolDefinition } from "../tools.js";
+import { signingCredentials } from "./signed-thumbnails.js";
+
+export const ARCHIVE_DOWNLOAD_TOOL = "get-archive-download";
+
+/** Where the link is in the tool result's _meta. */
+export const ARCHIVE_URL_META_KEY = "cloudinary/archiveUrl";
+
+// The API's limit of assets in one archive.
+const MAX_ASSETS = 1000;
+
+// A signed link stops working this long after it is made.
+const LINK_TTL_SECONDS = 10 * 60;
+
+// The API answers 414 for a URL of about 16,000 characters or more
+// (measured: 15,589 passes, 17,179 fails). Longer selections take the stored
+// path.
+export const MAX_DOWNLOAD_URL_LENGTH = 12000;
+
+// The file name of a ZIP that is not stored.
+const DOWNLOAD_NAME = "cloudinary-assets";
+// The public ID prefix of a ZIP that is stored.
+const STORED_PREFIX = "mcp-gallery-archive-";
+
+const PROBE_TIMEOUT_MS = 10000;
+
+const assetSchema = z.object({
+  public_id: z.string().min(1),
+  resource_type: z.enum(["image", "video", "raw"]),
+  type: z.string().regex(/^[a-z0-9_]+$/),
+});
+
+type ArchiveAsset = z.infer<typeof assetSchema>;
+type ApiCredentials = { cloudName: string; apiKey: string; apiSecret: string };
+type Params = Record<string, string | number | string[]>;
+
+export function fullyQualifiedIds(assets: ArchiveAsset[]): string[] {
+  return assets.map((a) => `${a.resource_type}/${a.type}/${a.public_id}`);
+}
+
+/**
+ * An API request signature, as documented in
+ * https://cloudinary.com/documentation/authentication_signatures: the
+ * parameters sorted by name and joined as name=value with &, a list joined
+ * with commas, then the API secret, hashed with SHA-1 (the SDK default).
+ */
+export function apiSignature(params: Params, apiSecret: string): string {
+  const toSign = Object.keys(params).sort().map((k) => {
+    const v = params[k];
+    return `${k}=${Array.isArray(v) ? v.join(",") : v}`;
+  }).join("&");
+  return createHash("sha1").update(toSign + apiSecret).digest("hex");
+}
+
+function signedApiUrl(
+  apiBase: string,
+  path: string,
+  params: Params,
+  creds: ApiCredentials,
+): string {
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) v.forEach((item) => query.append(`${k}[]`, item));
+    else query.append(k, String(v));
+  }
+  query.append("signature", apiSignature(params, creds.apiSecret));
+  query.append("api_key", creds.apiKey);
+  const base = apiBase.replace(/\/+$/, "");
+  return `${base}/v1_1/${encodeURIComponent(creds.cloudName)}/${path}?${query}`;
+}
+
+/**
+ * A link that builds the ZIP when it is opened and stores nothing.
+ * `now` is the current time in seconds.
+ */
+export function signedArchiveDownloadUrl(
+  assets: ArchiveAsset[],
+  creds: ApiCredentials,
+  apiBase: string,
+  now: number,
+): string {
+  return signedApiUrl(apiBase, "all/generate_archive", {
+    mode: "download",
+    target_format: "zip",
+    target_public_id: DOWNLOAD_NAME,
+    fully_qualified_public_ids: fullyQualifiedIds(assets),
+    timestamp: now,
+    expires_at: now + LINK_TTL_SECONDS,
+  }, creds);
+}
+
+/**
+ * A link that downloads a stored raw file through the API. Unlike the file's
+ * delivery URL, it works on an account that does not deliver ZIP files.
+ */
+export function signedStoredDownloadUrl(
+  publicId: string,
+  creds: ApiCredentials,
+  apiBase: string,
+  now: number,
+): string {
+  return signedApiUrl(apiBase, "raw/download", {
+    public_id: publicId,
+    type: "upload",
+    // Download it, do not show it in the browser.
+    attachment: "true",
+    timestamp: now,
+    expires_at: now + LINK_TTL_SECONDS,
+  }, creds);
+}
+
+/**
+ * Whether the delivery URL of a stored ZIP answers. null when the check
+ * itself could not run.
+ */
+async function isDelivered(
+  url: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean | null> {
+  try {
+    const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    const res = await fetch(url, {
+      method: "HEAD",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    return res.ok;
+  } catch {
+    return null;
+  }
+}
+
+type ArchiveStatus = "download" | "stored" | "blocked";
+
+// The content is all the model could ever see: no link in it.
+function answer(
+  status: ArchiveStatus,
+  url: string | null,
+  storedPublicId?: string,
+) {
+  const body = {
+    status,
+    ...(storedPublicId ? { stored_public_id: storedPublicId } : {}),
+  };
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(body) }],
+    ...(url ? { _meta: { [ARCHIVE_URL_META_KEY]: url } } : {}),
+  };
+}
+
+function failure(text: string) {
+  return { content: [{ type: "text" as const, text }], isError: true };
+}
+
+const archiveArgs = {
+  assets: z.array(assetSchema).min(1).max(MAX_ASSETS).describe(
+    "Assets as the list or search result returned them",
+  ),
+};
+
+export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
+  name: ARCHIVE_DOWNLOAD_TOOL,
+  description:
+    "Used by the asset gallery app only. Prepares a ZIP download of the selected assets. When the server cannot sign a download link, it stores the ZIP in the account as a raw asset.",
+  // Same scope as generate-archive.
+  scopes: ["librarian"],
+  args: archiveArgs,
+  annotations: {
+    title: "Prepare Gallery Download",
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+    // It can store a ZIP in the account.
+    readOnlyHint: false,
+  },
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
+  // tool list and lets only this server's app call it.
+  _meta: { ui: { visibility: ["app"] } },
+  tool: async (client, args, ctx) => {
+    let creds: ApiCredentials | null;
+    try {
+      const found = await signingCredentials(client);
+      creds = found && found.apiKey ? found : null;
+    } catch {
+      creds = null;
+    }
+    const apiBase = serverURLFromOptions(client._options)?.toString() ??
+      "https://api.cloudinary.com";
+    const now = () => Math.floor(Date.now() / 1000);
+
+    if (creds) {
+      const url = signedArchiveDownloadUrl(args.assets, creds, apiBase, now());
+      if (url.length <= MAX_DOWNLOAD_URL_LENGTH) return answer("download", url);
+    }
+
+    const [result] = await assetsGenerateArchive(client, "all", {
+      mode: "create",
+      target_format: "zip",
+      target_public_id: STORED_PREFIX + Date.now(),
+      fully_qualified_public_ids: fullyQualifiedIds(args.assets),
+    }, { fetchOptions: { signal: ctx.signal } }).$inspect();
+    if (!result.ok) return failure(result.error.message);
+    const response = result.value;
+    const text = await response.text();
+    if (!response.ok) return failure(text);
+
+    let publicId = "";
+    let deliveryUrl = "";
+    try {
+      const stored = JSON.parse(text);
+      if (typeof stored?.public_id === "string") publicId = stored.public_id;
+      if (typeof stored?.secure_url === "string") deliveryUrl = stored.secure_url;
+    } catch { /* handled below */ }
+    if (!publicId || !deliveryUrl.startsWith("https://")) {
+      return failure("The archive was created, but the answer has no URL.");
+    }
+
+    if (creds) {
+      return answer(
+        "stored",
+        signedStoredDownloadUrl(publicId, creds, apiBase, now()),
+        publicId,
+      );
+    }
+    // Only a clear refusal counts as blocked. When the check could not run,
+    // the link is still handed over.
+    const delivered = await isDelivered(deliveryUrl, ctx.signal);
+    if (delivered === false) return answer("blocked", null, publicId);
+    return answer("stored", deliveryUrl, publicId);
+  },
+};

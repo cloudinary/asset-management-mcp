@@ -8,7 +8,7 @@ import * as z from "zod";
 import { CloudinaryAssetMgmtCore } from "../core.js";
 import { ServerRegion$zodSchema } from "../lib/config.js";
 import { enabledAppUriPrefixes, type McpApp } from "./apps/config.js";
-import { shouldForwardToolMeta } from "./apps/tool-hooks.js";
+import { shouldForwardToolMeta, withViewId } from "./apps/tool-hooks.js";
 import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
 import { normalizeArgs, withInputCompat } from "./input-compat.js";
@@ -218,7 +218,11 @@ export function createRegisterTool(
             : {}),
         },
         async (args, ctx) => {
-          return tool.tool(getSDK(), args, mcpServerContext(ctx));
+          return withViewId(
+            tool._meta,
+            enabledUris,
+            await tool.tool(getSDK(), args, mcpServerContext(ctx)),
+          );
         },
       );
     } else {

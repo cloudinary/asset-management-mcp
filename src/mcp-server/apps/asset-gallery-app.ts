@@ -440,6 +440,14 @@ function downloadOne(idx, skipped) {
   showToast("Downloading " + assetName(r) + skippedNote(skipped), toastTime(skipped));
 }
 
+// Several assets download as one ZIP. The server prepares the link
+// (archive-download.ts): a signed link is a short-lived key, so it comes in
+// the result's _meta, is opened right away, and is never copied to the
+// clipboard or sent to the chat.
+var ARCHIVE_TOOL = "get-archive-download";
+var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
+var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download the file from the Media Library.";
+
 async function downloadAssets(indices, skipped) {
   var picks = [];
   indices.forEach(function(i) {
@@ -448,44 +456,45 @@ async function downloadAssets(indices, skipped) {
   });
   if (!picks.length) return;
 
-  var requestBody = {
-    mode: "create",
-    target_format: "zip",
-    keep_derived: true,
-    target_public_id: "mcp-gallery-archive-" + Date.now(),
-    fully_qualified_public_ids: picks.map(function(r) {
-      return (r.resource_type || "image") + "/" + (r.type || "upload") + "/" + r.public_id;
-    }),
-  };
-
   var btn = document.getElementById("bar-download");
   var origLabel = btn ? btn.innerHTML : "";
-  if (btn) { btn.innerHTML = "Creating archive\\u2026"; btn.disabled = true; }
+  if (btn) { btn.innerHTML = "Preparing ZIP\\u2026"; btn.disabled = true; }
 
   try {
     var res = await app.callServerTool({
-      name: "generate-archive",
-      arguments: {
-        resource_type: "all",
-        RequestBody: requestBody,
-      },
+      name: ARCHIVE_TOOL,
+      arguments: { assets: picks.map(function(r) {
+        return { public_id: r.public_id, resource_type: r.resource_type || "image", type: r.type || "upload" };
+      }) },
     }, { timeout: TOOL_CALL_TIMEOUT_MS });
 
     var data = ingestResult(res);
-    if (data && (data._error || data._parseError)) {
-      showError("Archive Failed", unwrapApiError(data._message));
+    if (!data || data._error || data._parseError || data._truncated) {
+      showError("Download Failed", unwrapApiError(data && data._message));
       return;
     }
-    var archiveUrl = data && (data.secure_url || data.url);
-    if (!archiveUrl) {
-      showError("Archive Failed", "No delivery URL returned.");
+    var savedAs = data.stored_public_id ? "Saved in your account as " + data.stored_public_id + ". " : "";
+    if (data.status === "blocked") {
+      track("error", { error_code: "archive_blocked" });
+      showError("ZIP created, but it can't be downloaded", savedAs + ZIP_BLOCKED_HELP);
       return;
     }
-    try { await copyText(archiveUrl); } catch (e) { /* ignore */ }
-    app.openLink({ url: archiveUrl }, { timeout: RPC_TIMEOUT_MS });
-    showToast("Archive saved as raw in Cloudinary \\u2014 opening URL (" + picks.length + " asset" + (picks.length > 1 ? "s" : "") + ")" + skippedNote(skipped), toastTime(skipped));
+    var link = res && res._meta && res._meta[ARCHIVE_URL_KEY];
+    if (typeof link !== "string" || link.indexOf("https://") !== 0) {
+      showError("Download Failed", savedAs + "The server returned no download link.");
+      return;
+    }
+    var opened = await app.openLink({ url: link }, { timeout: RPC_TIMEOUT_MS });
+    if (opened && opened.isError) {
+      track("error", { error_code: "open_link_failed" });
+      showError("Download Failed", savedAs + "The download link was not opened.");
+      return;
+    }
+    var msg = "Downloading " + picks.length + " assets as a ZIP";
+    if (data.stored_public_id) msg += ". The ZIP is also saved in your account as " + data.stored_public_id;
+    showToast(msg + skippedNote(skipped), data.stored_public_id ? 5000 : toastTime(skipped));
   } catch (e) {
-    showError("Archive Failed", unwrapApiError(e && e.message ? e.message : String(e)));
+    showError("Download Failed", unwrapApiError(e && e.message ? e.message : String(e)));
   } finally {
     if (btn) { btn.innerHTML = origLabel; btn.disabled = false; }
   }
@@ -1141,7 +1150,9 @@ function render() {
     // Space below the button: a host that cuts a tall app draws its own
     // "show more" control over the bottom edge.
     h += '<div style="text-align:center;padding:28px 0 28px;">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
+    h += _restoring
+      ? '<button class="prompt-btn prompt-btn-primary" id="load-more-btn" disabled>Loading\\u2026</button>'
+      : '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
     h += "</div>";
   }
 
@@ -1186,8 +1197,22 @@ function render() {
   }
   signPendingThumbs();
 
+  reportHeight();
+}
+
+// The height of the gallery itself. contentHeight (shared) measures the
+// content, not the frame: after a reload the frame is still as tall as it
+// was with every page loaded, and the document's scrollHeight would repeat
+// that height back to the host. An open menu may reach below the content.
+function galleryHeight() {
+  var h = contentHeight();
+  if (_menu) h = Math.max(h, Math.ceil(_menu.el.getBoundingClientRect().bottom + window.scrollY));
+  return h;
+}
+
+function reportHeight() {
   requestAnimationFrame(function() {
-    app.sendSizeChanged({ height: Math.max(document.documentElement.scrollHeight, MIN_HEIGHT) });
+    app.sendSizeChanged({ height: Math.max(galleryHeight(), MIN_HEIGHT) });
   });
 }
 
@@ -1302,14 +1327,159 @@ function resolveToolName(result) {
   return pendingCall.name;
 }
 
+// ── Loaded pages survive a reload of the app frame ──
+// A host may reload the frame (the user left the chat and came back) and
+// hand it the first page again. The app remembers one number per view, how
+// many more pages were loaded, and loads them again. Nothing about the
+// assets or the search is stored.
+// Where the number is kept, the first that works:
+// 1. with the host (ui/set-view-state), when the host offers it;
+// 2. in localStorage, under the view ID the server puts on the tool result
+//    (_meta.viewUUID);
+// 3. in localStorage, under a hash of the first page (tool, size, first and
+//    last asset ID, next cursor), when no view ID reached the app. Two
+//    views of the same query with the same first page share the number.
+// A sandboxed frame may have no storage, or storage that throws: then
+// nothing is remembered and the gallery works as it did before.
+var VIEW_STORE = "cld-gallery-pages";
+var VIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000;  // an entry not touched for 30 days is dropped
+var VIEW_MAX_ENTRIES = 50;                   // the newest 50 views are kept
+var MAX_RESTORE_PAGES = 10;                  // pages loaded again without a click
+var _viewId = null;      // _meta.viewUUID of the host's tool result
+var _viewKey = null;     // this view's key in localStorage
+var _extraPages = 0;     // pages loaded after the first one
+var _restoring = false;
+var _restoreRun = 0;
+
+function hostViewState() {
+  try { return (app.getHostCapabilities() || {}).viewState || null; } catch (e) { return null; }
+}
+
+function hashText(s) {
+  var a = 2166136261, b = 5381;
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619);
+    b = Math.imul(b, 33) ^ c;
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+function viewKeyOf(data) {
+  if (_viewId) return "v:" + _viewId;
+  var rows = data.resources;
+  if (!data.next_cursor || !rows.length) return null;
+  return "h:" + hashText([pendingCall.name, rows.length, rows[0].asset_id,
+    rows[rows.length - 1].asset_id, data.next_cursor].join("|"));
+}
+
+// The stored views. Both throw when storage is not available.
+function readViews() {
+  var all = JSON.parse(localStorage.getItem(VIEW_STORE) || "{}");
+  return all && typeof all === "object" ? all : {};
+}
+
+// Writes the views back without the expired ones, the newest
+// VIEW_MAX_ENTRIES at most.
+function writeViews(all) {
+  var now = Date.now();
+  var keys = Object.keys(all).filter(function(k) {
+    var e = all[k];
+    return e && typeof e.pages === "number" && typeof e.at === "number" && now - e.at < VIEW_TTL_MS;
+  }).sort(function(x, y) { return all[y].at - all[x].at; }).slice(0, VIEW_MAX_ENTRIES);
+  var kept = {};
+  for (var i = 0; i < keys.length; i++) kept[keys[i]] = { pages: all[keys[i]].pages, at: all[keys[i]].at };
+  localStorage.setItem(VIEW_STORE, JSON.stringify(kept));
+}
+
+function savedPages() {
+  var n = 0;
+  try {
+    if (hostViewState()) {
+      var state = (app.getHostContext() || {}).viewState;
+      if (state && state.version === 1) n = state.pages;
+    } else if (_viewKey) {
+      var entry = readViews()[_viewKey];
+      if (entry && Date.now() - entry.at < VIEW_TTL_MS) n = entry.pages;
+    }
+  } catch (e) { n = 0; }
+  n = Math.floor(Number(n));
+  return n > 0 ? Math.min(n, MAX_RESTORE_PAGES) : 0;
+}
+
+function savePages() {
+  try {
+    var host = hostViewState();
+    if (host) {
+      // readOnly: a shared conversation. The state is restored, not changed.
+      if (!host.readOnly) app.setViewState({ version: 1, pages: _extraPages }).catch(function() {});
+      return;
+    }
+    if (!_viewKey) return;
+    var views = readViews();
+    views[_viewKey] = { pages: _extraPages, at: Date.now() };
+    writeViews(views);
+  } catch (e) { /* no storage here: nothing is remembered */ }
+}
+
+// Loads again the pages this view had before the frame was reloaded. All or
+// nothing: if a page fails, the first page stays with its Load more button.
+// Not a user action, so no "load_more" event is sent.
+async function restorePages() {
+  var want = savedPages();
+  var name = pendingCall.name;
+  if (!want || !lastCursor || !name) return;
+  var run = ++_restoreRun;
+  var rows = [], cursor = lastCursor, total = totalCount, done = 0, ok = true;
+  try {
+    while (done < want && cursor) {
+      var res = await app.callServerTool({ name: name, arguments: nextPageArgs(name, cursor) }, { timeout: TOOL_CALL_TIMEOUT_MS });
+      if (run !== _restoreRun) return;   // a newer first page took over
+      var data = ingestResult(res);
+      if (!data || !data.resources) { ok = false; break; }
+      rows = rows.concat(data.resources);
+      cursor = data.next_cursor || null;
+      if (typeof data.total_count === "number") total = data.total_count;
+      done++;
+    }
+  } catch (e) { ok = false; }
+  if (run !== _restoreRun) return;
+  _restoring = false;
+  if (ok) {
+    allResources = allResources.concat(rows);
+    lastCursor = cursor;
+    totalCount = total;
+    _extraPages = done;
+    track("pages_restored", { count_bucket: countBucket(rows.length) });
+  } else {
+    track("error", { error_code: "restore_failed" });
+  }
+  // The redraw keeps the selection (the first page's cards keep their
+  // places) and the card that has the keyboard focus.
+  var focused = cardIndex(document.activeElement);
+  render();
+  if (focused >= 0) setActiveCard(focused, true);
+}
+
 function showFirstPage(data) {
   allResources = data.resources;
   lastCursor = data.next_cursor || null;
   totalCount = typeof data.total_count === "number" ? data.total_count : null;
+  _extraPages = 0;
+  _restoreRun++;
+  _viewKey = viewKeyOf(data);
+  // Expired entries go when a gallery opens, even if nothing is saved again.
+  try { if (!hostViewState() && localStorage.getItem(VIEW_STORE)) writeViews(readViews()); } catch (e) { /* no storage */ }
+  // Drawn with the Load more button already showing "Loading" when there
+  // are pages to load again.
+  _restoring = savedPages() > 0 && !!lastCursor && !!pendingCall.name;
   render(); attachEvents();
+  if (_restoring) restorePages();
 }
 
 app.ontoolresult = function(result) {
+  var meta = (result && (result.result || result)._meta) || {};
+  _viewId = typeof meta.viewUUID === "string" && /^[A-Za-z0-9-]{8,64}$/.test(meta.viewUUID) ? meta.viewUUID : null;
   var data = ingestResult(result);
   var name = resolveToolName(result);
   if (name) pendingCall.name = name;
@@ -1389,9 +1559,7 @@ async function fetchDirect() {
 
   closeMenu();
   document.getElementById("app").innerHTML = '<div class="status">Fetching assets\\u2026</div>';
-  requestAnimationFrame(function() {
-    app.sendSizeChanged({ height: Math.max(document.documentElement.scrollHeight, MIN_HEIGHT) });
-  });
+  reportHeight();
   try {
     var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
@@ -1409,7 +1577,7 @@ async function fetchDirect() {
 }
 
 async function loadMore() {
-  if (!lastCursor) return;
+  if (!lastCursor || _restoring) return;
   var name = pendingCall.name;
   if (!name) {
     showError("Unknown Tool", "Could not determine which tool to call for pagination.");
@@ -1428,6 +1596,8 @@ async function loadMore() {
       allResources = allResources.concat(data.resources);
       lastCursor = data.next_cursor || null;
       if (typeof data.total_count === "number") totalCount = data.total_count;
+      _extraPages++;
+      savePages();
       var firstNew = allResources.length - data.resources.length;
       render(); attachEvents();
       // The button that had the focus was redrawn. Put the focus on the
@@ -1463,7 +1633,7 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   // The host sends its theme, style variables and display modes in the
   // ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
-  setupResize(app, MIN_HEIGHT);
+  setupResize(app, MIN_HEIGHT, galleryHeight);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
 });

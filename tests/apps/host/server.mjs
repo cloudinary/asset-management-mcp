@@ -11,6 +11,7 @@
  *   node tests/apps/host/server.mjs        then open http://127.0.0.1:4518
  */
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import process from "node:process";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -94,6 +95,23 @@ window.fetch = function(u) {
 };
 })();</script>`;
 
+// storage=off: a sandbox that gives the frame no storage. Reading
+// window.localStorage throws there, as it does in a frame without
+// allow-same-origin.
+const NO_STORAGE_STUB = `<script>(function(){
+function denied() { throw new DOMException("Storage is not available in this frame.", "SecurityError"); }
+Object.defineProperty(window, "localStorage", { get: denied });
+Object.defineProperty(window, "sessionStorage", { get: denied });
+})();</script>`;
+
+// The server stamps a view ID on every gallery result (withViewId in
+// src/mcp-server/apps/tool-hooks.ts); the mock answers get one the same way.
+const GALLERY_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
+function withViewId(name, result) {
+  if (!GALLERY_TOOLS.includes(name) || result.isError) return result;
+  return { ...result, _meta: { viewUUID: randomUUID() } };
+}
+
 // ── Thumbnails ─────────────────────────────────────────────────────
 // Any delivery URL under /<cloud>/ gets a plain drawing in a color picked from
 // the public ID, so screenshots stay the same from run to run.
@@ -148,7 +166,8 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/defaults") return send(res, 200, "application/json", JSON.stringify(DEFAULT_ARGS));
     if (url.pathname === "/app") {
       const content = await readApp(tool, telemetry);
-      return send(res, 200, "text/html; charset=utf-8", content.text.replace("<head>", "<head>" + ANALYTICS_STUB));
+      const stubs = ANALYTICS_STUB + (url.searchParams.get("storage") === "off" ? NO_STORAGE_STUB : "");
+      return send(res, 200, "text/html; charset=utf-8", content.text.replace("<head>", "<head>" + stubs));
     }
     // The resource without its HTML: tests read the CSP the host would get.
     if (url.pathname === "/resource") {
@@ -157,7 +176,7 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/call" && req.method === "POST") {
       const { name, arguments: args } = await readJson(req);
-      return send(res, 200, "application/json", JSON.stringify(mockToolCall(name, args || {}, url.origin)));
+      return send(res, 200, "application/json", JSON.stringify(withViewId(name, mockToolCall(name, args || {}, url.origin))));
     }
     if (url.pathname.startsWith(`/${CLOUD}/`)) {
       const m = mediaResponse(url.pathname);
