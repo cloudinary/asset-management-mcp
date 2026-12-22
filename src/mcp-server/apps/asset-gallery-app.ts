@@ -36,7 +36,7 @@ body { padding: 12px; }
 .icon-btn:disabled:hover { background: none; color: var(--app-text2); }
 /* Refresh in the header: as tall as "Select all" next to it, so the header
  * keeps its height. */
-#header-actions #refresh-btn { padding-top: 0; padding-bottom: 0; align-self: stretch; }
+#header-actions #refresh-btn, #header-actions #view-toggle-btn { padding-top: 0; padding-bottom: 0; align-self: stretch; }
 /* Refresh while it runs: disabled, with the icon turning. */
 .icon-btn.busy, .icon-btn.busy:disabled { opacity: 1; cursor: progress; }
 .icon-btn.busy svg { transform-origin: 50% 50%; animation: spin 0.8s linear infinite; }
@@ -44,7 +44,10 @@ body { padding: 12px; }
   .icon-btn.busy svg { animation: none; }
   .icon-btn.busy, .icon-btn.busy:disabled { opacity: 0.5; }
 }
-.empty-actions { margin-top: 12px; }
+/* An empty result is one line: the chat keeps it, and a second search often
+   follows it, so it takes as little room as it can. */
+html.superseded body { display: none; }
+.empty-line { display: flex; align-items: center; gap: 12px; padding: 10px 12px; color: var(--cld-text2); font-size: 14px; }
 
 /* ── Header ── */
 .header {
@@ -58,6 +61,13 @@ body { padding: 12px; }
 .count-badge {
   font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--app-sunken);
   padding: 2px 8px; border-radius: 20px; font-weight: 500;
+}
+/* A narrow frame: the header's buttons move closer, so the count stays on
+ * one line beside "Select 24 loaded". */
+.count-badge { white-space: nowrap; }
+@media (max-width: 400px) {
+  .header-left { gap: 6px; }
+  #header-actions { gap: 4px !important; }
 }
 /* ── Grid ── */
 .grid {
@@ -162,6 +172,70 @@ body { padding: 12px; }
 .info .name {
   font-size: 12px; font-weight: 500; color: var(--app-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── List view ── */
+/* The same cards, one per row: checkbox, small thumbnail, name over the
+ * details, tags, date, tools. The tags leave first as the frame narrows, then
+ * the date moves under the details. */
+.grid.list { display: flex; flex-direction: column; gap: 4px; }
+.grid.list .card {
+  display: grid; align-items: center; column-gap: 12px; padding: 6px 8px;
+  grid-template-columns: 20px 56px minmax(0, 1fr) 180px 84px auto;
+  grid-template-areas: "check thumb main tags date tools";
+}
+.grid.list .card:hover { transform: none; box-shadow: none; background: var(--app-sunken); }
+.grid.list .card:hover .thumb img { transform: none; }
+.grid.list .card-check {
+  grid-area: check; position: static; opacity: 1; pointer-events: auto; cursor: pointer;
+  background: transparent; border-color: var(--cld-text3); box-shadow: none;
+}
+.grid.list .card.selected .card-check { background: var(--cld-accent); border-color: var(--cld-accent); }
+.grid.list .thumb { grid-area: thumb; border-radius: 6px; }
+.grid.list .thumb .placeholder, .grid.list .thumb .audio-placeholder { font-size: 18px; }
+.grid.list .thumb .lock-placeholder svg { width: 18px; height: 18px; }
+/* No room for the word: it stays for a screen reader and in the title. */
+.grid.list .thumb .lock-placeholder span {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.grid.list .play-icon, .grid.list .audio-icon { width: 22px; height: 22px; }
+.grid.list .audio-icon { font-size: 11px; }
+.grid.list .play-icon::after { border-width: 4px 0 4px 7px; margin-left: 2px; }
+.grid.list .file-icon svg { width: 24px; height: 24px; }
+.row-main { grid-area: main; min-width: 0; }
+.row-main .name {
+  font-size: 12px; font-weight: 500; color: var(--app-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.row-meta {
+  font-size: 11px; color: var(--app-text2); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.row-meta span + span::before { content: "\\00b7"; margin: 0 6px; }
+.grid.list .tags {
+  grid-area: tags; margin-top: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap;
+}
+.grid.list .tag { flex: none; }
+.grid.list .date { grid-area: date; margin-top: 0; text-align: right; white-space: nowrap; }
+.grid.list .card-tools { grid-area: tools; position: static; opacity: 1; }
+.grid.list .tool-btn { background: none; box-shadow: none; color: var(--app-text2); }
+.grid.list .tool-btn:hover { background: var(--app-bg); color: var(--app-text); transform: none; }
+@media (max-width: 720px) {
+  .grid.list .card {
+    grid-template-columns: 20px 56px minmax(0, 1fr) 84px auto;
+    grid-template-areas: "check thumb main date tools";
+  }
+  .grid.list .tags { display: none; }
+}
+@media (max-width: 520px) {
+  .grid.list .card {
+    column-gap: 8px;
+    grid-template-columns: 20px 56px minmax(0, 1fr) auto;
+    grid-template-areas: "check thumb main tools" "check thumb date tools";
+  }
+  .grid.list .date { text-align: left; margin-top: 2px; }
 }
 
 /* ── Action menu ── */
@@ -294,11 +368,44 @@ body { padding: 12px; }
 const GALLERY_JS = /* js */ `
 var LOG_PREFIX = "[gallery]";
 var MIN_HEIGHT = 120;
+var _emptyView = false;   // the "No assets found." line is on screen
 var BODY_PADDING = 12;         // px around the gallery; matches the CSS
 var PAGE_SIZE = 30;            // assets per "Load more"
 var MAX_MESSAGE_ASSETS = 50;   // assets listed in one chat message
 var MAX_MESSAGE_CHARS = 7800;  // hosts cap the length of an app message
 var allResources = [];
+
+// ── The delivery URL of an asset ──
+// A search that names its own fields returns no secure_url. The gallery then
+// builds the URL from the cloud name and the asset's public ID, so the
+// thumbnail, the player, Download and Share work as for any other result.
+// The cloud name is the one the server wrote into this page (a local
+// server), the one next to the tool result (a hosted server), or the one in
+// another result's URL. Without one the asset has no URL, as before.
+var _deliveryCloud = validCloudName(window.__MCP_CLOUD_NAME__);
+
+function noteDeliveryCloud(result, data) {
+  try {
+    var meta = ((result && (result.result || result)) || {})._meta || {};
+    var found = validCloudName(meta[CLOUD_NAME_META_KEY]) || cloudNameFromUrl(firstDeliveryUrl(data));
+    if (found) _deliveryCloud = found;
+  } catch (e) { /* the cloud name stays as it was */ }
+}
+
+function builtUrl(r) {
+  if (!_deliveryCloud || !r || typeof r.public_id !== "string" || !r.public_id) return "";
+  var rt = r.resource_type || "image";
+  var parts = r.public_id.split("/");
+  for (var i = 0; i < parts.length; i++) parts[i] = encodeURIComponent(parts[i]);
+  // A raw asset's public ID already ends with its extension.
+  var ext = rt !== "raw" && r.format ? "." + encodeURIComponent(r.format) : "";
+  return "https://res.cloudinary.com/" + _deliveryCloud + "/" + encodeURIComponent(rt) + "/"
+    + encodeURIComponent(r.type || "upload") + "/" + parts.join("/") + ext;
+}
+
+function assetUrl(r) {
+  return (r && (r.secure_url || r.url)) || builtUrl(r);
+}
 var lastCursor = null;
 var _single = false;          // one result: the details view, not a grid
 var _singleAttached = false;
@@ -309,6 +416,9 @@ var pendingCall = {
   args: null,
 };
 var selected = new Set();
+// Grid of cards or list of rows. Kept in memory only: it lasts through a
+// Refresh and "Load more", and a reloaded frame starts as a grid again.
+var _listView = false;
 var app = createApp(
   { name: "Cloudinary Asset Gallery", version: "1.0.0" },
   { availableDisplayModes: ["inline", "fullscreen"] }
@@ -332,6 +442,8 @@ onHostContext = function(ctx) {
 };
 
 IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+IC.list = '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3.5" y1="6" x2="3.51" y2="6"/><line x1="3.5" y1="12" x2="3.51" y2="12"/><line x1="3.5" y1="18" x2="3.51" y2="18"/></svg>';
+IC.grid = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
 // assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted,
@@ -455,7 +567,7 @@ function copyUrls(picked, type) {
   indices.forEach(function(i) {
     var r = allResources[i];
     if (!r) return;
-    var url = r.secure_url || r.url || "";
+    var url = assetUrl(r);
     if (!url || (type === "optimized" && !canOptimize(r))) return;
     urls.push(type === "optimized" ? optimizedUrl(url, r) : url);
   });
@@ -480,7 +592,7 @@ function openInConsole(idx) {
 function downloadOne(idx, skipped) {
   var r = allResources[idx];
   if (!r || linksRestricted(r)) return;
-  var url = r.secure_url || r.url || "";
+  var url = assetUrl(r);
   // An authenticated URL breaks with an added flag: it opens as it is.
   var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
@@ -579,7 +691,7 @@ function assetEntry(r, n) {
   if (dur) bits.push(dur);
   if (r.bytes) bits.push(fmtBytes(r.bytes));
   var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
-  var url = r.secure_url || r.url || "";
+  var url = assetUrl(r);
   if (url) s += "\\n   URL: " + url;
   if (r.asset_id) s += "\\n   asset_id: " + r.asset_id;
   if (r.public_id) s += "\\n   public_id: " + r.public_id;
@@ -678,7 +790,7 @@ var _contextKey = "";
 
 function contextImage(r) {
   return new Promise(function(resolve) {
-    var url = r.secure_url || r.url || "";
+    var url = assetUrl(r);
     var src = "";
     if (url && !isAudioResource(r)) {
       if (r.resource_type === "image") src = insertTransformation(url, "c_limit,w_1024,h_1024,f_jpg,q_auto", r);
@@ -737,7 +849,7 @@ function playMedia(idx) {
   var r = allResources[idx];
   if (r) trackAction("play", 1);
   if (!r) return;
-  var url = r.secure_url || r.url || "";
+  var url = assetUrl(r);
   var sub = (r.format || "").toUpperCase();
   if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
   if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
@@ -998,7 +1110,7 @@ function iconHtml(svg) { return svg.replace("<svg ", '<svg class="ic" aria-hidde
 // optimized URL, each with a copy button. The labels, icons and button names
 // are those of the details screen's Share row (linksSection).
 function sharePanelHtml(r) {
-  var url = r.secure_url || r.url || "";
+  var url = assetUrl(r);
   var links = [["original", "Original", url, "link"]];
   if (canOptimize(r)) links.push(["optimized", "Optimized", optimizedUrl(url, r), "zap"]);
   var h = '<div class="menu-share" id="menu-share" role="group" aria-label="Share" hidden>';
@@ -1065,7 +1177,7 @@ function menuGroups(indices, copyOnly) {
   if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
   var one = [];
   // Share shows the URLs in place, with a copy button each (sharePanelHtml).
-  if (r.secure_url || r.url) one.push(item("download", "Download", off), item("share", "Share", off));
+  if (assetUrl(r)) one.push(item("download", "Download", off), item("share", "Share", off));
   one.push(item("copy-json", "Copy API response"));
   groups.push(one);
   return groups;
@@ -1184,6 +1296,23 @@ function applyDisplayMode(mode) {
   document.documentElement.setAttribute("data-display", mode);
 }
 
+// ── Grid or list ──
+// One button; its label and icon say the view it switches to.
+function viewToggleHtml() {
+  var to = _listView ? "Grid view" : "List view";
+  return '<button class="icon-btn" id="view-toggle-btn" title="' + to + '" aria-label="' + to + '">' +
+    (_listView ? IC.grid : IC.list) + '</button>';
+}
+
+function toggleView() {
+  _listView = !_listView;
+  trackAction(_listView ? "view_list" : "view_grid", allResources.length);
+  render();
+  // The button was redrawn: the focus goes back to it.
+  var btn = document.getElementById("view-toggle-btn");
+  if (btn) btn.focus();
+}
+
 // ── Render ──
 function countLabel() {
   var n = totalCount != null ? totalCount : allResources.length;
@@ -1194,6 +1323,7 @@ function countLabel() {
 function render() {
   var root = document.getElementById("app");
   closeMenu();
+  _emptyView = false;
   if (!_renderTracked) {
     _renderTracked = true;
     track("rendered", { count_bucket: countBucket(allResources.length) });
@@ -1203,8 +1333,9 @@ function render() {
     selected.clear();
     // Refresh stays reachable: a Refresh can empty the list, and a later one
     // can fill it again.
-    var empty = '<div class="status"><div class="icon">\\u{1F4F7}</div>No assets found.';
-    if (pendingCall.name) empty += '<div class="empty-actions">' + refreshButtonHtml(true) + '</div>';
+    var empty = '<div class="empty-line"><span>No assets found.</span>';
+    if (pendingCall.name) empty += refreshButtonHtml(true);
+    _emptyView = true;
     root.innerHTML = empty + '</div><div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>';
     reportHeight();
     return;
@@ -1229,15 +1360,18 @@ function render() {
   h += '</div>';
   h += '<div id="header-actions" style="display:flex;align-items:center;gap:8px">';
   if (pendingCall.name) h += refreshButtonHtml(false);
+  h += viewToggleHtml();
   h += '<button class="icon-btn" id="select-all-btn">Select all</button>';
   h += '</div>';
   h += '</div>';
 
-  // Grid: thumbnail, name, format, dimensions, size, tags and date
-  h += '<div class="grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
+  // Grid: thumbnail, name, format, dimensions, size, tags and date. The list
+  // shows the same on one row per asset.
+  var list = _listView;
+  h += '<div class="grid' + (list ? " list" : "") + '" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
   for (var i = 0; i < allResources.length; i++) {
     var r = allResources[i];
-    var url = r.secure_url || r.url || "";
+    var url = assetUrl(r);
     var thumb = thumbUrl(url, 300, 225, r);
     // An authenticated asset waits for its signed thumbnail, see signPendingThumbs.
     var signedSrc = thumb && needsSignedThumb(r) ? signedThumb(r) : null;
@@ -1252,6 +1386,13 @@ function render() {
     var tags = r.tags || [];
 
     h += '<div class="card" id="card-' + i + '" tabindex="-1" role="option" aria-selected="false" aria-label="' + esc(cardLabel(r)) + '">';
+    var checkHtml = '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
+    var toolsHtml = '<div class="card-tools">';
+    if (!sees) toolsHtml += '<button class="tool-btn" tabindex="-1" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
+    toolsHtml += '<button class="tool-btn" tabindex="-1" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
+    toolsHtml += '</div>';
+    // A row keeps the checkbox and the tools beside the thumbnail, not on it.
+    if (list) h += checkHtml;
     h += '<div class="thumb">';
     if (thumb) {
       var imgAttrs = 'alt="" loading="lazy" data-idx="' + i + '" data-audio="' + (audio ? "1" : "") + '"';
@@ -1263,28 +1404,31 @@ function render() {
       } else if (rt === "video") {
         h += '<div class="thumb-overlay playable" data-play="' + i + '" title="Play" role="button" tabindex="-1" aria-label="Play ' + esc(name) + '"><div class="play-icon"></div></div>';
       }
-      if (dur) h += '<div class="duration-badge">' + dur + "</div>";
+      if (dur && !list) h += '<div class="duration-badge">' + dur + "</div>";
     } else if (rt === "raw") {
       h += '<div class="file-icon">' + fileTypeIcon(r.format) + "</div>";
     } else {
       h += '<span class="placeholder">\\u{1F5BC}</span>';
     }
 
-    h += '<div class="card-check"><svg viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></div>';
-
-    h += '<div class="card-tools">';
-    if (!sees) h += '<button class="tool-btn" tabindex="-1" data-send="' + i + '" title="Send to chat" aria-label="Send to chat">' + IC.chat + '</button>';
-    h += '<button class="tool-btn" tabindex="-1" data-menu="' + i + '" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + IC.more + '</button>';
-    h += '</div>';
-    if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
+    if (!list) {
+      h += checkHtml + toolsHtml;
+      if (fmt) h += '<span class="badge">' + esc(fmt) + "</span>";
+    }
     h += "</div>";
 
-    h += '<div class="info">';
+    h += '<div class="' + (list ? "row-main" : "info") + '">';
     h += '<div class="name" title="' + esc(name) + '">' + esc(name) + "</div>";
     var pills = [];
     if (dims) pills.push(dims);
     if (size) pills.push(size);
-    if (pills.length) {
+    if (list) {
+      // One line under the name: format, dimensions, size, duration.
+      var meta = (fmt ? [esc(fmt)] : []).concat(pills);
+      if (dur) meta.push(dur);
+      if (meta.length) h += '<div class="row-meta"><span>' + meta.join("</span><span>") + "</span></div>";
+      h += "</div>";
+    } else if (pills.length) {
       h += '<div class="pills">';
       for (var p = 0; p < pills.length; p++) h += '<span class="pill">' + pills[p] + "</span>";
       h += "</div>";
@@ -1297,7 +1441,7 @@ function render() {
       h += "</div>";
     }
     if (date) h += '<div class="date">' + date + "</div>";
-    h += "</div>";
+    h += list ? toolsHtml : "</div>";
     h += "</div>";
   }
   h += "</div>";
@@ -1366,9 +1510,17 @@ function galleryHeight() {
   return h;
 }
 
+// The empty line is as tall as its text; every other state keeps MIN_HEIGHT.
+// A view that stepped aside asks for the least a host gives.
+function reportedHeight() {
+  if (_superseded) return 1;
+  var h = galleryHeight();
+  return _emptyView ? h : Math.max(h, MIN_HEIGHT);
+}
+
 function reportHeight() {
   requestAnimationFrame(function() {
-    app.sendSizeChanged({ height: Math.max(galleryHeight(), MIN_HEIGHT) });
+    app.sendSizeChanged({ height: reportedHeight() });
   });
 }
 
@@ -1391,6 +1543,7 @@ function attachEvents() {
     while (el && el !== root) {
       if (el.id === "load-more-btn") { loadMore(); return; }
       if (el.id === "refresh-btn") { refreshList(); return; }
+      if (el.id === "view-toggle-btn") { toggleView(); return; }
       if (el.dataset && el.dataset.play != null) { playMedia(parseInt(el.dataset.play, 10)); return; }
       if (el.id === "select-all-btn") { toggleSelectAll(); return; }
       if (el.id === "bar-send") { sendToChat(selectedIndices()); return; }
@@ -1713,6 +1866,7 @@ async function refreshList() {
     var data = ingestResult(res);
     if (!data || !Array.isArray(data.resources)) throw new Error(noAssetsMessage(data));
     resolveCloudName(res, data);
+    noteDeliveryCloud(res, data);
     var seen = Object.create(null);
     var first = newRows(data.resources, seen);
     var total = typeof data.total_count === "number" ? data.total_count : null;
@@ -1784,16 +1938,101 @@ function showFirstPage(data) {
   if (_restoring) restorePages();
 }
 
+// ── An empty result that a later search replaced ──
+// An assistant that finds nothing often searches again at once, and the chat
+// then shows "No assets found." above the real results. A gallery that opens
+// with results says so to the other galleries of this conversation; an empty
+// one that opened shortly before it steps aside: it hides, asks for the
+// smallest height, and asks the host to close it. Views reach each other
+// only where the host gives them one origin, so where they can't, the empty
+// line simply stays.
+// When an empty view first opened is kept on this device under its view ID,
+// so it stays aside, or stays put, after the frames are reloaded. A view
+// with results keeps nothing.
+var SEEN_STORE = "cld-mcp-gallery-seen";
+var SEEN_TTL_MS = 24 * 60 * 60 * 1000;
+var SUPERSEDE_WINDOW_MS = 2 * 60 * 1000;
+var _firstSeen = 0;        // when this view first got its result
+var _savedHidden = false;  // it stepped aside before a reload
+var _superseded = false;
+var _announced = false;
+var _channel = null;
+try { _channel = new BroadcastChannel("cld-mcp-gallery"); } catch (e) { _channel = null; }
+
+function readSeen() {
+  try {
+    var all = JSON.parse(localStorage.getItem(SEEN_STORE) || "{}");
+    return all && typeof all === "object" ? all : {};
+  } catch (e) { return {}; }
+}
+
+function writeSeen(all) {
+  try {
+    var kept = {}, now = Date.now();
+    for (var id in all) {
+      if (all[id] && typeof all[id].t === "number" && now - all[id].t < SEEN_TTL_MS) kept[id] = all[id];
+    }
+    localStorage.setItem(SEEN_STORE, JSON.stringify(kept));
+  } catch (e) { /* no storage here: the order lasts until a reload */ }
+}
+
+function noteFirstSeen(isEmpty) {
+  if (_firstSeen) return;
+  if (!isEmpty) { _firstSeen = Date.now(); return; }
+  var all = readSeen();
+  var mine = _viewId ? all[_viewId] : null;
+  if (mine && typeof mine.t === "number") {
+    _firstSeen = mine.t;
+    _savedHidden = mine.hidden === true;
+    return;
+  }
+  _firstSeen = Date.now();
+  if (_viewId) { all[_viewId] = { t: _firstSeen }; writeSeen(all); }
+}
+
+function announceResults() {
+  if (_announced || !_channel) return;
+  _announced = true;
+  try { _channel.postMessage({ type: "results", t: _firstSeen }); } catch (e) { /* nobody hears it */ }
+}
+
+function stepAside() {
+  if (_superseded) return;
+  _superseded = true;
+  document.documentElement.classList.add("superseded");
+  if (_viewId) {
+    var all = readSeen();
+    all[_viewId] = { t: _firstSeen, hidden: true };
+    writeSeen(all);
+  }
+  reportHeight();
+  try { if (typeof app.requestTeardown === "function") app.requestTeardown(); } catch (e) { /* the host keeps the view */ }
+}
+
+if (_channel) {
+  _channel.onmessage = function(ev) {
+    var m = ev && ev.data;
+    if (!m || m.type !== "results" || typeof m.t !== "number") return;
+    if (!_emptyView || _superseded || !_firstSeen) return;
+    var gap = m.t - _firstSeen;
+    if (gap > 0 && gap <= SUPERSEDE_WINDOW_MS) stepAside();
+  };
+}
+
 app.ontoolresult = function(result) {
   var meta = (result && (result.result || result)._meta) || {};
   _viewId = typeof meta.viewUUID === "string" && /^[A-Za-z0-9-]{8,64}$/.test(meta.viewUUID) ? meta.viewUUID : null;
   var data = ingestResult(result);
   resolveCloudName(result, data);
+  noteDeliveryCloud(result, data);
   var name = resolveToolName(result);
   if (name) pendingCall.name = name;
   if (data && data.resources) {
     console.log(LOG_PREFIX, "host result:", data.resources.length, "resources");
     showFirstPage(data);
+    noteFirstSeen(data.resources.length === 0);
+    if (data.resources.length) announceResults();
+    else if (_savedHidden) stepAside();
     return;
   }
 
@@ -1872,6 +2111,7 @@ async function fetchDirect() {
     var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
     resolveCloudName(res, data);
+    noteDeliveryCloud(res, data);
     if (data && data._error) {
       showPersistentError("Error", data._message || JSON.stringify(data));
     } else if (data && data.resources) {
@@ -1952,7 +2192,7 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   // The host sends its theme, style variables and display modes in the
   // ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
-  setupResize(app, MIN_HEIGHT, galleryHeight);
+  setupResize(app, 0, reportedHeight);
 }).catch(function(err) {
   console.warn(LOG_PREFIX, "connect failed:", err && err.message ? err.message : String(err));
 });

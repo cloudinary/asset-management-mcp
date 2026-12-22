@@ -17,6 +17,8 @@ import type { McpApp } from "./config.js";
 import {
   ANALYTICS_ORIGIN,
   AppTelemetry,
+  configuredCloudName,
+  injectCloudName,
   injectTelemetry,
   resolveAppTelemetry,
 } from "./telemetry.js";
@@ -127,7 +129,7 @@ function appResourceContent(
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: injectTelemetry(html, telemetry),
+      text: injectCloudName(injectTelemetry(html, telemetry), configuredCloudName(cloudName)),
       _meta: {
         ui: {
           csp: {
