@@ -34,7 +34,7 @@ generation:
     generateNewTests: true
     skipResponseBodyAssertions: false
 mcp-typescript:
-  version: 0.11.13
+  version: 0.11.14
   additionalDependencies:
     dependencies:
       '@modelcontextprotocol/server': 2.5.0
