@@ -4,6 +4,7 @@
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { DETAILS } from "./host/fixtures.mjs";
+import { eventFields } from "./analytics-fields";
 
 type HostMessage = { method: string; params: any };
 type Asset = (typeof DETAILS)[keyof typeof DETAILS];
@@ -55,8 +56,7 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
+    return eventFields(u);
   });
 }
 
@@ -385,7 +385,7 @@ test.describe("Usage analytics", () => {
     const app = await openDetails(page);
     await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["event"])).toContain("rendered");
     const [rendered] = (await analyticsEvents(page)).filter((e) => e["event"] === "rendered");
-    expect(rendered).toMatchObject({ app: "asset-details", tool: "get-asset-details" });
+    expect(rendered).toMatchObject({ app: "asset-details", tool: "get_asset_details" });
 
     await row(app, "analysis").click();
     await openMenuItem(app, "Copy URL");
@@ -410,6 +410,30 @@ test.describe("Usage analytics", () => {
     await openDetails(page, DETAILS.tokenOnly);
     await expect.poll(() => actionsAndErrors(page)).toEqual(["preview_restricted"]);
     expectNoAssetDetails(await analyticsEvents(page));
+  });
+
+  test("a value travels in the name of its field, because the warehouse drops the values", async ({ page }) => {
+    await openDetails(page);
+    await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["event"])).toContain("rendered");
+    const urls = await page.evaluate(() => window.analyticsEvents);
+    const sent = new URL(urls.find((u) => new URL(u).pathname === "/mcp_app_details_rendered")!).searchParams;
+    const names = [...sent.keys()];
+
+    // host=other is sent as host_other=1, and so on for every value a report tells apart.
+    for (const name of ["host_other", "server_mode_local", "tool_get_asset_details", "display_mode_inline", "count_bucket_1_10"]) {
+      expect(sent.get(name), name).toBe("1");
+    }
+    expect(names.some((n) => /^theme_(light|dark)$/.test(n))).toBe(true);
+    expect(names.some((n) => /^app_version_[A-Za-z0-9_]+$/.test(n))).toBe(true);
+    for (const bare of ["host", "server_mode", "tool", "display_mode", "count_bucket", "theme", "app_version"]) {
+      expect(sent.has(bare), bare).toBe(false);
+    }
+    // The path already says these, and the warehouse stores the cloud name by itself.
+    expect(sent.get("event")).toBe("rendered");
+    expect(sent.get("app")).toBe("asset-details");
+    expect(sent.has("cloud_name")).toBe(true);
+    // A field name holds letters, digits and underscores only.
+    for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_]+$/);
   });
 
   test("the host field maps the name the host reports to a closed list", async ({ page }) => {

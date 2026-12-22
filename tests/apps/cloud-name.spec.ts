@@ -23,6 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CLOUD, DELIVERY_BASES, mockToolCall } from "./host/fixtures.mjs";
+import { eventFields } from "./analytics-fields";
 
 type HostMessage = { method: string; params: any };
 type ToolResult = { isError?: boolean; content: { type: string; text: string }[]; _meta?: Record<string, unknown> };
@@ -198,8 +199,7 @@ async function openApp(page: Page, params: Record<string, string>) {
 async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) } as Record<string, string>;
+    return eventFields(u);
   });
 }
 

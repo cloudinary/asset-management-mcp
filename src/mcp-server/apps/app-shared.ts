@@ -825,7 +825,8 @@ function needsSignedThumb(r) {
 // player's video_player_source, the gallery widget's gallery_widget_init):
 // mcp_app_<app>_<what happened>, for example mcp_app_gallery_copy_url or
 // mcp_app_details_rendered. The warehouse keeps the path, and only the names
-// of the query fields, so anything a report must tell apart goes in the path.
+// of the query fields, so the event goes in the path and every other value
+// goes in the name of its field (see sendEvent).
 export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
 var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
@@ -975,6 +976,17 @@ function track(event, fields) {
   } catch (e) { /* dropped */ }
 }
 
+// The warehouse keeps the names of the query fields and drops their values.
+// So a value travels inside the field's name: host=claude is sent as
+// host_claude=1, and count_bucket=11-50 as count_bucket_11_50=1. The fields
+// below stay as they are: the path already says the event, the app, the action
+// and the error code, and the warehouse stores the cloud name by itself.
+var PLAIN_FIELDS = ["event", "app", "action", "error_code", "cloud_name"];
+
+function fieldValueName(value) {
+  return value.replace(/[+]/g, "_plus").replace(/[^A-Za-z0-9_]/g, "_");
+}
+
 function sendEvent(p) {
   try {
     p.cloud_name = String(_cloudName || "");
@@ -982,7 +994,11 @@ function sendEvent(p) {
     var what = p.event === "action" ? p.action : p.event === "error" ? "error_" + p.error_code : p.event;
     var name = ("mcp_app_" + TRACK_APP.replace("asset-", "") + "_" + what).toLowerCase().replace(/[^a-z0-9_]/g, "_");
     var q = [];
-    for (var key in p) q.push(encodeURIComponent(key) + "=" + encodeURIComponent(p[key]));
+    for (var key in p) {
+      var value = String(p[key]);
+      if (PLAIN_FIELDS.indexOf(key) !== -1 || value === "") q.push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
+      else q.push(encodeURIComponent(key + "_" + fieldValueName(value)) + "=1");
+    }
     fetch(ANALYTICS_URL + name + "?" + q.join("&"), {
       mode: "no-cors", credentials: "omit", cache: "no-store", keepalive: true
     }).catch(function() {});

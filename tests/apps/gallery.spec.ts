@@ -13,6 +13,7 @@ import {
   UPLOADED_LATER,
 } from "./host/fixtures.mjs";
 import { withViewId } from "../../src/mcp-server/apps/tool-hooks.js";
+import { eventFields } from "./analytics-fields";
 
 type HostMessage = { method: string; params: any };
 
@@ -58,8 +59,7 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
+    return eventFields(u);
   });
 }
 

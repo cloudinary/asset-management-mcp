@@ -16,6 +16,7 @@ import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { UPLOAD_API_KEY, UPLOADED_ASSET_ID, UPLOAD_VERSION, uploadSignature } from "./host/fixtures.mjs";
+import { eventFields } from "./analytics-fields";
 
 type HostMessage = { method: string; params: any };
 // A file the app posted to the Upload API, as the test host recorded it.
@@ -81,8 +82,7 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
+    return eventFields(u);
   });
 }
 
@@ -251,7 +251,7 @@ test.describe("Usage analytics", () => {
     expect(events.length).toBeGreaterThan(0);
     for (const event of events) {
       expect(event["app"]).toBe("asset-upload");
-      expect(event["tool"]).toBe(UPLOAD_TOOL);
+      expect(event["tool"]).toBe(UPLOAD_TOOL.replace(/-/g, "_"));
       for (const [key, value] of Object.entries(event)) {
         const v = String(value).toLowerCase();
         for (const f of forbidden) expect(v.includes(f), `${key}=${value} holds "${f}"`).toBe(false);
@@ -668,7 +668,7 @@ test.describe("File picker (opened by upload-from-computer)", () => {
     ]);
     for (const event of events) {
       expect(event["app"]).toBe("asset-upload");
-      expect(event["tool"]).toBe(PICKER_TOOL);
+      expect(event["tool"]).toBe(PICKER_TOOL.replace(/-/g, "_"));
       const line = JSON.stringify(event);
       for (const s of [...secrets, ...names]) expect(line.includes(s), `event holds "${s.slice(0, 20)}"`).toBe(false);
     }
