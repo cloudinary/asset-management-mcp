@@ -567,6 +567,8 @@ function mockArchiveDownload(args) {
  * options.changed answers from the account as it is after UPLOADED_LATER and
  * DELETED_LATER.
  */
+const ALWAYS_RETURNED = ["public_id", "asset_id", "asset_folder", "created_at", "status", "type", "resource_type"];
+
 export function mockToolCall(name, args, origin, options = {}) {
   if (name === THUMBNAIL_ACCESS_TOOL && options.hostedThumbnails) return thumbnailAccess(origin);
   if (name === ARCHIVE_TOOL) return mockArchiveDownload(args);
@@ -598,7 +600,13 @@ export function mockToolCall(name, args, origin, options = {}) {
 
   const size = p.max_results ?? (isSearch ? 50 : 10);
   const offset = p.next_cursor ? decodeCursor(p.next_cursor) : 0;
-  const page = pool.slice(offset, offset + size).map((a) => withOrigin(a, origin));
+  // A search that names its fields gets those and the ones the Search API
+  // always returns. secure_url is not one of them.
+  const picked = isSearch && typeof p.fields === "string" && p.fields.trim()
+    ? new Set([...ALWAYS_RETURNED, ...p.fields.split(",").map((f) => f.trim())])
+    : null;
+  const page = pool.slice(offset, offset + size).map((a) => withOrigin(a, origin))
+    .map((a) => picked ? Object.fromEntries(Object.entries(a).filter(([k]) => picked.has(k))) : a);
   const next = offset + size < pool.length ? encodeCursor(offset + size) : undefined;
   const body = isSearch
     ? { total_count: pool.length, time: 12, resources: page, ...(next ? { next_cursor: next } : {}) }

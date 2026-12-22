@@ -49,6 +49,17 @@ function cloudNameFromEnv(env: Record<string, string | undefined>): string {
 }
 
 /**
+ * The cloud name this server works with, or "" when it has none of its own
+ * (a hosted server, which serves many accounts).
+ */
+export function configuredCloudName(
+  serverCloudName?: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return (serverCloudName ?? "").trim() || cloudNameFromEnv(env);
+}
+
+/**
  * serverCloudName is the cloud name the server was started with (for example
  * the --cloud-name flag). It wins over the environment, as it does for API
  * calls.
@@ -60,7 +71,7 @@ export function resolveAppTelemetry(
   if (!telemetryEnabled(env)) return { enabled: false };
   return {
     enabled: true,
-    cloudName: (serverCloudName ?? "").trim() || cloudNameFromEnv(env),
+    cloudName: configuredCloudName(serverCloudName, env),
     serverMode: isRemoteMCP() ? "hosted" : "local",
     appVersion: SDK_METADATA.sdkVersion,
   };
@@ -71,5 +82,17 @@ export function injectTelemetry(html: string, telemetry: AppTelemetry): string {
   // "<" is escaped so a value can never close the script element.
   const json = JSON.stringify(telemetry).replace(/</g, "\\u003c");
   const inject = `<script>window.__MCP_TELEMETRY__=${json};</script>`;
+  return html.replace("</head>", `${inject}</head>`);
+}
+
+/**
+ * Bake the server's cloud name into the served HTML as
+ * `window.__MCP_CLOUD_NAME__`. The gallery builds an asset's delivery URL
+ * with it when a result leaves the URL out (a search with `fields`). It is
+ * written whether usage analytics is on or off, and it is sent nowhere.
+ */
+export function injectCloudName(html: string, cloudName: string): string {
+  if (!/^[a-z0-9_-]{1,64}$/.test(cloudName)) return html;
+  const inject = `<script>window.__MCP_CLOUD_NAME__=${JSON.stringify(cloudName)};</script>`;
   return html.replace("</head>", `${inject}</head>`);
 }

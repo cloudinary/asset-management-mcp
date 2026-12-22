@@ -12,6 +12,7 @@
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { DETAILS } from "./host/fixtures.mjs";
+import { eventFields } from "./analytics-fields";
 
 declare global {
   interface Window {
@@ -66,8 +67,7 @@ async function events(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(decodeURIComponent(u).toLowerCase(), u).not.toContain("secret");
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) } as Record<string, string>;
+    return eventFields(u);
   });
 }
 
@@ -94,7 +94,7 @@ test("a thrown error sends one event with its type and place, never its message"
     _name: "mcp_app_gallery_error_unexpected",
     event: "error",
     app: "asset-gallery",
-    tool: "search-assets",
+    tool: "search_assets",
     host: "other",
     error_type: "TypeError",
     error_function: "failsInTimer",

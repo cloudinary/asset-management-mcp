@@ -269,6 +269,8 @@ Each event holds:
 - a size bucket (`0`, `1-10`, `11-50`, `51+`) and, for an error, a code from a fixed list
 - for a script error that no code of the app caught, the code `unexpected` with three more fields: the error type (`error_type`: `TypeError`, `ReferenceError`, `RangeError`, `SyntaxError` or `other`), the name of the function at the top of the stack when it's a plain function name from the app's code (`error_function`, else empty), and that frame's line and column in the app's page (`error_line`, `error_column`, whole numbers). Never the error's message. A view sends at most one such event per place and three in all
 
+The event's name is the request's path (`mcp_app_gallery_load_more`). A value from the lists above travels in the name of its field: the host is sent as `host_claude=1`, and a size bucket as `count_bucket_11_50=1`. Cloudinary's analytics store keeps field names and drops their values, so this is what makes the values readable in a report.
+
 The apps never put an asset name, public ID, URL, folder, tag, search text, error text, API key, user name or email in an event.
 
 Like any web request, the event reaches Cloudinary with the request's own details. The analytics server records the browser type and other request headers (never cookies), the country, and the IP address in an obfuscated form.

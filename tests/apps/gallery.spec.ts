@@ -17,6 +17,7 @@ import {
   UPLOADED_LATER,
 } from "./host/fixtures.mjs";
 import { withViewId } from "../../src/mcp-server/apps/tool-hooks.js";
+import { eventFields } from "./analytics-fields";
 
 type HostMessage = { method: string; params: any };
 
@@ -62,8 +63,7 @@ async function analyticsEvents(page: Page) {
   const urls = await page.evaluate(() => window.analyticsEvents);
   return urls.map((u) => {
     expect(u.startsWith(ANALYTICS_ENDPOINT), u).toBe(true);
-    const url = new URL(u);
-    return { ...Object.fromEntries(url.searchParams), _name: url.pathname.slice(1) };
+    return eventFields(u);
   });
 }
 
@@ -1020,6 +1020,200 @@ test("keyboard: arrows move between cards, one Tab stop, Shift+F10 opens the men
   await expect(menu).toHaveCount(0);
   await expect(app.locator("#card-0 [data-menu]")).toBeFocused();
   await expect(app.locator("#card-0 [data-menu]")).toHaveAttribute("aria-expanded", "false");
+});
+
+// One header button switches the results between the grid of cards and a list
+// of rows. A row is the same card laid out on one line, so all that works on
+// a card works on a row.
+test.describe("Grid and list", () => {
+  const rows = (app: FrameLocator) => app.locator("#gallery-grid .card");
+  const toggle = (app: FrameLocator) => app.locator("#view-toggle-btn");
+  // Cards on the first line of the layout: several in the grid, one in the list.
+  const perLine = (app: FrameLocator) => app.locator("#gallery-grid").evaluate((grid) => {
+    const all = Array.from(grid.querySelectorAll<HTMLElement>(".card"));
+    return all.filter((c) => c.offsetTop === all[0]!.offsetTop).length;
+  });
+  const lastContext = async (page: Page): Promise<string> =>
+    (await hostMessages(page, "ui/update-model-context")).at(-1)?.params.content[0].text ?? "";
+  const luminance = (rgb: string) => {
+    const [r, g, b] = rgb.match(/\d+(\.\d+)?/g)!.map(Number);
+    return (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255;
+  };
+
+  test("the button switches to rows with the card's details, and back", async ({ page }) => {
+    const app = await openGallery(page);
+    expect(await perLine(app)).toBeGreaterThan(1);
+    // The label says the view the button switches to.
+    await expect(toggle(app)).toHaveAccessibleName("List view");
+    await expect(toggle(app)).toHaveAttribute("title", "List view");
+
+    await toggle(app).click();
+    await expect(app.locator("#gallery-grid")).toHaveClass(/\blist\b/);
+    await expect(toggle(app)).toHaveAccessibleName("Grid view");
+    await expect(toggle(app)).toHaveAttribute("title", "Grid view");
+    await expect(toggle(app)).toBeFocused();
+    await expect(rows(app)).toHaveCount(24);
+    expect(await perLine(app)).toBe(1);
+
+    // A row: checkbox, small thumbnail, name, details, date.
+    const mug = card(app, "Blue ceramic mug");
+    await expect(mug.locator(".card-check")).toBeVisible();
+    await expect(mug.locator(".name")).toHaveText("Blue ceramic mug");
+    await expect(mug.locator(".row-meta")).toContainText("JPG");
+    await expect(mug.locator(".row-meta")).toContainText("1600\u00d71200");
+    await expect(mug.locator(".date")).toBeVisible();
+    await expect(mug.locator(".thumb img")).toBeVisible();
+    expect((await mug.locator(".thumb").boundingBox())!.width).toBeLessThan(80);
+    expect((await mug.boundingBox())!.height).toBeLessThan(80);
+    // A video's duration is with the details, and its Play button stays.
+    const video = card(app, "Walnut chair spin");
+    await expect(video.locator(".row-meta")).toContainText("0:14");
+    await expect(video.getByRole("button", { name: "Play Walnut chair spin" })).toBeVisible();
+    // A failed thumbnail: the lock for a restricted asset, the placeholder for another.
+    const lamp = card(app, "Unreleased desk lamp");
+    await expect(lamp.locator(".lock-placeholder")).toBeVisible();
+    await expect(lamp.locator(".lock-placeholder")).toHaveText("Restricted");
+    await expect(lamp).toHaveAttribute("aria-label", /restricted, no preview$/);
+    await expect(card(app, "Linen tote bag").locator(".placeholder")).toBeVisible();
+
+    // The same menu on a row, with no hover needed.
+    await mug.getByRole("button", { name: "More actions" }).click();
+    const menu = app.getByRole("menu", { name: "Actions" });
+    await expect(menu.getByRole("menuitem", { name: "Share" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /Download/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    await toggle(app).click();
+    await expect(app.locator("#gallery-grid")).not.toHaveClass(/\blist\b/);
+    await expect(toggle(app)).toHaveAccessibleName("List view");
+    await expect(app.locator(".row-meta")).toHaveCount(0);
+    expect(await perLine(app)).toBeGreaterThan(1);
+    await expect.poll(async () => (await analyticsEvents(page)).map((e) => e._name))
+      .toEqual(expect.arrayContaining(["mcp_app_gallery_view_list", "mcp_app_gallery_view_grid"]));
+  });
+
+  test("the selection is carried across the switch, and rows select like cards", async ({ page }) => {
+    const app = await openGallery(page);
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await expect.poll(() => lastContext(page)).toContain("blue-ceramic-mug");
+
+    await toggle(app).click();
+    const selectedRows = app.locator('#gallery-grid.list .card[aria-selected="true"]');
+    await expect(selectedRows).toHaveCount(1);
+    await expect(card(app, "Blue ceramic mug")).toHaveAttribute("aria-selected", "true");
+    await expect(app.locator("#select-count")).toHaveText("1 image selected");
+
+    // A click on a row selects it, and the assistant is told.
+    await card(app, "Oak cutting board").locator(".name").click();
+    await expect(selectedRows).toHaveCount(2);
+    await expect.poll(() => lastContext(page)).toContain("oak-cutting-board");
+    expect(await lastContext(page)).toContain("blue-ceramic-mug");
+
+    await app.locator("#select-all-btn").click();
+    await expect(selectedRows).toHaveCount(24);
+    await expect(app.locator("#select-all-btn")).toHaveText("Deselect all");
+    await app.locator("#select-all-btn").click();
+    await expect(selectedRows).toHaveCount(0);
+    await card(app, "Oak cutting board").locator(".card-check").click();
+    await expect(selectedRows).toHaveCount(1);
+
+    await toggle(app).click();
+    await expect(app.locator("#gallery-grid")).not.toHaveClass(/\blist\b/);
+    await expect(app.locator('#gallery-grid .card[aria-selected="true"]')).toHaveCount(1);
+    await expect(card(app, "Oak cutting board")).toHaveAttribute("aria-selected", "true");
+    await expect(app.locator("#select-count")).toHaveText("1 image selected");
+  });
+
+  test("the list stays after Load more and after Refresh", async ({ page }) => {
+    const app = await openGallery(page);
+    await toggle(app).click();
+    await card(app, "Blue ceramic mug").locator(".name").click();
+
+    await app.locator("#load-more-btn").click();
+    await expect(rows(app)).toHaveCount(30);
+    await expect(app.locator("#gallery-grid")).toHaveClass(/\blist\b/);
+    expect(await perLine(app)).toBe(1);
+
+    await page.evaluate(() => { window.testHostChanged = true; });
+    await app.getByRole("button", { name: "Refresh" }).click();
+    await expect(card(app, UPLOADED_LATER.display_name)).toHaveCount(1);
+    await expect(app.locator("#gallery-grid")).toHaveClass(/\blist\b/);
+    await expect(toggle(app)).toHaveAccessibleName("Grid view");
+    await expect(card(app, UPLOADED_LATER.display_name).locator(".row-meta")).toBeVisible();
+    await expect(card(app, "Blue ceramic mug")).toHaveAttribute("aria-selected", "true");
+    expect(await perLine(app)).toBe(1);
+  });
+
+  test("keyboard: Enter on the button switches, arrows move between rows, Space selects", async ({ page }) => {
+    const app = await openGallery(page);
+    await toggle(app).focus();
+    await page.keyboard.press("Enter");
+    await expect(app.locator("#gallery-grid")).toHaveClass(/\blist\b/);
+    await expect(toggle(app)).toBeFocused();
+    await expect(app.locator('#gallery-grid .card[tabindex="0"]')).toHaveCount(1);
+
+    // One Tab stop for the rows, then the row's own button.
+    await app.locator("#select-all-btn").focus();
+    await page.keyboard.press("Tab");
+    await expect(app.locator("#card-0")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(app.locator("#card-0 [data-menu]")).toBeFocused();
+    await app.locator("#card-0").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(app.locator("#card-1")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(app.locator("#card-2")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(app.locator("#card-1")).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(app.locator("#card-23")).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(app.locator("#card-0")).toBeFocused();
+    await page.keyboard.press(" ");
+    await expect(app.locator("#card-0")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Shift+F10");
+    await expect(app.getByRole("menu", { name: "Actions" })).toBeVisible();
+  });
+
+  test("fits a narrow frame in both views, in the dark theme too", async ({ page }) => {
+    // The frame is the page less the host's side panel: about 340px wide.
+    await page.setViewportSize({ width: 770, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      const app = await openGallery(page, { theme });
+      const frame = (await page.locator("#app").boundingBox())!;
+      expect(frame.width).toBeLessThan(400);
+      const inFrame = async (what: ReturnType<FrameLocator["locator"]>) => {
+        const box = (await what.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(frame.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+      };
+      // The header keeps its three buttons in the frame.
+      await inFrame(app.getByRole("button", { name: "Refresh" }));
+      await inFrame(toggle(app));
+      await inFrame(app.locator("#select-all-btn"));
+
+      await toggle(app).click();
+      const mug = card(app, "Blue ceramic mug");
+      await inFrame(mug);
+      await inFrame(mug.locator(".name"));
+      await inFrame(mug.locator(".date"));
+      await inFrame(mug.getByRole("button", { name: "More actions" }));
+      expect(await app.locator("html").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      // With a selection the last header button is at its longest.
+      await mug.locator(".name").click();
+      await expect(app.locator("#select-all-btn")).toHaveText("Select 24 loaded");
+      await inFrame(app.locator("#select-all-btn"));
+      await inFrame(app.locator(".header h1"));
+      expect((await app.locator("#count-badge").boundingBox())!.height).toBeLessThan(24);
+      // The row follows the theme.
+      const text = luminance(await mug.locator(".name").evaluate((e) => getComputedStyle(e).color));
+      const ground = luminance(await mug.evaluate((e) => getComputedStyle(e).backgroundColor));
+      const icon = luminance(await toggle(app).evaluate((e) => getComputedStyle(e).color));
+      if (theme === "dark") { expect(text).toBeGreaterThan(0.7); expect(ground).toBeLessThan(0.3); expect(icon).toBeGreaterThan(0.5); }
+      else { expect(text).toBeLessThan(0.3); expect(ground).toBeGreaterThan(0.9); expect(icon).toBeLessThan(0.6); }
+    }
+  });
 });
 
 test.describe("Usage analytics", () => {
