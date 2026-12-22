@@ -21,6 +21,7 @@
 * [Development](#development)
   * [Building from Source](#building-from-source)
   * [ChatGPT Plugin](#chatgpt-plugin)
+  * [Microsoft 365 Copilot Plugin](#microsoft-365-copilot-plugin)
   * [Contributions](#contributions)
 
 <!-- End Table of Contents [toc] -->
@@ -499,6 +500,37 @@ bash scripts/build-chatgpt-plugin.sh
 ```
 
 The ZIP is written to `dist/cloudinary-chatgpt-plugin-<version>.zip`, where the version comes from `plugin.json`. Bump that version and its release notes before building a new submission.
+
+## Microsoft 365 Copilot Plugin
+
+The Microsoft 365 Copilot app package lives in `plugins/cloudinary-copilot`. It is a declarative agent with one action: the hosted MCP server. Copilot discovers the tools at runtime, so the package does not list them. The same package is also a Copilot Cowork plugin: an agent connector to the same server, plus agent skills for common workflows.
+
+- `manifest.json`: the app manifest (schema 1.31): listing name and text, developer links, icons, the agent, the agent skills and the Cowork connector (`agentConnectors`)
+- `declarativeAgent.json`: the agent's instructions, conversation starters, AI disclaimer, built-in capabilities (web search limited to the Cloudinary docs, code interpreter) and skills (schema v1.9)
+- `skills/<name>/SKILL.md`: agent skills (email-ready image, campaign asset kit, organize and tag, AI image variations, usage report). Each folder name must equal the skill's `name`, and each skill is listed in both `manifest.json` (`agentSkills`, used by Cowork) and `declarativeAgent.json` (`agent_skills`, used by the agent). Write the folder as `skills/<name>`, without a leading `./`, or the Developer Portal can't find the skill
+- `ai-plugin.json`: the MCP server action and its OAuth reference (schema v2.4)
+- `color.png` (192x192, solid background) and `outline.png` (32x32, white on transparent): the app icons
+- `STORE_SUBMISSION.md`: what Partner Center and certification need beyond the package (not part of the ZIP)
+
+Copilot does not use the server's OAuth settings directly. It signs users in through an OAuth configuration registered in a Microsoft 365 tenant, which `ai-plugin.json` references by ID. Register it once:
+
+1. Get a confidential OAuth client (client ID and secret) from the Cloudinary authorization server, with the redirect URI `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect`.
+2. In the [Teams Developer Portal](https://dev.teams.microsoft.com/tools), open **Tools > OAuth client registration** and register it:
+   - Base URL: `https://asset-management.mcp.cloudinary.com/mcp`
+   - Authorization endpoint: `https://asset-management.mcp.cloudinary.com/authorize`
+   - Token and refresh endpoints: `https://asset-management.mcp.cloudinary.com/token`
+   - Scope: `openid offline_access asset_management upload media_generation video`
+   - Restrict usage by org: **Any Microsoft 365 organization**. Restrict usage by app: **Any Teams app** (a specific app ID makes every tool call fail with `404`).
+   - Leave PKCE enabled.
+3. Copy the **OAuth client registration ID** that the portal shows.
+
+Build the ZIP with that ID:
+
+```bash
+CLOUDINARY_OAUTH_CONFIGURATION_ID=<registration-id> bash scripts/build-copilot-plugin.sh
+```
+
+The ZIP is written to `dist/cloudinary-copilot-plugin-<version>.zip`, where the version comes from `manifest.json`. Bump that version before building a new submission. Upload the ZIP in the Teams Developer Portal or with **Upload a custom app** in Teams to test it, or submit it to the Microsoft Marketplace through Partner Center.
 
 ## Contributions
 
