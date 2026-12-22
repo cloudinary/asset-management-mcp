@@ -16,8 +16,8 @@ class LocalFileNotSupportedError extends Error {
     constructor() {
         super(
             "Bad request: local file paths (file://) are not supported on this "
-                + "hosted server. Use the sign-upload tool to upload a file from "
-                + "your machine, or pass a remote HTTP/HTTPS URL.",
+                + "hosted server. Pass a remote HTTP/HTTPS URL, use the sign-upload "
+                + "tool where available, or upload the file in the Cloudinary Console.",
         );
     }
 }

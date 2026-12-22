@@ -20,10 +20,11 @@ export const serverInfo: Omit<Implementation, "name" | "version"> = {
   })),
 };
 
-// Local-file guidance differs: the hosted server has no filesystem access and offers sign-upload instead.
+// Local-file guidance differs: the hosted server has no filesystem access. Not every hosted client
+// can send an HTTP POST itself (Microsoft 365 Copilot cannot), so sign-upload is offered as one option.
 const uploadGuidance = "- Uploading: upload-asset accepts an HTTPS URL, a private S3 or Google Storage bucket URL, or an FTP address. "
   + (isRemoteMCP()
-    ? "For a file on the user's machine, use sign-upload and POST the file directly to the Upload API. Paths inside the assistant's own sandbox are not reachable."
+    ? "For a file on the user's machine, use sign-upload if it is available and you can send the file in an HTTP POST yourself; otherwise ask the user to share a link to the file or to upload it in the Cloudinary Console. Paths inside the assistant's own sandbox are not reachable."
     : "For a local file, pass its path as file:///absolute/path.");
 
 export const instructions =
@@ -34,5 +35,4 @@ ${uploadGuidance}
 - Finding: search-assets is the main entry point (tags, folder, format, metadata, dates) and returns the asset_id and public_id other tools need. visual-search-assets finds images by a text description or a similar image. list-images, list-videos and list-files are for plain listing.
 - Identifiers: get-asset-details, asset-update and delete-asset take asset_id; manage-asset-tags, asset-rename and transform-asset take public_id.
 - Transforming: transform-asset creates derived versions (resize, crop, format, effects). Call get-tx-reference once per session first for valid syntax.
-- Overwrites: upload-asset replaces an existing public_id by default, and delete-asset is permanent. Confirm with the user first.
-- Docs: https://cloudinary.com/documentation/llms.txt indexes all Cloudinary docs; append .md to a documentation URL for Markdown.`;
+- Overwrites: upload-asset replaces an existing public_id by default, and delete-asset is permanent. Confirm with the user first.`;
