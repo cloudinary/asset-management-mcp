@@ -1,9 +1,9 @@
-speakeasyVersion: 1.814.3
+speakeasyVersion: 1.814.8
 sources:
     CloudinaryAssetMgmt-MCP-OAS:
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:13f8b20abaf8548ccd5844314a71067be7b9be2dac3585757679dc6b5b45d0db
-        sourceBlobDigest: sha256:a25cb7c4454b9b3cd053d9152a8fe6b16807cf335c6278af89bcdb4c26a57e98
+        sourceRevisionDigest: sha256:be6d88a605349e8e7031a5c42bbd4c9b73efd8a8b716c94b71bd1d5e3f8e9182
+        sourceBlobDigest: sha256:b0b8566e48f2f655196c173700019fedf4df29eea5d1e00cfacd83d5e6b6906f
         tags:
             - latest
             - 0.7.14
@@ -11,8 +11,8 @@ targets:
     cloudinary-asset-mgmt-mcp:
         source: CloudinaryAssetMgmt-MCP-OAS
         sourceNamespace: cloudinary-asset-mgmt-mcp-oas
-        sourceRevisionDigest: sha256:13f8b20abaf8548ccd5844314a71067be7b9be2dac3585757679dc6b5b45d0db
-        sourceBlobDigest: sha256:a25cb7c4454b9b3cd053d9152a8fe6b16807cf335c6278af89bcdb4c26a57e98
+        sourceRevisionDigest: sha256:be6d88a605349e8e7031a5c42bbd4c9b73efd8a8b716c94b71bd1d5e3f8e9182
+        sourceBlobDigest: sha256:b0b8566e48f2f655196c173700019fedf4df29eea5d1e00cfacd83d5e6b6906f
 workflow:
     workflowVersion: 1.0.0
     speakeasyVersion: latest
