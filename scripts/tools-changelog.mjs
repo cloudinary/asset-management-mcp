@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints release notes by comparing tools/list of the last published version with the local build.
+// Prints release notes from the commits since the last published version and a tools/list comparison with the local build.
 //
 // Usage: node scripts/tools-changelog.mjs [--prev <version>]
 //        node scripts/tools-changelog.mjs --merge <notes-file> < body   (prints body with the notes block replaced)
@@ -181,18 +181,66 @@ export function diffDeps(oldPkg, newPkg) {
   return changes;
 }
 
+// Commit types left out of the changes list.
+const SKIP_TYPES = new Set(["ci", "chore", "build", "test", "style", "refactor"]);
+
+// Returns a commit subject for the notes without its type prefix and PR number, or null for a skipped type.
+export function cleanSubject(subject) {
+  let text = subject.trim();
+  const prefix = text.match(/^([a-z]+)(\([^)]*\))?!?:\s*/);
+  if (prefix) {
+    if (SKIP_TYPES.has(prefix[1])) return null;
+    text = text.slice(prefix[0].length);
+  }
+  text = text.replace(/\s*\(#\d+\)$/, "").trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : null;
+}
+
+function packageVersion(ref, cwd) {
+  const text = gitShow(`${ref}:package.json`, cwd);
+  try {
+    return text === undefined ? undefined : JSON.parse(text).version;
+  } catch {
+    return undefined;
+  }
+}
+
+// Returns true when a commit changes the version in package.json.
+export function changesVersion(sha, cwd) {
+  const before = packageVersion(`${sha}^`, cwd);
+  const after = packageVersion(sha, cwd);
+  return before !== undefined && after !== undefined && before !== after;
+}
+
+// Returns the cleaned subjects of the commits in a range, without merges, version bumps and skipped types.
+export function commitSubjects(range, cwd) {
+  let log;
+  try {
+    log = execFileSync("git", ["log", "--no-merges", "--format=%H%x09%s", range], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return [];
+  }
+  return log.split("\n").filter(Boolean)
+    .map((line) => [line.slice(0, line.indexOf("\t")), line.slice(line.indexOf("\t") + 1)])
+    .filter(([sha]) => !changesVersion(sha, cwd))
+    .map(([, subject]) => cleanSubject(subject))
+    .filter(Boolean);
+}
+
 // Renders the release notes markdown.
-export function render({ version, tools, deps, schema }) {
+export function render({ version, tools, deps, schema, commits = [] }) {
   const lines = [START, `## What's new in ${version}`, ""];
   const section = (title, items) => {
     if (!items.length) return;
     lines.push(`### ${title}`, ...items, "");
   };
+  section("Changes", commits.map((subject) => `* ${subject}`));
+  const toolsStart = lines.length;
   section("New tools", tools.added.map((tool) => `* \`${tool.name}\`: ${firstLine(tool.description)}`));
   section("Removed tools", tools.removed.map((tool) => `* \`${tool.name}\``));
   section("Changed tools", tools.changed.flatMap(({ name, changes }) => [`* \`${name}\``, ...changes.map((c) => `  * ${c}`)]));
   section("Dependencies", deps.map((d) => `* ${d}`));
-  if (lines.length === 3) {
+  if (lines.length === toolsStart) {
     if (schema.old && schema.new && schema.old !== schema.new) lines.push(`* Updated to API schema ${schema.old} → ${schema.new}.`, "");
     else lines.push("* No changes to tools or dependencies.", "");
   }
@@ -245,9 +293,9 @@ function docVersion(lockText) {
   return lockText?.match(/^\s*docVersion:\s*(\S+)/m)?.[1];
 }
 
-function gitShow(ref) {
+function gitShow(ref, cwd) {
   try {
-    return execFileSync("git", ["show", ref], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["show", ref], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return undefined;
   }
@@ -291,6 +339,7 @@ async function main() {
     version: pkg.version,
     tools: diffTools(oldTools, newTools),
     deps: diffDeps(oldPkg, pkg),
+    commits: commitSubjects(`v${prev}..HEAD`),
     schema: {
       old: docVersion(gitShow(`v${prev}:.speakeasy/gen.lock`)),
       new: docVersion(readFileSync(".speakeasy/gen.lock", "utf8")),

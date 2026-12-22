@@ -1,7 +1,11 @@
 // Unit tests for tools-changelog.mjs. Run with: node --test scripts/tools-changelog.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffTools, diffDeps, render, mergeBody, extractNotes, stripNotes, renderLinks, START, END } from "./tools-changelog.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { diffTools, diffDeps, render, mergeBody, extractNotes, stripNotes, renderLinks, cleanSubject, commitSubjects, START, END } from "./tools-changelog.mjs";
 
 const tool = (name, properties, required = [], description = `${name} tool\n\nMore detail.`) => ({
   name,
@@ -137,4 +141,45 @@ test("strip removes the notes block", () => {
   assert.equal(stripNotes(`Intro\n\n${START}\nnotes\n${END}\n\nTest plan`), "Intro\n\nTest plan");
   assert.equal(stripNotes(`Intro\n\n${START}\nnotes\n${END}\n`), "Intro");
   assert.equal(stripNotes("Intro"), "Intro");
+});
+
+test("commit subjects lose type prefixes and PR numbers; skipped types are dropped", () => {
+  assert.equal(cleanSubject("feat: add x"), "Add x");
+  assert.equal(cleanSubject("fix(home): wrap url (#10)"), "Wrap url");
+  assert.equal(cleanSubject("docs: explain y"), "Explain y");
+  assert.equal(cleanSubject("Keep plain subject"), "Keep plain subject");
+  assert.equal(cleanSubject("Ratio 2:1 fix"), "Ratio 2:1 fix");
+  assert.equal(cleanSubject("chore: bump"), null);
+  assert.equal(cleanSubject("ci!: y"), null);
+  assert.equal(cleanSubject("refactor(x): z"), null);
+  assert.equal(cleanSubject("feat: (#3)"), null);
+});
+
+test("changes come first and keep the no-changes line for tools", () => {
+  const notes = render({ version: "0.6.5", tools: diffTools(oldTools, oldTools), deps: [], schema: {}, commits: ["Add x", "Wrap url"] });
+  assert.equal(notes, `${START}\n## What's new in 0.6.5\n\n### Changes\n* Add x\n* Wrap url\n\n* No changes to tools or dependencies.\n\n${END}`);
+});
+
+test("commits since a tag, without merges, version bumps and skipped types", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tools-changelog-git-"));
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env, stdio: "ignore" });
+  const commit = (message, version) => {
+    if (version) writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+    else writeFileSync(join(dir, "file.txt"), message);
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+  };
+  git("init", "-q", "-b", "main");
+  commit("Initial", "1.0.0");
+  git("tag", "v1.0.0");
+  commit("Add widget");
+  commit("chore: tidy");
+  git("checkout", "-q", "-b", "side");
+  commit("fix: side thing (#5)");
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--no-ff", "-m", "Merge branch side", "side");
+  commit("Regenerate and bump the version to 1.0.1", "1.0.1");
+  assert.deepEqual(commitSubjects("v1.0.0..HEAD", dir).sort(), ["Add widget", "Side thing"]);
+  assert.deepEqual(commitSubjects("v9.9.9..HEAD", dir), []);
 });
