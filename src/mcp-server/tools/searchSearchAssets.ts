@@ -26,15 +26,16 @@ Uses a Lucene-like query language to filter assets by descriptive attributes (\`
 - **Comparisons**: \`>\`, \`<\`, \`>=\`, \`<=\` for numbers and dates. Example: \`bytes>10000000\`.
 - **Ranges**: \`field:[from TO to]\` inclusive, \`field:{from TO to}\` exclusive. Example: \`width:{200 TO 1028}\`.
 - **Booleans**: \`AND\`, \`OR\`, \`NOT\` (uppercase), or \`+\` (must), \`-\` (must not). A bare leading \`NOT\` is a parse error; use \`-field:value\` to negate the first clause. Wrap every negation in its own parentheses — \`a AND (-b) AND (-c) AND d\`, or for a group \`a AND (NOT (b OR c)) AND d\` — because \`AND\` directly after an unwrapped negation (a bare \`-b\` / \`NOT b\` clause or a \`NOT (...)\` group) is a parse error. Always write \`AND\` / \`OR\` explicitly — clauses separated only by a space are OR'ed. Group with parentheses: \`(shirt OR pants) AND clothes\`.
-- **Wildcards**: trailing \`*\` only, for prefix match (\`public_id:shoes_*\`, \`format:jp*\`, \`tags:shirt*\`). Not supported on \`folder\`, \`asset_folder\`, \`resource_type\`, or \`type\`. Leading \`*\`, middle \`*\`, \`?\`, and bare \`*\` (\`folder:*\`, \`context.alt:*\`) are all parse errors — wildcards cannot be used as a "field is present" probe.
-- **Tokenized vs exact fields**: \`tags\`, \`filename\`, \`display_name\`, \`context.<key>\`, and \`metadata.<id>\` match on tokens split by whitespace and punctuation — \`tags:analysis\` matches the tag \`full-analysis\`. \`public_id\`, \`folder\`, \`asset_folder\`, and \`format\` match the whole value — \`public_id:dog\` will not match \`dog_pldcwy\`; use \`public_id="dog_pldcwy"\` (exact) or \`public_id:dog*\` (prefix). These exact-match fields still accept a trailing \`*\` for prefix match (except \`folder\` / \`asset_folder\`, where wildcards are ignored).
+- **Wildcards**: trailing \`*\` only, for prefix match (\`filename:logo*\`, \`public_id:shoes_*\`, \`format:jp*\`, \`tags:shirt*\`). There is no "contains" search: \`*logo*\` and \`*logo\` are parse errors on every field. On tokenized fields a trailing \`*\` matches any token that starts with the term, so \`filename:logo*\` finds \`brand-logo-v2\` and \`logos_2024\`. Not supported on \`resource_type\` or \`type\`; on \`folder\` / \`asset_folder\` only as \`parent/*\` (the folder and all its subfolders). Leading \`*\`, middle \`*\`, \`?\`, and bare \`*\` (\`folder:*\`, \`context.alt:*\`) are all parse errors — wildcards cannot be used as a "field is present" probe.
+- **Tokenized vs exact fields**: \`tags\`, \`filename\`, \`display_name\`, \`context.<key>\`, and \`metadata.<id>\` match on tokens split by whitespace and punctuation — \`tags:analysis\` matches the tag \`full-analysis\`. \`public_id\`, \`folder\`, \`asset_folder\`, and \`format\` match the whole value — \`public_id:dog\` will not match \`dog_pldcwy\`; use \`public_id="dog_pldcwy"\` (exact) or \`public_id:dog*\` (prefix). These exact-match fields still accept a trailing \`*\` for prefix match (on \`folder\` / \`asset_folder\` only as \`parent/*\`; a partial folder name such as \`asset_folder:prod*\` matches nothing).
 - **Dates**: ISO-8601 in quotes (\`uploaded_at>"2024-01-15"\`, \`created_at>"2026-01-01T00:00:00Z"\`) or relative shorthand \`Nh\`, \`Nd\`, \`Nw\` (\`uploaded_at>1d\`, \`created_at:[4w TO 1w]\`). Send raw \`<\`/\`>\`, never HTML-escaped.
 - **Quoting**: wrap any value containing a space, colon, or other reserved character (\`! ( ) { } [ ] ^ ~ ?  \\ = & < > |\`) in double quotes, or escape each character with \`\\\`. Examples: \`tags:"service:mantels"\`, \`tags:"brand:openhaul"\`, \`aspect_ratio:"16:9"\`, \`folder:"My Folder"\`.
 
 ## Common mistakes
 
+- No leading wildcard and no "contains" search. \`public_id:*logo*\`, \`filename:*logo*\`, \`display_name:*logo\`, and a bare \`*logo*\` are all parse errors. To find assets by a word in their name use \`filename:logo* OR display_name:logo*\`, or a bare \`logo\` to search all text fields.
 - No months or years shorthand. \`1m\` and \`1y\` are not supported; use ISO dates: \`created_at>"2024-01-01"\` or \`created_at:["2024-01-01" TO "2024-04-01"]\`.
-- Use \`folder:\` or \`asset_folder:\` (singular); \`folders:\`, \`asset_folder_id:\`, and other invented variants are not valid fields. Pass the exact folder name — wildcards do not apply here.
+- Use \`folder:\` or \`asset_folder:\` (singular); \`folders:\`, \`asset_folder_id:\`, and other invented variants are not valid fields. Pass the exact folder path, or \`parent/*\` to include subfolders.
 - There is no "has any value" / presence probe. \`folder:*\`, \`metadata.alt:*\`, \`context.key:*\`, \`tags:*\`, and \`-tags:*\` are all parse errors. See *"Which assets have any value for \`metadata.<id>\`?"* under **Common tasks** for workarounds.
 - \`AND\` directly after a negated clause is a parse error: \`a AND NOT b AND NOT c\`, \`a AND -b AND -c\`, \`-foo AND bar\`, and \`NOT foo AND bar\` all fail. Wrap every negation in its own parentheses instead — \`a AND (-b) AND (-c)\`, \`(-foo) AND bar\` — or negate a group: \`a AND (NOT (b OR c))\`. The same applies to groups: \`a AND NOT (b OR c) AND d\` fails, \`a AND (NOT (b OR c)) AND d\` works. Only the last clause of an expression may be an unwrapped negation (\`a AND -b\`, \`a AND NOT (b OR c)\`).
 - Do not separate clauses with a space only. \`a -b -c\` and \`a NOT b NOT c\` parse, but a space means OR, so they return far more than intended. \`-(b OR c)\` also parses but does not exclude \`b\` and \`c\`; use \`(NOT (b OR c))\`.
@@ -53,21 +54,23 @@ Uses a Lucene-like query language to filter assets by descriptive attributes (\`
 
 ## Common tasks
 
+- **Find assets by name or keyword** — \`filename:logo* OR display_name:logo*\` matches any asset whose name has a word starting with \`logo\` (case-insensitive; words are split on spaces, hyphens, and underscores). A bare \`logo\` searches all text fields, including tags and public ID. Do not wrap the term in \`*\`. \`public_id\` matches only the full path (\`public_id="folder/logo_x1"\`) or a full-path prefix (\`public_id:folder/logo*\`, case-sensitive), so prefer \`filename\` for name searches.
 - **Count matching assets** — put the filter in \`expression\` with \`max_results: 0\` and read \`total_count\` from the response. Works on every tier; no \`aggregate\` needed.
 - **Preview one matching asset** — set \`max_results: 1\`; add \`with_field: ["tags", "context"]\` (or \`metadata\`, Tier 2) to inspect values. Prefer this over fetching and scanning a full page.
 - **Distribution of values for a field** — Tier 2: \`aggregate: [format|resource_type|type]\` for enum counts, or range aggregations on \`bytes\`, \`image_pixels\`, \`video_pixels\`, or \`duration\`. Tier 1 fallback: run N small queries with \`max_results: 0\`, one per candidate value, and read \`total_count\` from each.
 - **"Which assets have any value for \`metadata.<id>\`?"** — not expressible directly (\`metadata.X:*\` is a parse error; there is no presence probe). Workarounds: (a) if the field has a known value set, enumerate — \`metadata.region:(apac OR emea OR amer)\`; (b) query broadly with \`with_field: ["metadata"]\` (Tier 2) and filter client-side for entries where the field is set; (c) at ingest time, attach a sentinel tag whenever the field is set, then search by that tag.
 - **Newest / largest N** — keep the filter in \`expression\` and sort explicitly: \`sort_by: [{uploaded_at: "desc"}]\` with \`max_results: 10\`.
-- **Filter by folder** — both \`asset_folder:"parent/child"\` and \`folder:"parent/child"\` match an exact folder path; there is no wildcard or "contains". To query across multiple folders, enumerate: \`asset_folder:("campaigns/2024" OR "campaigns/2025")\`.
+- **Filter by folder** — both \`asset_folder:"parent/child"\` and \`folder:"parent/child"\` match an exact folder path, and \`asset_folder:parent/*\` matches the folder and all its subfolders; there is no "contains" and no partial folder name. To query across multiple folders, enumerate: \`asset_folder:("campaigns/2024" OR "campaigns/2025")\`.
 - **Filter by metadata when you only know the label** — first call \`list-metadata-fields\` to resolve the label to an \`external_id\`, then query \`metadata.<external_id>:value\`.
 - **Multiple independent filters in one turn** — prefer one \`expression\` with \`OR\` / parentheses over firing many parallel calls: \`metadata.region:apac OR metadata.region:emea\` in a single request is faster and more reliable than two parallel requests.
 
 ## Examples
 
+- \`resource_type:image AND (filename:logo* OR display_name:logo*)\`
 - \`tags:shirt AND uploaded_at>1d\`
 - \`resource_type:image AND bytes>1000000 AND (format:png OR format:jpg)\`
 - \`folder:products AND context.category:electronics\`
-- \`tags:"service:mantels" AND -tags:discontinued\`
+- \`tags:"service:mantels" AND (-tags:discontinued) AND uploaded_at>"2026-01-01T00:00:00Z"\`
 `,
   scopes: ["librarian"],
   annotations: {
