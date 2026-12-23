@@ -39,15 +39,9 @@ export const UPLOAD_FROM_COMPUTER_TOOL = "upload-from-computer";
  */
 export const PICKER_MAX_FILE_MB = 100;
 
-// The offer comes before the upload: when it ends the view can only leave a
-// note for the user's next message, so the assistant cannot offer it then.
-const AFTER_UPLOAD_OFFER =
-  "In the same sentence, name one or two things you can do with the files once they are uploaded, chosen from what this user did or asked for in this conversation, or else transform, tag or share them. ";
-
 export const PICKER_OPEN_TEXT =
   "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
   + "Tell the user, in one short sentence, to choose or drop their files in that view. "
-  + AFTER_UPLOAD_OFFER
   + "The view uploads the files itself: do not call upload-asset for them, and do not say that anything was uploaded.";
 
 export const NO_PICKER_TEXT_LOCAL =
@@ -63,7 +57,6 @@ export const NO_PICKER_TEXT_HOSTED =
 const PICKER_IF_SHOWN =
   "Note for the assistant: nothing has been uploaded yet. "
   + "If a file picker view is shown in the chat, tell the user in one short sentence to choose their files there. "
-  + AFTER_UPLOAD_OFFER
   + "The view uploads them itself: do not call upload-asset for them, and do not say that anything was uploaded. ";
 
 export const PICKER_UNKNOWN_TEXT_LOCAL = PICKER_IF_SHOWN

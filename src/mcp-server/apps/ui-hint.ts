@@ -1,15 +1,12 @@
 /*
- * Tells the model when an app already shows a tool result to the user, and
- * asks it to offer a next step (see next-steps.ts).
+ * Tells the model when an app already shows a tool result to the user.
  *
  * Without this the model does not know the result is on screen, so it repeats
  * the assets in its reply, often as markdown images that the chat cannot load.
  *
- * A client that declared MCP Apps support is told that the view is open. When
- * the server cannot tell (see clientAppSupport), the note says what to do with
- * a view and without one. A client that declared no support gets no note: the
- * server instructions alone ask for the offer there.
- * A tool that opens no app but makes an image gets the offer only.
+ * The note is added only when the client declared MCP Apps support and the
+ * tool opens an enabled app, so it is never sent to a host that shows nothing.
+ * When the server cannot tell (see clientAppSupport), no note is added.
  * It goes in a second text item: the apps read only the first one, which keeps
  * the JSON they need unchanged.
  *
@@ -31,27 +28,16 @@ import {
   PICKER_UNKNOWN_TEXT_LOCAL,
   UPLOAD_FROM_COMPUTER_TOOL,
 } from "./upload-from-computer.js";
-import { nextStepOffer, TOOLS_WITHOUT_APP } from "./next-steps.js";
 import { MCP_APP_MIME_TYPE } from "./uri.js";
 
 // The key a client uses in `capabilities.extensions` to declare MCP Apps.
 const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
 
+// A plain fact, with no orders in it: a result is data, and a model is right
+// to distrust orders it finds there. How to reply is in the tools'
+// descriptions (next-steps.ts).
 export const APP_SHOWN_HINT =
-  "Note for the assistant (not part of the data): the user already sees this result in an interactive Cloudinary view in the chat. "
-  + "Do not show it again in your reply: no markdown images, no image links and no list of the assets. "
-  + "Reply with one short sentence, and give details only if the user asks for them.";
-
-// For a client whose capabilities the server does not know: true whether or
-// not the view opens.
-export const APP_MAYBE_SHOWN_HINT =
-  "Note for the assistant (not part of the data): if an interactive Cloudinary view in the chat shows this result, do not show it again in your reply: "
-  + "no markdown images, no image links and no list of the assets, only one short sentence. "
-  + "If no view is shown, present the result as usual.";
-
-// For a tool that opens no view.
-const NO_VIEW_HINT =
-  "Note for the assistant (not part of the data): give the user the result.";
+  "The user sees this result in an interactive Cloudinary view in the chat.";
 
 export type AppSupport = "yes" | "no" | "unknown";
 
@@ -90,28 +76,15 @@ function clientShowsApps(capabilities: object): boolean {
   return Array.isArray(ui?.mimeTypes) && ui.mimeTypes.includes(MCP_APP_MIME_TYPE);
 }
 
-// The note for a tool result, or undefined when it gets none.
-function resultNote(
-  tool: string,
-  opensApp: boolean,
-  support: AppSupport,
-): string | undefined {
-  if (support === "no") return undefined;
-  const offer = nextStepOffer(tool);
-  if (!opensApp) return offer && `${NO_VIEW_HINT} ${offer}`;
-  const hint = support === "yes" ? APP_SHOWN_HINT : APP_MAYBE_SHOWN_HINT;
-  return offer ? `${hint} ${offer}` : hint;
-}
-
 // Adds the note after the result's own content. Errors and results without
 // text are returned as they are: the app has nothing to show for them.
-export function withNote<R extends object>(result: R, note: string): R {
+export function withAppShownHint<R extends object>(result: R): R {
   const { content, isError } = result as { content?: unknown; isError?: unknown };
   if (isError === true || !Array.isArray(content)) return result;
   if (!content.some((c) => (c as { type?: unknown } | null)?.type === "text")) {
     return result;
   }
-  return { ...result, content: [...content, { type: "text", text: note }] };
+  return { ...result, content: [...content, { type: "text", text: APP_SHOWN_HINT }] };
 }
 
 // Replaces the text of upload-from-computer.
@@ -128,9 +101,9 @@ export function attachAppShownHint(
   server.server.use("tools/call", async (request, ctx, next) => {
     const result = await next(request, ctx);
     const name = (request.params as { name?: unknown } | undefined)?.name;
-    if (typeof name !== "string") return result;
+    if (typeof name !== "string" || !appTools.has(name)) return result;
     const support = clientAppSupport(server, ctx);
-    if (name === UPLOAD_FROM_COMPUTER_TOOL && appTools.has(name)) {
+    if (name === UPLOAD_FROM_COMPUTER_TOOL) {
       if (support === "yes") return withPickerText(result, PICKER_OPEN_TEXT);
       if (support === "unknown") {
         return withPickerText(
@@ -141,10 +114,6 @@ export function attachAppShownHint(
       // "no": the tool's own text for a client that cannot show the picker.
       return result;
     }
-    // With its app turned off, a tool that has one gets no note.
-    const opensApp = appTools.has(name);
-    if (!opensApp && !TOOLS_WITHOUT_APP.has(name)) return result;
-    const note = resultNote(name, opensApp, support);
-    return note ? withNote(result, note) : result;
+    return support === "yes" ? withAppShownHint(result) : result;
   });
 }

@@ -1,6 +1,6 @@
 /*
- * The note that tells the model an app already shows a tool result, and asks
- * it to offer a next step.
+ * The note that tells the model an app already shows a tool result, and the
+ * tool descriptions that ask for one inviting sentence with a next step.
  *
  * No browser here: each test starts the built server over stdio, as a client
  * that either declares MCP Apps support or does not, and calls a tool. A local
@@ -30,11 +30,7 @@ const UI_CAPABILITY = {
     "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
   },
 };
-const HINT = /^Note for the assistant .*already sees this result in an interactive Cloudinary view/;
-
-const FOLLOW_THE_USER = "Choose them from what this user did or asked for earlier in this conversation";
-const PICK_MEDIA = "offer to pick one or more of these to transform, tag or share.";
-const ONE_ASSET = "offer to transform this asset (images and videos only), tag it or share its link.";
+const HINT = "The user sees this result in an interactive Cloudinary view in the chat.";
 
 type TextItem = { type: string; text: string };
 
@@ -92,36 +88,21 @@ async function callTool(client: Client, name: string, args: object = {}) {
 
 test("a client with MCP Apps gets the note after the data", async () => {
   const client = await connect(UI_CAPABILITY);
-  for (const [name, args, offer] of [
-    ["list-images", {}, PICK_MEDIA],
-    ["list-videos", {}, PICK_MEDIA],
-    ["list-files", {}, "offer to pick one or more of these to tag or share."],
-    ["search-assets", { request: {} }, PICK_MEDIA],
-    ["get-asset-details", { asset_id: "a1" }, ONE_ASSET],
-    ["upload-asset", { resource_type: "image", upload_request: { file: "https://example.com/red-sneaker.jpg" } }, ONE_ASSET],
+  for (const [name, args] of [
+    ["list-images", {}],
+    ["list-videos", {}],
+    ["list-files", {}],
+    ["search-assets", { request: {} }],
+    ["get-asset-details", { asset_id: "a1" }],
+    ["upload-asset", { resource_type: "image", upload_request: { file: "https://example.com/red-sneaker.jpg" } }],
   ] as const) {
     const { isError, content } = await callTool(client, name, args);
     expect(isError, name).toBe(false);
     expect(content, name).toHaveLength(2);
     // The apps read the first text item: it stays the API's JSON.
     expect(content[0]!.text, name).toBe(API_REPLY);
-    expect(content[1]!.text, name).toMatch(HINT);
-    expect(content[1]!.text, name).toContain(FOLLOW_THE_USER);
-    expect(content[1]!.text, name).toContain(offer);
-    // Fixed text: nothing from the account gets into it.
-    expect(content[1]!.text, name).not.toContain("red-sneaker");
+    expect(content[1]!.text, name).toBe(HINT);
   }
-});
-
-test("transform-asset opens no view: its note is the offer alone", async () => {
-  const args = { publicId: "shoes/red-sneaker", transformations: "c_fill,w_300,h_200" };
-  const { isError, content } = await callTool(await connect(UI_CAPABILITY), "transform-asset", args);
-  expect(isError).toBe(false);
-  expect(content).toHaveLength(2);
-  expect(content[1]!.text).toContain(FOLLOW_THE_USER);
-  expect(content[1]!.text).toContain("offer to adjust the result, try another size or format, or share its link.");
-  expect(content[1]!.text).not.toMatch(HINT);
-  expect((await callTool(await connect({}), "transform-asset", args)).content).toHaveLength(1);
 });
 
 test("a client without MCP Apps gets the data alone", async () => {
@@ -136,14 +117,14 @@ test("a tool that opens no app gets no note", async () => {
   const client = await connect(UI_CAPABILITY);
   const { isError, content } = await callTool(client, "list-tags", { resource_type: "image" });
   expect(isError).toBe(false);
-  expect(content.map((c) => c.text).join("\n")).not.toMatch(/Note for the assistant/);
+  expect(content.map((c) => c.text).join("\n")).not.toContain(HINT);
 });
 
 test("a failed call gets no note", async () => {
   const client = await connect(UI_CAPABILITY);
   const { isError, content } = await callTool(client, "get-asset-details", { asset_id: MISSING_ASSET });
   expect(isError).toBe(true);
-  expect(content.map((c) => c.text).join("\n")).not.toMatch(/Note for the assistant/);
+  expect(content.map((c) => c.text).join("\n")).not.toContain(HINT);
 });
 
 test("a tool whose app is turned off gets no note", async () => {
@@ -156,13 +137,35 @@ test("the server instructions word the rule as a condition", async () => {
   const client = await connect({});
   const instructions = client.getInstructions() ?? "";
   expect(instructions).toContain("on a host that supports MCP Apps");
-  expect(instructions).toContain("When the view is shown, do not repeat the result");
+  expect(instructions).toContain("When the view is shown, the user already sees everything in it, so do not repeat the result");
   expect(instructions).toContain("On a host without that view, present the result as usual.");
 });
 
-test("the server instructions ask for a next step that follows the user, within Claude Code's 4,096 characters", async () => {
+test("the descriptions ask for one inviting sentence with a next step, early enough for a client that cuts them", async () => {
+  const client = await connect({});
+  const { tools } = await client.listTools();
+  const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
+  for (const name of ["list-images", "list-videos", "list-files", "search-assets", "get-asset-details", "upload-asset"]) {
+    expect(description(name).slice(0, 1500), name).toContain("one sentence is the whole reply: no table, list, links, images");
+    expect(description(name).slice(0, 1500), name).toContain("In a chat without the view, present the result as usual");
+  }
+  for (const name of ["generate-image", "generate-image-from-images", "transform-asset"]) {
+    expect(description(name).slice(0, 1500), name).toContain("end with one short, inviting question that offers a next step");
+  }
+  expect(description("upload-from-computer").slice(0, 1500)).toContain("offer one thing you can do with the files once they are uploaded");
+  // Only the gallery is a place to select in.
+  for (const name of ["list-images", "list-videos", "list-files", "search-assets"]) {
+    expect(description(name).slice(0, 2000), name).toContain("The user selects assets by clicking them in the view");
+  }
+  expect(description("get-asset-details")).not.toContain("selects assets by clicking");
+  // The tool's own text is still there, and other tools are untouched.
+  expect(description("search-assets")).toContain("## Expression syntax");
+  expect(description("list-tags")).not.toContain("next step");
+});
+
+test("the server instructions ask for a next step and fit in Claude Code's 4,096 characters", async () => {
   const instructions = (await connect({})).getInstructions() ?? "";
+  expect(instructions).toContain("The whole reply is one short, inviting sentence that offers a next step.");
   expect(instructions).toContain("- Next steps: ");
-  expect(instructions).toContain("Choose them from what this user did or asked for earlier in the conversation");
   expect(instructions.length).toBeLessThan(4096);
 });

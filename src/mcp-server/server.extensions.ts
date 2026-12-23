@@ -16,6 +16,7 @@ import {
 } from "./apps/archive-download.js";
 import { appToolNames, registerAppResources } from "./apps/extensions.js";
 import { attachAppShownHint } from "./apps/ui-hint.js";
+import { attachReplyGuidance } from "./apps/next-steps.js";
 import {
   SIGNED_THUMBNAILS_TOOL,
   tool$getSignedThumbnails,
@@ -26,6 +27,7 @@ import {
   tool$uploadFromComputer,
   UPLOAD_FROM_COMPUTER_TOOL,
 } from "./apps/upload-from-computer.js";
+import { attachAssetEvents } from "./asset-events.js";
 import { attachInstructions, buildInstructions } from "./server-info.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
@@ -83,6 +85,9 @@ export function registerMCPExtensions(
     // Tell the model when an app already shows a tool result to the user.
     attachAppShownHint(server, appToolNames(enabledApps));
 
+    // Ask for one inviting sentence with a next step after a result.
+    attachReplyGuidance(server);
+
     // A file on the user's computer goes through upload-from-computer
     // whenever the server lists it. register.tool leaves it out when --tool,
     // the scopes or --tool-annotations exclude it, and in dynamic mode, so
@@ -96,6 +101,13 @@ export function registerMCPExtensions(
     );
     if (pickerListed) {
       attachLocalFileGuard(server);
+    }
+
+    // MCP Events for a client that supports them: "an asset was uploaded".
+    // It answers from search, so it follows search-assets: --tool or the
+    // scopes can leave that out, and dynamic mode lists neither.
+    if (server.toolInputSchemaJson("search-assets") !== undefined) {
+      attachAssetEvents(server);
     }
 
     // Serve the Cloudinary skills

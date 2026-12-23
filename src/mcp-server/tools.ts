@@ -3,6 +3,7 @@
  * @generated-id: 654d5d1f2062
  */
 
+import { rememberClient } from "./asset-events.js";
 import { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { CloudinaryAssetMgmtCore } from "../core.js";
@@ -187,6 +188,9 @@ export function createRegisterTool(
   Array<{ name: string; description: string }>,
   Map<string, ToolDefinition<z.ZodRawShape | undefined>>,
 ] {
+  // MCP Events answers from the same account as the tools (asset-events.ts).
+  rememberClient(server, getSDK);
+
   const enabledUris = enabledAppUriPrefixes(mcpApps ?? []);
   const tools: Array<{ name: string; description: string }> = [];
   const toolMap = new Map<string, ToolDefinition<z.ZodRawShape | undefined>>();
