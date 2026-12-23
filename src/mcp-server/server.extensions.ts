@@ -27,7 +27,6 @@ import {
   tool$uploadFromComputer,
   UPLOAD_FROM_COMPUTER_TOOL,
 } from "./apps/upload-from-computer.js";
-import { attachAssetEvents } from "./asset-events.js";
 import { attachInstructions, buildInstructions } from "./server-info.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
@@ -101,13 +100,6 @@ export function registerMCPExtensions(
     );
     if (pickerListed) {
       attachLocalFileGuard(server);
-    }
-
-    // MCP Events for a client that supports them: "an asset was uploaded".
-    // It answers from search, so it follows search-assets: --tool or the
-    // scopes can leave that out, and dynamic mode lists neither.
-    if (server.toolInputSchemaJson("search-assets") !== undefined) {
-      attachAssetEvents(server);
     }
 
     // Serve the Cloudinary skills

@@ -18,10 +18,13 @@ import type { McpServer } from "@modelcontextprotocol/server";
 const FOLLOW_THE_USER =
   "Fit the offer to what this user has been doing in the conversation and what you know about how they work";
 
+// An offer is a question: nothing changes in the account until the user says so.
+const WAIT = "Wait for the user's answer before you act on the offer.";
+
 const reply = (example: string, fallback: string) =>
   `Replying to the user: end with one short, inviting question that offers a next step, for example "${example}" `
   + `${FOLLOW_THE_USER}; with nothing to go on, offer ${fallback}. `
-  + "Skip the offer if nothing was found or the user already said what comes next.";
+  + `Skip the offer if nothing was found or the user already said what comes next. ${WAIT}`;
 
 // For a tool whose result an app shows.
 const viewReply = (example: string, fallback: string) =>
@@ -29,7 +32,8 @@ const viewReply = (example: string, fallback: string) =>
   + "no table, list, links, images or details of what was found, unless the user asks for them. "
   + `Make it an inviting question that offers a next step, for example "${example}" `
   + `${FOLLOW_THE_USER}; with nothing to go on, offer ${fallback}. `
-  + "Skip the offer if nothing was found or the user already said what comes next. In a chat without the view, present the result as usual and end with the offer.";
+  + `Skip the offer if nothing was found or the user already said what comes next. ${WAIT} `
+  + "In a chat without the view, present the result as usual and end with the offer.";
 
 // The gallery hands the assistant what the user selects in it, which a new
 // user does not know. Said once per conversation: a hint, not a manual.
@@ -67,7 +71,8 @@ const REPLY_GUIDANCE: ReadonlyMap<string, string> = new Map([
   ["upload-from-computer",
     "In the same sentence, offer one thing you can do with the files once they are uploaded, for example \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
     + `${FOLLOW_THE_USER}. `
-    + "If this client lets you subscribe to MCP events, also offer to watch for the asset.uploaded event, and when the files arrive, offer that next step again in one sentence."],
+    + "When the upload ends, the view writes a short message for the user to send, saying that the files are up. Answer that message with the same offer in one sentence. "
+    + WAIT],
   ["generate-image", GENERATED],
   ["generate-image-from-images", GENERATED],
   ["transform-asset", reply(
