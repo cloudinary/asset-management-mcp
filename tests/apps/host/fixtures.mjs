@@ -521,10 +521,11 @@ function mockArchiveDownload(args) {
     content: [{ type: "text", text: JSON.stringify(body) }],
     ...(url ? { _meta: { [ARCHIVE_URL_KEY]: url } } : {}),
   });
+  if (args.download_started) return answer({ status: "noted" });
   if (ids.includes(ARCHIVE_FAILS_BY)) {
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { message: "Archive is too large" } }) }] };
   }
-  if (ids.includes(ARCHIVE_BLOCKED_BY)) return answer({ status: "blocked", stored_public_id: ARCHIVE_STORED_ID });
+  if (ids.includes(ARCHIVE_BLOCKED_BY)) return answer({ status: "blocked" });
   if (ids.includes(ARCHIVE_STORED_BY)) {
     return answer(
       { status: "stored", stored_public_id: ARCHIVE_STORED_ID },

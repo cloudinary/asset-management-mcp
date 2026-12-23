@@ -22,13 +22,29 @@
  *    and the server checks that its delivery URL answers. If it does not, the
  *    result says "blocked" and carries no link.
  *
+ * A stored ZIP is a copy of its assets, so it must not be easier to reach
+ * than they are:
+ * - Its name ends in a random UUID, so its delivery URL can't be guessed.
+ * - A selection with a restricted asset (authenticated or private) is stored
+ *   as an authenticated ZIP, which only a signed link downloads. Without the
+ *   secret (case 3) there is no such link, so the answer is "restricted" and
+ *   nothing is stored.
+ * - It is deleted: at once when the account refuses to deliver it, else five
+ *   minutes after the app says the link was opened (download_started), which
+ *   starts the wait again. A ZIP whose link is never opened goes five minutes
+ *   after it was made. The
+ *   delete is a timer in this process, so a ZIP outlives a server that stops
+ *   before then.
+ *
  * A signed link works like a short-lived key, so it travels in the result's
  * _meta, never in its content: the model can read content.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { CloudinaryAssetMgmtCore } from "../../core.js";
 import { assetsGenerateArchive } from "../../funcs/assetsGenerateArchive.js";
+import { uploadDestroyAsset } from "../../funcs/uploadDestroyAsset.js";
 import { serverURLFromOptions } from "../../lib/config.js";
 import type { ToolDefinition } from "../tools.js";
 import { signingCredentials } from "./signed-thumbnails.js";
@@ -136,10 +152,11 @@ export function signedStoredDownloadUrl(
   creds: ApiCredentials,
   apiBase: string,
   now: number,
+  type: StoredType = "upload",
 ): string {
   return signedApiUrl(apiBase, "raw/download", {
     public_id: publicId,
-    type: "upload",
+    type,
     // Download it, do not show it in the browser.
     attachment: "true",
     timestamp: now,
@@ -147,9 +164,74 @@ export function signedStoredDownloadUrl(
   }, creds);
 }
 
+type StoredType = "upload" | "authenticated";
+
+/** How long a stored ZIP stays in the account. */
+export const STORED_TTL_MS = 5 * 60 * 1000;
+
+/** Deletes a stored ZIP. Never throws: a failed delete leaves the file. */
+export async function deleteStoredArchive(
+  client: CloudinaryAssetMgmtCore,
+  publicId: string,
+  type: StoredType,
+): Promise<boolean> {
+  try {
+    const result = await uploadDestroyAsset(client, "raw", {
+      public_id: publicId,
+      type,
+      invalidate: true,
+    });
+    return result.ok;
+  } catch {
+    return false;
+  }
+}
+
+// The stored ZIPs of this process that wait for their delete, by public ID.
+const waiting = new Map<string, {
+  client: CloudinaryAssetMgmtCore;
+  type: StoredType;
+  timer: ReturnType<typeof setTimeout>;
+}>();
+
+function deleteStoredArchiveLater(
+  client: CloudinaryAssetMgmtCore,
+  publicId: string,
+  type: StoredType,
+): void {
+  const before = waiting.get(publicId);
+  if (before) clearTimeout(before.timer);
+  const timer = setTimeout(() => {
+    waiting.delete(publicId);
+    void deleteStoredArchive(client, publicId, type);
+  }, STORED_TTL_MS);
+  // unref: a pending delete never keeps the server running.
+  timer.unref();
+  waiting.set(publicId, { client, type, timer });
+}
+
+/**
+ * The download of a stored ZIP has started: its delete waits the full time
+ * again. It acts only on a ZIP this process stored and has not deleted yet,
+ * with the client that stored it, so the call can delete nothing else.
+ */
+export function restartStoredArchiveTimer(publicId: string): boolean {
+  const entry = waiting.get(publicId);
+  if (!entry) return false;
+  deleteStoredArchiveLater(entry.client, publicId, entry.type);
+  return true;
+}
+
+/** An asset whose delivery needs a signature or a token. */
+export function isRestrictedType(type: string): boolean {
+  return type === "authenticated" || type === "private";
+}
+
 /**
  * Whether the delivery URL of a stored ZIP answers. null when the check
- * itself could not run.
+ * itself could not run. A redirect is not followed: the answer of the
+ * delivery host itself is the one that counts, and the request goes nowhere
+ * else.
  */
 async function isDelivered(
   url: string,
@@ -159,15 +241,18 @@ async function isDelivered(
     const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
     const res = await fetch(url, {
       method: "HEAD",
+      redirect: "manual",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
+    // A redirect says nothing about the ZIP itself: the check did not run.
+    if (res.status >= 300 && res.status < 400) return null;
     return res.ok;
   } catch {
     return null;
   }
 }
 
-type ArchiveStatus = "download" | "stored" | "blocked";
+type ArchiveStatus = "download" | "stored" | "blocked" | "restricted";
 
 // The content is all the model could ever see: no link in it.
 function answer(
@@ -190,15 +275,18 @@ function failure(text: string) {
 }
 
 const archiveArgs = {
-  assets: z.array(assetSchema).min(1).max(MAX_ASSETS).describe(
+  assets: z.array(assetSchema).min(1).max(MAX_ASSETS).optional().describe(
     "Assets as the list or search result returned them",
+  ),
+  download_started: z.string().max(200).optional().describe(
+    "The stored_public_id of an earlier answer, sent alone when its link was opened",
   ),
 };
 
 export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
   name: ARCHIVE_DOWNLOAD_TOOL,
   description:
-    "Used by the asset gallery app only. Prepares a ZIP download of the selected assets. When the server cannot sign a download link, it stores the ZIP in the account as a raw asset.",
+    "Used by the asset gallery app only. Prepares a ZIP download of the selected assets. When the server cannot sign a download link, it stores the ZIP in the account as a raw asset and deletes it five minutes after the download starts.",
   // Same scope as generate-archive.
   scopes: ["librarian"],
   args: archiveArgs,
@@ -207,13 +295,20 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     destructiveHint: false,
     idempotentHint: false,
     openWorldHint: false,
-    // It can store a ZIP in the account.
+    // It can store a ZIP in the account, and deletes only that ZIP.
     readOnlyHint: false,
   },
   // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
   // tool list and lets only this server's app call it.
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args, ctx) => {
+    if (args.download_started !== undefined) {
+      restartStoredArchiveTimer(args.download_started);
+      return { content: [{ type: "text" as const, text: JSON.stringify({ status: "noted" }) }] };
+    }
+    const assets = args.assets;
+    if (!assets) return failure("No assets to download.");
+
     let creds: ApiCredentials | null;
     try {
       const found = await signingCredentials(client);
@@ -226,15 +321,22 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     const now = () => Math.floor(Date.now() / 1000);
 
     if (creds) {
-      const url = signedArchiveDownloadUrl(args.assets, creds, apiBase, now());
+      const url = signedArchiveDownloadUrl(assets, creds, apiBase, now());
       if (url.length <= MAX_DOWNLOAD_URL_LENGTH) return answer("download", url);
     }
+
+    const restricted = assets.some((a) => isRestrictedType(a.type));
+    // Without the secret a stored ZIP is reached by its delivery URL alone,
+    // which would hand out restricted assets unsigned.
+    if (restricted && !creds) return answer("restricted", null);
+    const storedType: StoredType = restricted ? "authenticated" : "upload";
 
     const [result] = await assetsGenerateArchive(client, "all", {
       mode: "create",
       target_format: "zip",
-      target_public_id: STORED_PREFIX + Date.now(),
-      fully_qualified_public_ids: fullyQualifiedIds(args.assets),
+      target_public_id: STORED_PREFIX + randomUUID(),
+      type: storedType,
+      fully_qualified_public_ids: fullyQualifiedIds(assets),
     }, { fetchOptions: { signal: ctx.signal } }).$inspect();
     if (!result.ok) return failure(result.error.message);
     const response = result.value;
@@ -253,16 +355,22 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     }
 
     if (creds) {
+      deleteStoredArchiveLater(client, publicId, storedType);
       return answer(
         "stored",
-        signedStoredDownloadUrl(publicId, creds, apiBase, now()),
+        signedStoredDownloadUrl(publicId, creds, apiBase, now(), storedType),
         publicId,
       );
     }
     // Only a clear refusal counts as blocked. When the check could not run,
     // the link is still handed over.
     const delivered = await isDelivered(deliveryUrl, ctx.signal);
-    if (delivered === false) return answer("blocked", null, publicId);
+    if (delivered === false) {
+      // Nobody can download it: it goes now.
+      await deleteStoredArchive(client, publicId, storedType);
+      return answer("blocked", null);
+    }
+    deleteStoredArchiveLater(client, publicId, storedType);
     return answer("stored", deliveryUrl, publicId);
   },
 };

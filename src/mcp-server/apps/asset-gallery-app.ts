@@ -612,7 +612,7 @@ function downloadOne(idx, skipped) {
 // clipboard or sent to the chat.
 var ARCHIVE_TOOL = "get-archive-download";
 var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
-var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download the file from the Media Library.";
+var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download again.";
 
 async function downloadAssets(indices, skipped) {
   var picks = [];
@@ -639,26 +639,34 @@ async function downloadAssets(indices, skipped) {
       showError("Download Failed", unwrapApiError(data && data._message));
       return;
     }
-    var savedAs = data.stored_public_id ? "Saved in your account as " + data.stored_public_id + ". " : "";
+    if (data.status === "restricted") {
+      track("error", { error_code: "archive_restricted" });
+      showError("These can't be downloaded as one ZIP", "The selection has restricted assets, and a ZIP of them would not be restricted. Download them one at a time, or select only public assets.");
+      return;
+    }
     if (data.status === "blocked") {
       track("error", { error_code: "archive_blocked" });
-      showError("ZIP created, but it can't be downloaded", savedAs + ZIP_BLOCKED_HELP);
+      showError("The ZIP can't be downloaded", ZIP_BLOCKED_HELP);
       return;
     }
     var link = res && res._meta && res._meta[ARCHIVE_URL_KEY];
     if (typeof link !== "string" || link.indexOf("https://") !== 0) {
-      showError("Download Failed", savedAs + "The server returned no download link.");
+      showError("Download Failed", "The server returned no download link.");
       return;
     }
     var opened = await app.openLink({ url: link }, { timeout: RPC_TIMEOUT_MS });
     if (opened && opened.isError) {
       track("error", { error_code: "open_link_failed" });
-      showError("Download Failed", savedAs + "The download link was not opened.");
+      showError("Download Failed", "The download link was not opened.");
       return;
     }
+    // A stored ZIP is deleted a few minutes after its download starts: say it has.
+    if (data.stored_public_id) {
+      app.callServerTool({ name: ARCHIVE_TOOL, arguments: { download_started: String(data.stored_public_id) } }, { timeout: RPC_TIMEOUT_MS })
+        .catch(function() {});
+    }
     var msg = "Downloading " + picks.length + " assets as a ZIP";
-    if (data.stored_public_id) msg += ". The ZIP is also saved in your account as " + data.stored_public_id;
-    showToast(msg + skippedNote(skipped), data.stored_public_id ? 5000 : toastTime(skipped));
+    showToast(msg + skippedNote(skipped), toastTime(skipped));
   } catch (e) {
     showError("Download Failed", unwrapApiError(e && e.message ? e.message : String(e)));
   } finally {

@@ -843,16 +843,24 @@ test.describe("Download several assets", () => {
     expect(JSON.stringify(events)).not.toContain("test-signature");
   });
 
-  test("says so when the ZIP had to be stored in the account", async ({ page }) => {
+  test("a ZIP that had to be stored downloads like any other, with no word of a saved file", async ({ page }) => {
     const app = await openGallery(page);
     await select(app, ["Blue ceramic mug", "Spring price list"]);
     await app.locator("#bar-download").click();
     await expect(app.locator('#gallery-toast[role="status"]')).toHaveText(
-      "Downloading 2 assets as a ZIP. The ZIP is also saved in your account as " + ARCHIVE_STORED_ID,
+      "Downloading 2 assets as a ZIP",
     );
     expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([
       "https://res.cloudinary.com/example-shop/raw/upload/v1767225600/" + ARCHIVE_STORED_ID,
     ]);
+    // The server learns that the download started, so it can count from there.
+    await expect.poll(async () =>
+      (await hostMessages(page, "tools/call"))
+        .filter((c) => c.params.name === ARCHIVE_TOOL)
+        .map((c) => Object.keys(c.params.arguments).join())
+    ).toEqual(["assets", "download_started"]);
+    expect((await hostMessages(page, "tools/call")).at(-1).params.arguments)
+      .toEqual({ download_started: ARCHIVE_STORED_ID });
   });
 
   test("an account that does not deliver ZIP files gets the reason and the fix, not a success", async ({ page }) => {
@@ -861,11 +869,11 @@ test.describe("Download several assets", () => {
     await app.locator("#bar-download").click();
 
     const error = app.locator("#error-toast");
-    await expect(error.locator(".error-toast-title")).toHaveText("ZIP created, but it can't be downloaded");
+    await expect(error.locator(".error-toast-title")).toHaveText("The ZIP can't be downloaded");
     await expect(error.locator(".error-toast-msg")).toHaveText(
-      "Saved in your account as " + ARCHIVE_STORED_ID + ". This account does not deliver ZIP files. "
+      "This account does not deliver ZIP files. "
         + 'To allow it, turn on "Allow delivery of PDF and ZIP files" in the Cloudinary Console under Settings > Security. '
-        + "Then download the file from the Media Library.",
+        + "Then download again.",
     );
     // No link that would fail, and no word of success.
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);

@@ -10,6 +10,9 @@ import {
   MAX_DOWNLOAD_URL_LENGTH,
   signedArchiveDownloadUrl,
   signedStoredDownloadUrl,
+  deleteStoredArchive,
+  restartStoredArchiveTimer,
+  STORED_TTL_MS,
   tool$getArchiveDownload,
 } from "../../esm/mcp-server/apps/archive-download.js";
 
@@ -20,6 +23,9 @@ const assets = [
   { public_id: "spring-catalog/blue ceramic,mug", resource_type: "image" as const, type: "upload" },
   { public_id: "spring-catalog/walnut-chair-spin", resource_type: "video" as const, type: "authenticated" },
 ];
+
+const publicAssets = assets.filter((a) => a.type === "upload");
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 test("signs API parameters the documented way", () => {
   // The example of https://cloudinary.com/documentation/authentication_signatures
@@ -61,15 +67,23 @@ test("the link of a stored ZIP goes through the API, not the delivery URL", () =
 
 // A stand-in for the SDK client: its credentials, and a fetch that plays the API.
 function fakeClient(opts: { secret: boolean; zipStatus?: number | "unreachable" }) {
-  const requests: { method: string; url: string }[] = [];
+  const requests: { method: string; url: string; body: string; redirect: string }[] = [];
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = input instanceof Request ? input : new Request(input, init);
-    requests.push({ method: req.method, url: req.url });
+    requests.push({
+      method: req.method,
+      url: req.url,
+      body: req.method === "POST" ? await req.clone().text() : "",
+      redirect: req.redirect,
+    });
     if (req.url.endsWith("/all/generate_archive")) {
       return new Response(JSON.stringify({
         public_id: "mcp-gallery-archive-1.zip",
         secure_url: "https://res.cloudinary.com/example-shop/raw/upload/v1/mcp-gallery-archive-1.zip",
       }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (req.url.endsWith("/raw/destroy")) {
+      return new Response(JSON.stringify({ result: "ok" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (opts.zipStatus === "unreachable") throw new TypeError("fetch failed");
     return new Response(null, { status: opts.zipStatus ?? 200 });
@@ -124,7 +138,7 @@ test("local mode: a selection too long for a URL is stored and gets a signed API
 });
 
 test("hosted mode: stores the ZIP and hands over its URL when the account delivers it", async () => {
-  const { result, requests } = await callTool({ secret: false, zipStatus: 200 });
+  const { result, requests } = await callTool({ secret: false, zipStatus: 200 }, publicAssets);
   expect(body(result)).toEqual({ status: "stored", stored_public_id: "mcp-gallery-archive-1.zip" });
   expect(requests.map((r) => r.method)).toEqual(["POST", "HEAD"]);
   expect(result._meta?.[ARCHIVE_URL_META_KEY])
@@ -132,14 +146,111 @@ test("hosted mode: stores the ZIP and hands over its URL when the account delive
 });
 
 test("hosted mode: an account that refuses the ZIP is reported as blocked, with no link", async () => {
-  const { result } = await callTool({ secret: false, zipStatus: 401 });
-  expect(body(result)).toEqual({ status: "blocked", stored_public_id: "mcp-gallery-archive-1.zip" });
+  const { result } = await callTool({ secret: false, zipStatus: 401 }, publicAssets);
+  expect(body(result)).toEqual({ status: "blocked" });
   expect(result._meta).toBeUndefined();
   expect(result.isError).toBeUndefined();
 });
 
 test("hosted mode: when the check cannot run, the link is still handed over", async () => {
-  const { result } = await callTool({ secret: false, zipStatus: "unreachable" });
+  const { result } = await callTool({ secret: false, zipStatus: "unreachable" }, publicAssets);
   expect(body(result).status).toBe("stored");
   expect(result._meta?.[ARCHIVE_URL_META_KEY]).toContain("mcp-gallery-archive-1.zip");
 });
+
+// A stored ZIP is a copy of its assets: it must not be easier to reach than they are.
+test("a stored ZIP gets a name that can't be guessed", async () => {
+  const { requests } = await callTool({ secret: false, zipStatus: 200 }, publicAssets);
+  const sent = JSON.parse(requests[0]!.body);
+  expect(sent.target_public_id).toMatch(new RegExp("^mcp-gallery-archive-" + UUID.source + "$"));
+  expect(sent.type).toBe("upload");
+});
+
+test("hosted mode: a selection with a restricted asset is refused, and nothing is stored", async () => {
+  for (const type of ["authenticated", "private"]) {
+    const list = [...publicAssets, { public_id: "contracts/signed-lease", resource_type: "image" as const, type }];
+    const { result, requests } = await callTool({ secret: false, zipStatus: 200 }, list);
+    expect(body(result), type).toEqual({ status: "restricted" });
+    expect(result._meta, type).toBeUndefined();
+    expect(requests, type).toEqual([]);
+  }
+});
+
+test("local mode: a long selection with a restricted asset is stored as an authenticated ZIP, behind a signed link", async () => {
+  const many = Array.from({ length: 400 }, (_, i) => ({
+    public_id: `spring-catalog/a-long-folder-name/product-photo-${i}`,
+    resource_type: "image" as const,
+    type: i === 0 ? "authenticated" : "upload",
+  }));
+  const { result, requests } = await callTool({ secret: true }, many);
+  expect(JSON.parse(requests[0]!.body).type).toBe("authenticated");
+  const link = new URL(String(result._meta?.[ARCHIVE_URL_META_KEY]));
+  expect(link.pathname).toContain("/raw/download");
+  expect(link.searchParams.get("type")).toBe("authenticated");
+  expect(link.searchParams.get("signature")).toMatch(/^[0-9a-f]{40}$/);
+});
+
+test("hosted mode: the delivery check follows no redirect, and a redirect is not read as a refusal", async () => {
+  const { result, requests } = await callTool({ secret: false, zipStatus: 302 }, publicAssets);
+  expect(requests[1]).toMatchObject({ method: "HEAD", redirect: "manual" });
+  expect(body(result).status).toBe("stored");
+});
+
+test("a ZIP the account refuses to deliver is deleted at once", async () => {
+  const { result, requests } = await callTool({ secret: false, zipStatus: 401 }, publicAssets);
+  expect(body(result)).toEqual({ status: "blocked" });
+  expect(requests.map((r) => r.method + " " + new URL(r.url).pathname)).toEqual([
+    "POST /v1_1/example-shop/all/generate_archive",
+    "HEAD /example-shop/raw/upload/v1/mcp-gallery-archive-1.zip",
+    "POST /v1_1/example-shop/raw/destroy",
+  ]);
+  expect(JSON.parse(requests[2]!.body)).toMatchObject({ public_id: "mcp-gallery-archive-1.zip", type: "upload" });
+});
+
+test("a stored ZIP is deleted five minutes after it is made, with the delivery type it was stored under", async () => {
+  expect(STORED_TTL_MS).toBe(5 * 60 * 1000);
+  // The delete waits on a timer, so a download in the meantime finds the file.
+  const { requests } = await callTool({ secret: false, zipStatus: 200 }, publicAssets);
+  expect(requests.map((r) => r.method)).toEqual(["POST", "HEAD"]);
+
+  // The delete itself, as the timer runs it.
+  const { CloudinaryAssetMgmtCore } = await import("../../esm/core.js");
+  const { requests: sent, fetcher } = fakeClient({ secret: true });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = fetcher as typeof fetch;
+  try {
+    const client = new CloudinaryAssetMgmtCore({
+      cloud_name: "example-shop",
+      security: { cloudinaryAuth: { api_key: "test-key", api_secret: "test-secret" } },
+    });
+    expect(await deleteStoredArchive(client, "mcp-gallery-archive-1.zip", "authenticated")).toBe(true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  expect(sent).toHaveLength(1);
+  expect(new URL(sent[0]!.url).pathname).toBe("/v1_1/example-shop/raw/destroy");
+  expect(JSON.parse(sent[0]!.body)).toMatchObject({ public_id: "mcp-gallery-archive-1.zip", type: "authenticated", invalidate: true });
+});
+
+test("download_started restarts the wait of a ZIP this server stored, and touches nothing else", async () => {
+  await callTool({ secret: false, zipStatus: 200 }, publicAssets);
+  expect(restartStoredArchiveTimer("mcp-gallery-archive-1.zip")).toBe(true);
+  // An ID this server did not store: no timer, and so no delete, ever.
+  expect(restartStoredArchiveTimer("spring-catalog/blue-ceramic-mug")).toBe(false);
+
+  const { CloudinaryAssetMgmtCore } = await import("../../esm/core.js");
+  const { requests, fetcher } = fakeClient({ secret: false });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = fetcher as typeof fetch;
+  try {
+    const client = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: "test-token" } });
+    for (const id of ["mcp-gallery-archive-1.zip", "spring-catalog/blue-ceramic-mug"]) {
+      const result = await tool$getArchiveDownload.tool(client, { download_started: id }, {} as never);
+      expect(body(result)).toEqual({ status: "noted" });
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  expect(requests).toEqual([]);
+});
+
