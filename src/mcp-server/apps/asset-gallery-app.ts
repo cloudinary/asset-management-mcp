@@ -612,7 +612,8 @@ function downloadOne(idx, skipped) {
 // clipboard or sent to the chat.
 var ARCHIVE_TOOL = "get-archive-download";
 var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
-var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download the file from the Media Library.";
+var ARCHIVE_ID_KEY = "cloudinary/archiveId";
+var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download again.";
 
 async function downloadAssets(indices, skipped) {
   var picks = [];
@@ -639,26 +640,35 @@ async function downloadAssets(indices, skipped) {
       showError("Download Failed", unwrapApiError(data && data._message));
       return;
     }
-    var savedAs = data.stored_public_id ? "Saved in your account as " + data.stored_public_id + ". " : "";
+    if (data.status === "restricted") {
+      track("error", { error_code: "archive_restricted" });
+      showError("These can't be downloaded as one ZIP", "The selection has restricted assets, and a ZIP of them would not be restricted. Download them one at a time, or select only public assets.");
+      return;
+    }
     if (data.status === "blocked") {
       track("error", { error_code: "archive_blocked" });
-      showError("ZIP created, but it can't be downloaded", savedAs + ZIP_BLOCKED_HELP);
+      showError("The ZIP can't be downloaded", ZIP_BLOCKED_HELP);
       return;
     }
     var link = res && res._meta && res._meta[ARCHIVE_URL_KEY];
     if (typeof link !== "string" || link.indexOf("https://") !== 0) {
-      showError("Download Failed", savedAs + "The server returned no download link.");
+      showError("Download Failed", "The server returned no download link.");
       return;
     }
     var opened = await app.openLink({ url: link }, { timeout: RPC_TIMEOUT_MS });
     if (opened && opened.isError) {
       track("error", { error_code: "open_link_failed" });
-      showError("Download Failed", savedAs + "The download link was not opened.");
+      showError("Download Failed", "The download link was not opened.");
       return;
     }
+    // A stored ZIP is deleted a few minutes after its download starts: say it has.
+    var storedId = res && res._meta && res._meta[ARCHIVE_ID_KEY];
+    if (typeof storedId === "string" && storedId) {
+      app.callServerTool({ name: ARCHIVE_TOOL, arguments: { download_started: storedId } }, { timeout: RPC_TIMEOUT_MS })
+        .catch(function() {});
+    }
     var msg = "Downloading " + picks.length + " assets as a ZIP";
-    if (data.stored_public_id) msg += ". The ZIP is also saved in your account as " + data.stored_public_id;
-    showToast(msg + skippedNote(skipped), data.stored_public_id ? 5000 : toastTime(skipped));
+    showToast(msg + skippedNote(skipped), toastTime(skipped));
   } catch (e) {
     showError("Download Failed", unwrapApiError(e && e.message ? e.message : String(e)));
   } finally {
@@ -681,26 +691,78 @@ function unwrapApiError(raw) {
 // ── Send to chat ──
 // The message is text only and visible to the user. It carries each asset's
 // own delivery URL and details, never a thumbnail URL.
+// ── What the assistant reads about a selected asset ──
+// A name, a public ID and a URL are written by whoever uploaded the asset,
+// and the assistant reads them. So every value is cleaned first: control
+// characters and line breaks become one space (a value can't start a new
+// line or a new list entry), and a long value is cut.
+var MAX_NAME_CHARS = 200;
+var MAX_ID_CHARS = 255;
+var MAX_URL_CHARS = 1000;
+
+// cleanValue and the data notes come from SHARED_JS_HELPERS.
+
+// One selected asset as data, for the model context.
+function assetData(r) {
+  var d = { name: cleanValue(assetName(r), MAX_NAME_CHARS) };
+  if (r.resource_type) d.resource_type = cleanValue(r.resource_type, 20);
+  if (r.format) d.format = cleanValue(r.format, 20);
+  if (r.width && r.height) d.dimensions = Number(r.width) + "x" + Number(r.height);
+  var dur = fmtDuration(r.duration);
+  if (dur) d.duration = dur;
+  if (r.bytes) d.size = fmtBytes(r.bytes);
+  var url = assetUrl(r);
+  if (url) d.url = cleanValue(url, MAX_URL_CHARS);
+  if (r.asset_id) d.asset_id = cleanValue(r.asset_id, 64);
+  if (r.public_id) d.public_id = cleanValue(r.public_id, MAX_ID_CHARS);
+  return d;
+}
+
+var CONTEXT_DATA_NOTE = MODEL_DATA_NOTE;
+
+// The selection for the model context: a sentence, the note above, and the
+// assets as one JSON array.
+function buildSelectionContext(indices) {
+  var n = indices.length;
+  var head = "The user selected " + (n === 1 ? "this asset" : "these " + n + " assets") + " in the Cloudinary gallery. " + CONTEXT_DATA_NOTE;
+  var list = [], size = head.length + 4;
+  for (var k = 0; k < n && list.length < MAX_MESSAGE_ASSETS; k++) {
+    var r = allResources[indices[k]];
+    if (!r) continue;
+    var d = assetData(r);
+    var len = JSON.stringify(d).length + 1;
+    if (size + len > MAX_MESSAGE_CHARS) break;
+    list.push(d);
+    size += len;
+  }
+  var text = head + "\\n" + JSON.stringify(list);
+  if (list.length < n) text += "\\n" + (n - list.length) + " more selected assets are not listed.";
+  return text;
+}
+
+// One asset in the visible "Send to chat" message: a list the user can read.
 function assetEntry(r, n) {
   var bits = [];
-  if (r.resource_type) bits.push(r.resource_type);
-  if (r.format) bits.push(r.format);
+  if (r.resource_type) bits.push(cleanValue(r.resource_type, 20));
+  if (r.format) bits.push(cleanValue(r.format, 20));
   if (r.width && r.height) bits.push(r.width + "x" + r.height);
   // A video or audio asset: the same length the card shows, e.g. 0:14.
   var dur = fmtDuration(r.duration);
   if (dur) bits.push(dur);
   if (r.bytes) bits.push(fmtBytes(r.bytes));
-  var s = n + ". " + assetName(r) + (bits.length ? " (" + bits.join(", ") + ")" : "");
+  var s = n + ". " + cleanValue(assetName(r), MAX_NAME_CHARS) + (bits.length ? " (" + bits.join(", ") + ")" : "");
   var url = assetUrl(r);
-  if (url) s += "\\n   URL: " + url;
-  if (r.asset_id) s += "\\n   asset_id: " + r.asset_id;
-  if (r.public_id) s += "\\n   public_id: " + r.public_id;
+  if (url) s += "\\n   URL: " + cleanValue(url, MAX_URL_CHARS);
+  if (r.asset_id) s += "\\n   asset_id: " + cleanValue(r.asset_id, 64);
+  if (r.public_id) s += "\\n   public_id: " + cleanValue(r.public_id, MAX_ID_CHARS);
   return s;
 }
 
 function buildAssetMessage(indices, request) {
   var n = indices.length;
-  var text = request || (n === 1 ? "Selected Cloudinary asset:" : "Selected Cloudinary assets (" + n + "):");
+  // The message is sent as the user's own words, so it says which part is
+  // account data.
+  var text = (request || (n === 1 ? "Selected Cloudinary asset:" : "Selected Cloudinary assets (" + n + "):")) + "\\n" + MESSAGE_DATA_NOTE;
   var listed = 0;
   for (var k = 0; k < n && listed < MAX_MESSAGE_ASSETS; k++) {
     var r = allResources[indices[k]];
@@ -829,17 +891,27 @@ function syncSelectionContext() {
     var seq = ++_contextSeq;
     var indices = selectedIndices();
     var text = indices.length
-      ? buildAssetMessage(indices, "The user selected " + (indices.length === 1 ? "this asset" : "these " + indices.length + " assets") + " in the Cloudinary gallery:")
+      ? buildSelectionContext(indices)
       : "No asset is selected in the Cloudinary gallery.";
-    var picks = caps.image ? indices.slice(0, MAX_CONTEXT_IMAGES).map(function(i) { return allResources[i]; }).filter(Boolean) : [];
-    Promise.all(picks.map(contextImage)).then(function(blocks) {
-      if (seq !== _contextSeq) return;
-      var images = blocks.filter(Boolean);
-      return app.updateModelContext({ content: [{ type: "text", text: text }].concat(images) }, { timeout: RPC_TIMEOUT_MS });
-    }).catch(function(e) {
+    var failed = function(e) {
       // The selection still works without it; "Send to chat" is the fallback.
       console.warn("[gallery] model context update failed:", e && e.message ? e.message : e);
-    });
+    };
+    // The text goes at once, so a request the user types right away meets
+    // the new selection. The pictures take a download each: they follow in
+    // a second update, unless the selection changed meanwhile.
+    var sentText = app.updateModelContext({ content: [{ type: "text", text: text }] }, { timeout: RPC_TIMEOUT_MS });
+    sentText.catch(failed);
+    var picks = caps.image ? indices.slice(0, MAX_CONTEXT_IMAGES).map(function(i) { return allResources[i]; }).filter(Boolean) : [];
+    if (!picks.length) return;
+    Promise.all(picks.map(contextImage)).then(function(blocks) {
+      var images = blocks.filter(Boolean);
+      if (seq !== _contextSeq || !images.length) return;
+      return sentText.then(function() {
+        if (seq !== _contextSeq) return;
+        return app.updateModelContext({ content: [{ type: "text", text: text }].concat(images) }, { timeout: RPC_TIMEOUT_MS });
+      });
+    }).catch(failed);
   }, 400);
 }
 
@@ -1413,7 +1485,7 @@ function render() {
     var audio = isAudioResource(r);
     var dur = r.duration ? fmtDuration(r.duration) : "";
     var fmt = (r.format || "").toUpperCase();
-    var dims = (r.width && r.height) ? r.width + "\\u00d7" + r.height : "";
+    var dims = (r.width && r.height) ? Number(r.width) + "\\u00d7" + Number(r.height) : "";
     var size = r.bytes ? fmtBytes(r.bytes) : "";
     var date = fmtDate(r.created_at);
     var tags = r.tags || [];

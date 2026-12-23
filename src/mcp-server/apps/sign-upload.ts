@@ -20,7 +20,11 @@
  * (https://cloudinary.com/documentation/authentication_signatures). So the
  * tool signs only parameters that mean nothing outside an upload: never
  * public_id, which with the timestamp alone is also a valid request to
- * delete that asset or to download it.
+ * delete that asset or to download it. Every signature also covers
+ * use_filename=true and the file's name (filename_override), so no signature
+ * is made of parameters that another API method shares, such as tags alone.
+ * unique_filename is never signed: with it off, the file name would pick the
+ * public ID, and an upload could replace a chosen asset.
  */
 
 import { z } from "zod";
@@ -50,17 +54,18 @@ const DEFAULT_API_HOST = "api.cloudinary.com";
 const MAX_UPLOADS = 20;
 
 // The parameters the picker uses, and no others.
-// Strict: anything else is refused. public_id and overwrite are left out on
-// purpose (see above; the picker names an asset by its file name and never
-// replaces one). file goes in the upload itself, resource_type is part of the
-// upload URL, and api_key and signature are added by this tool.
+// Strict: anything else is refused. public_id, overwrite and unique_filename
+// are left out on purpose (see above; the picker names an asset by its file
+// name, Cloudinary adds random characters to it, and so an upload never
+// replaces an asset). file goes in the upload itself, resource_type is part
+// of the upload URL, and api_key and signature are added by this tool.
 const uploadSchema = z.strictObject({
   asset_folder: z.string().optional(),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
-  use_filename: z.boolean().optional(),
-  unique_filename: z.boolean().optional(),
+  // Always signed as true; the picker sends it, and false is refused.
+  use_filename: z.literal(true).optional(),
   display_name: z.string().optional(),
-  filename_override: z.string().optional(),
+  filename_override: z.string().min(1),
 });
 
 type SignableUpload = z.infer<typeof uploadSchema>;
@@ -81,6 +86,7 @@ export function uploadParams(
     const text = Array.isArray(value) ? value.join(",") : String(value);
     if (text !== "") params[key] = text;
   }
+  params["use_filename"] = "true";
   params["timestamp"] = String(timestamp);
   return params;
 }
