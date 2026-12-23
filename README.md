@@ -258,7 +258,7 @@ While the server lists `upload-from-computer`, a file on your computer goes thro
 
 #### Usage analytics
 
-The asset gallery and asset details apps send anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail.
+The asset gallery, asset details and asset upload apps send anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail.
 
 Each event holds:
 
