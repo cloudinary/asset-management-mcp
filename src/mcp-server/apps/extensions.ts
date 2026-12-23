@@ -14,12 +14,36 @@ import { getAssetGalleryHtml } from "./asset-gallery-app.js";
 import { getAssetDetailsHtml } from "./asset-details-app.js";
 import { getAssetUploadHtml } from "./asset-upload-app.js";
 import type { McpApp } from "./config.js";
+import {
+  ANALYTICS_ORIGIN,
+  AppTelemetry,
+  configuredCloudName,
+  injectCloudName,
+  injectTelemetry,
+  resolveAppTelemetry,
+} from "./telemetry.js";
+import { UPLOAD_API_ORIGINS } from "./sign-upload.js";
+import { UPLOAD_FROM_COMPUTER_TOOL } from "./upload-from-computer.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
-const CSP_RESOURCE_DOMAINS = [
-  "https://res.cloudinary.com",
-  "https://*.cloudinary.com",
-];
+// Exact hosts, not *.cloudinary.com. resourceDomains also covers scripts and
+// styles, and res.cloudinary.com serves customer uploads, so a wildcard
+// would let a script load from any cloud.
+// - res.cloudinary.com: the shared CDN that delivers most assets.
+// - <cloud_name>-res.cloudinary.com: the delivery host of an account with a
+//   private CDN distribution. The apps load secure_url as the API returns it,
+//   so this host has to be listed for those accounts.
+// A custom delivery hostname (CNAME) is not covered, as before.
+const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
+
+export function cspResourceDomains(cloudName: string | undefined): string[] {
+  const name = (cloudName ?? "").trim().toLowerCase();
+  // A cloud name that is not a valid hostname label adds no host.
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(name)) {
+    return [SHARED_DELIVERY_ORIGIN];
+  }
+  return [SHARED_DELIVERY_ORIGIN, `https://${name}-res.cloudinary.com`];
+}
 
 type AppSpec = {
   app: McpApp;
@@ -27,6 +51,9 @@ type AppSpec = {
   description: string;
   tools: readonly { tool: string; title: string }[];
   render: (toolName?: string) => string;
+  // Origins the app itself sends requests to, listed whatever the analytics
+  // setting.
+  connectDomains?: readonly string[];
 };
 
 const APP_SPECS: readonly AppSpec[] = [
@@ -55,20 +82,60 @@ const APP_SPECS: readonly AppSpec[] = [
     name: "Asset Upload",
     description:
       "Interactive upload interface for uploading assets to Cloudinary",
-    tools: [{ tool: "upload-asset", title: "Upload Asset" }],
+    tools: [
+      { tool: "upload-asset", title: "Upload Asset" },
+      // The same app, opened as a file picker.
+      { tool: UPLOAD_FROM_COMPUTER_TOOL, title: "Upload From Computer" },
+    ],
     render: getAssetUploadHtml,
+    // The file picker posts each file straight to the Upload API.
+    connectDomains: UPLOAD_API_ORIGINS,
   },
 ];
 
-function appResourceContent(uri: URL, html: string) {
+/**
+ * The origins a host lets the app send requests to: the analytics origin
+ * when usage analytics is on, and the app's own origins (the Upload API for
+ * the upload app) always.
+ */
+export function cspConnectDomains(
+  app: McpApp,
+  telemetryEnabled: boolean,
+): string[] {
+  const own = APP_SPECS.find((spec) => spec.app === app)?.connectDomains ?? [];
+  return [...(telemetryEnabled ? [ANALYTICS_ORIGIN] : []), ...own];
+}
+
+// The tools whose result an enabled app shows to the user.
+export function appToolNames(enabledApps: ReadonlySet<McpApp>): Set<string> {
+  return new Set(
+    APP_SPECS.filter((spec) => enabledApps.has(spec.app))
+      .flatMap((spec) => spec.tools.map(({ tool }) => tool)),
+  );
+}
+
+function appResourceContent(
+  app: McpApp,
+  uri: URL,
+  html: string,
+  telemetry: AppTelemetry,
+  cloudName: string | undefined,
+) {
+  // A host blocks every request from the app to an origin that is not
+  // listed here. The analytics origin is listed only when usage analytics
+  // is on; an app with none is given no connectDomains at all.
+  const connectDomains = cspConnectDomains(app, telemetry.enabled);
   return {
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: html,
+      text: injectCloudName(injectTelemetry(html, telemetry), configuredCloudName(cloudName)),
       _meta: {
         ui: {
-          csp: { resourceDomains: CSP_RESOURCE_DOMAINS },
+          csp: {
+            resourceDomains: cspResourceDomains(cloudName),
+            ...(connectDomains.length ? { connectDomains } : {}),
+          },
           permissions: { clipboardWrite: {} },
         },
       },
@@ -98,9 +165,15 @@ export function registerAppResources(
         }),
       }),
       scopes: [],
-      read: async (_client, uri, vars, _extra) => {
+      read: async (client, uri, vars, _extra) => {
         const tool = String(vars["tool"] ?? "");
-        return appResourceContent(uri, spec.render(tool || undefined));
+        return appResourceContent(
+          spec.app,
+          uri,
+          spec.render(tool || undefined),
+          resolveAppTelemetry(client._options.cloud_name),
+          client._options.cloud_name,
+        );
       },
     });
   }

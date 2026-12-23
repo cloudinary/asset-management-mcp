@@ -8,7 +8,12 @@ import * as z from "zod";
 import { CloudinaryAssetMgmtCore } from "../core.js";
 import { ServerRegion$zodSchema } from "../lib/config.js";
 import { enabledAppUriPrefixes, type McpApp } from "./apps/config.js";
-import { shouldForwardToolMeta } from "./apps/tool-hooks.js";
+import {
+  shouldForwardToolMeta,
+  withCloudName,
+  withViewId,
+} from "./apps/tool-hooks.js";
+import { isAppOnlyTool } from "./apps/app-only-guard.js";
 import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
 import { normalizeArgs, withInputCompat } from "./input-compat.js";
@@ -134,6 +139,40 @@ export async function formatResult(
   return response.ok ? { content } : { content, isError: true };
 }
 
+/**
+ * The _meta a tool is listed with.
+ *
+ * Every tool is marked for the model only (MCP Apps 2026-01-26,
+ * _meta.ui.visibility), except the ones an app calls: a host then refuses a
+ * call to it that comes from an app, so a view can never delete, change,
+ * publish or generate anything behind the user's back. An app calls the
+ * tool whose result it shows (it has a ui.resourceUri: the list, search and
+ * details tools) and its own app-only tools. A tool that can delete or
+ * overwrite is for the model only even when an app shows its result
+ * (upload-asset).
+ */
+export function listedToolMeta(
+  tool: {
+    annotations: { destructiveHint: boolean };
+    _meta?: Record<string, unknown> | undefined;
+  },
+  enabledUris: readonly string[],
+): { _meta?: Record<string, unknown> } {
+  const meta = shouldForwardToolMeta(tool._meta, enabledUris)
+    ? tool._meta
+    : undefined;
+  const shownByApp = typeof (tool._meta?.["ui"] as { resourceUri?: unknown }
+    | undefined)?.resourceUri === "string";
+  if (
+    isAppOnlyTool(tool._meta)
+    || (shownByApp && !tool.annotations.destructiveHint)
+  ) {
+    return meta ? { _meta: meta } : {};
+  }
+  const ui = (meta?.["ui"] ?? {}) as Record<string, unknown>;
+  return { _meta: { ...meta, ui: { ...ui, visibility: ["model"] } } };
+}
+
 export function createRegisterTool(
   logger: ConsoleLogger,
   server: McpServer,
@@ -198,6 +237,12 @@ export function createRegisterTool(
       }
     }
 
+    // In dynamic mode every tool is reached through execute_tool, which the
+    // model calls. A tool that only an app may call is left out of it.
+    if (dynamic && isAppOnlyTool(tool._meta)) {
+      return;
+    }
+
     toolMap.set(tool.name, tool as ToolDefinition<z.ZodRawShape | undefined>);
 
     if (dynamic) {
@@ -213,12 +258,20 @@ export function createRegisterTool(
           description: tool.description,
           inputSchema: withInputCompat(tool.name, mcpInputSchema(tool.args)),
           annotations: tool.annotations,
-          ...(shouldForwardToolMeta(tool._meta, enabledUris)
-            ? { _meta: tool._meta }
-            : {}),
+          ...listedToolMeta(tool, enabledUris),
         },
         async (args, ctx) => {
-          return tool.tool(getSDK(), args, mcpServerContext(ctx));
+          const client = getSDK();
+          return withCloudName(
+            tool._meta,
+            enabledUris,
+            client,
+            withViewId(
+              tool._meta,
+              enabledUris,
+              await tool.tool(client, args, mcpServerContext(ctx)),
+            ),
+          );
         },
       );
     } else {
@@ -227,9 +280,7 @@ export function createRegisterTool(
         {
           description: tool.description,
           annotations: tool.annotations,
-          ...(shouldForwardToolMeta(tool._meta, enabledUris)
-            ? { _meta: tool._meta }
-            : {}),
+          ...listedToolMeta(tool, enabledUris),
         },
         async (ctx) => {
           return tool.tool(getSDK(), mcpServerContext(ctx));

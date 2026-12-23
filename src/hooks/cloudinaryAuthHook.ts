@@ -5,6 +5,10 @@ import { BeforeRequestContext, BeforeRequestHook } from "./types.js";
 /**
  * Raised when a `file://` upload is attempted against a hosted server.
  *
+ * Only reached where the file picker cannot open: when it can, upload-asset
+ * refuses every local file reference before any request is built
+ * (src/mcp-server/apps/local-file-guard.ts). So this text names no tool.
+ *
  * The SDK surfaces a thrown hook error as `<wrapper>: <cause>`, and the cause
  * stringifies via `Error.prototype.toString` as `<name>: <message>`. Blanking
  * `name` drops the redundant "Error:" segment, and leading with "Bad request"
@@ -15,9 +19,9 @@ class LocalFileNotSupportedError extends Error {
 
     constructor() {
         super(
-            "Bad request: local file paths (file://) are not supported on this "
-                + "hosted server. Use the sign-upload tool to upload a file from "
-                + "your machine, or pass a remote HTTP/HTTPS URL.",
+            "Bad request: this hosted server can't read files on the user's "
+                + "computer, so file:// paths don't work here. Pass a public "
+                + "HTTP/HTTPS URL of the file instead.",
         );
     }
 }

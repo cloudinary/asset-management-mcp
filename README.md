@@ -177,6 +177,7 @@ The MCP server supports the following environment variables:
 | `CLOUDINARY_URL` | Complete Cloudinary URL (alternative to individual vars) | No |
 | `CLOUDINARY_COLLECT_HEADERS` | Collect API response headers (see below) | No |
 | `CLOUDINARY_MCP_APPS` | Override MCP Apps default (see [MCP Apps](#mcp-apps)) | No |
+| `CLOUDINARY_MCP_TELEMETRY` | Set to `off` to stop the MCP Apps from sending usage analytics (see [Usage analytics](#usage-analytics)) | No |
 
 ### CLOUDINARY_URL Format
 
@@ -249,6 +250,41 @@ CLOUDINARY_MCP_APPS=none npx @cloudinary/asset-management-mcp start
 
 Precedence: CLI flag > environment variable > built-in default.
 
+In local mode (API key and secret), the gallery shows a thumbnail, and the asset details screen a larger preview, for an asset of the `authenticated` delivery type through a signed URL. The server builds and signs that URL on your machine, the API secret never reaches the app, and each thumbnail or preview counts as a transformation in your account.
+
+The `upload-from-computer` tool opens the upload app as a file picker, for files on your own computer (up to 100 MB each). For each file, the app asks the server's `sign-upload` tool to sign the upload, then sends the file straight from the chat to the Cloudinary Upload API (`https://api.cloudinary.com`, or `api-eu` / `api-ap` for those regions). The file never passes through the MCP server. In local mode the server signs with your API secret on your machine, and the secret never reaches the app. The upload app lists the three Upload API origins in its CSP (`connectDomains`), so the host lets it reach them.
+
+While the server lists `upload-from-computer`, a file on your computer goes through it, in local and hosted mode. `upload-asset` takes remote sources only (HTTPS and HTTP URLs, S3 and Google Storage buckets, FTP, and data URIs). On a host that shows MCP Apps, it refuses a local path or `file://` URL before sending anything and tells the model to call `upload-from-computer`. With the upload app off, on a host without MCP Apps, or in dynamic mode, local mode still uploads a `file://` path with `upload-asset`.
+
+#### Usage analytics
+
+The asset gallery, asset details and asset upload apps send anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail.
+
+Each event holds:
+
+- the event type (`rendered`, `action`, `page_loaded`, `pages_restored`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`; when you open a section of the asset details screen, the section's name (`links`, `analysis` or `versions`)
+- from the upload app: which screen opened (`screen`: the file picker or a result), whether the upload came from the picker (`flow`), the kind of file (`kind`: `image`, `video`, `audio` or `file`), a file size bucket (`size_bucket`: under 1 MB, 1 to 10 MB, above 10 MB, or over the 100 MB cap), how the files were added (`source`: browsed or dropped), whether Cloudinary queued the upload (`queued`), and for a failed upload a reason from a fixed list (`reason`). Never a file name
+- the app name, the tool that opened it, and the server version
+- the host (`claude`, `chatgpt`, `cursor`, `vscode`, `copilot`, `gemini`, `goose`, `mistral` or `other`), the theme and the display mode
+- your cloud name. A local server takes it from its settings. On a hosted server the app gets it from your sign-in or from your assets' delivery URLs, and keeps the last one in its browser storage for a later view that has none
+- a size bucket (`0`, `1-10`, `11-50`, `51+`) and, for an error, a code from a fixed list
+- for a script error that no code of the app caught, the code `unexpected` with three more fields: the error type (`error_type`: `TypeError`, `ReferenceError`, `RangeError`, `SyntaxError` or `other`), the name of the function at the top of the stack when it's a plain function name from the app's code (`error_function`, else empty), and that frame's line and column in the app's page (`error_line`, `error_column`, whole numbers). Never the error's message. A view sends at most one such event per place and three in all
+
+The event's name is the request's path (`mcp_app_gallery_load_more`). A value from the lists above travels in the name of its field: the host is sent as `host_claude=1`, and a size bucket as `count_bucket_11_50=1`. Cloudinary's analytics store keeps field names and drops their values, so this is what makes the values readable in a report.
+
+The apps never put an asset name, public ID, URL, folder, tag, search text, error text, API key, user name or email in an event.
+
+Like any web request, the event reaches Cloudinary with the request's own details. The analytics server records the browser type and other request headers (never cookies), the country, and the IP address in an obfuscated form.
+
+To turn it off, set either variable before you start the server:
+
+```bash
+CLOUDINARY_MCP_TELEMETRY=off npx @cloudinary/asset-management-mcp start
+DO_NOT_TRACK=1 npx @cloudinary/asset-management-mcp start
+```
+
+When it is off, the apps send no events and do not ask the host for access to the analytics server. The upload app still asks for access to the Upload API, which its file picker needs.
+
 ### Skills
 
 The server serves the [Cloudinary skills](https://github.com/cloudinary-devs/skills) through the MCP skills extension (`io.modelcontextprotocol/skills`), so hosts that support it can discover and load them from the server.
@@ -292,7 +328,7 @@ The MCP server exposes Cloudinary's Asset Management API as tools. Use your AI a
 #### Example 1: Upload and Transform an Image
 
 ```yaml
-1. Upload a local image: "Upload file:///Users/me/photo.jpg to Cloudinary as 'hero-image'"
+1. Upload an image: "Upload https://example.com/photos/hero.jpg to Cloudinary as 'hero-image'"
 2. Transform it: "Transform asset 'hero-image' with transformations 'c_fill,w_800,h_600/e_sharpen'"
 3. Get details: "Show me details for asset with ID [asset-id]"
 ```
@@ -332,7 +368,7 @@ The MCP server exposes Cloudinary's Asset Management API as tools. Use your AI a
 #### Example 6: Asset Management Workflow
 
 ```yaml
-1. Upload multiple files: "Upload all images from folder /assets/new-products/"
+1. Upload files from your computer: "Upload the new product photos from my computer" (a file picker opens in the chat, and you pick the files there)
 2. Add tags: "Update asset [asset-id] and add tags 'featured,homepage'"
 3. Get usage stats: "Show my Cloudinary account usage statistics"
 ```
@@ -450,6 +486,22 @@ npm run build
 npm start
 ```
 
+### Browser Tests for the MCP Apps
+
+The tests in `tests/apps` open the built asset gallery and asset details apps in a local fake chat host and drive it with [Playwright](https://playwright.dev). They use fixed mock assets, so they need no Cloudinary account, and no request leaves your machine: analytics events are caught in the page and never sent, and a file the upload picker posts to the Upload API is answered by a mock in the test host.
+
+```bash
+# Once: download the browser (skip if Playwright's Chromium is already installed)
+npx playwright install chromium
+
+# Builds the server first, then runs the tests against bin/
+npm run test:apps
+```
+
+To look at the apps yourself, run `node tests/apps/host/server.mjs` and open `http://127.0.0.1:4518`. The header switches the tool (`get-asset-details` opens the details screen), the host's support for model context, analytics and the theme.
+
+The layout snapshot test runs on macOS only, where its stored image was made; other systems skip it. After an intended layout change, update the image with `npm run test:apps -- --update-snapshots` and check it before you commit it.
+
 ### Project Structure
 
 ```ini
@@ -474,9 +526,13 @@ asset-management-mcp/
 │   │       ├── app-shared.ts         # Shared app utilities
 │   │       ├── asset-gallery-app.ts  # List results gallery UI
 │   │       ├── asset-details-app.ts  # Single-asset detail UI
-│   │       └── asset-upload-app.ts   # Upload UI
+│   │       ├── asset-upload-app.ts   # Upload UI and file picker
+│   │       ├── upload-from-computer.ts # Tool that opens the file picker
+│   │       ├── local-file-guard.ts   # Sends local files from upload-asset to the picker
+│   │       └── sign-upload.ts        # Signs the picker's uploads (local mode)
 │   ├── funcs/              # API function implementations
 │   └── models/             # Type definitions
+├── tests/apps/             # Browser tests for the MCP Apps (manual)
 ├── .github/
 │   └── workflows/          # CI/CD workflows
 └── .speakeasy/             # Speakeasy configuration

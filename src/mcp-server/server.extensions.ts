@@ -9,7 +9,26 @@ import { formatResult } from "./tools.js";
 import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
-import { registerAppResources } from "./apps/extensions.js";
+import { attachAppOnlyGuard } from "./apps/app-only-guard.js";
+import {
+  ARCHIVE_DOWNLOAD_TOOL,
+  tool$getArchiveDownload,
+} from "./apps/archive-download.js";
+import { appToolNames, registerAppResources } from "./apps/extensions.js";
+import { attachAppShownHint } from "./apps/ui-hint.js";
+import { attachReplyGuidance } from "./apps/next-steps.js";
+import {
+  SIGNED_THUMBNAILS_TOOL,
+  tool$getSignedThumbnails,
+} from "./apps/signed-thumbnails.js";
+import { SIGN_UPLOAD_TOOL, tool$signUpload } from "./apps/sign-upload.js";
+import { attachLocalFileGuard } from "./apps/local-file-guard.js";
+import {
+  tool$uploadFromComputer,
+  UPLOAD_FROM_COMPUTER_TOOL,
+} from "./apps/upload-from-computer.js";
+import { attachInstructions, buildInstructions } from "./server-info.js";
+import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
 
 const TX_RULES_URL = "https://cloudinary.com/documentation/cloudinary_transformation_rules.md";
@@ -19,10 +38,79 @@ export function registerMCPExtensions(
   mcpApps: McpApp[] = [],
   server?: McpServer,
 ): void {
-  registerAppResources(register, new Set(mcpApps));
+  const enabledApps = new Set(mcpApps);
+  registerAppResources(register, enabledApps);
 
-  // Serve the Cloudinary skills
+  // App-only tool for the gallery's thumbnails and the preview of the details
+  // screen and of the upload screen's result. Local mode only: a hosted server
+  // signs in with OAuth and has no API secret to sign with.
+  const appsThatSign = enabledApps.has("asset-gallery") ||
+    enabledApps.has("asset-details") || enabledApps.has("asset-upload");
+  if (appsThatSign && !isRemoteMCP()) {
+    register.tool(tool$getSignedThumbnails);
+  }
+
+  // App-only tool behind the gallery's Download button for several assets.
+  // Registered in both modes: with an API secret it signs a download link
+  // that stores nothing, without one it stores the ZIP and checks that the
+  // account delivers it.
+  if (enabledApps.has("asset-gallery")) {
+    register.tool(tool$getArchiveDownload);
+  }
+
+  // Model-visible tool that opens the upload app as a file picker, for a file
+  // on the user's computer. Registered in both modes, so the assistant has
+  // one way to do it everywhere.
+  if (enabledApps.has("asset-upload")) {
+    register.tool(tool$uploadFromComputer);
+  }
+
+  // App-only tool that signs the picker's uploads, which go straight from
+  // the app to the Upload API. Local mode only: it signs with the API secret
+  // on this machine. A hosted deployment adds its own sign-upload with the
+  // same input; its result differs a little (see sign-upload.ts).
+  if (enabledApps.has("asset-upload") && !isRemoteMCP()) {
+    register.tool(tool$signUpload);
+  }
+
   if (server) {
+    // A client that shows no app gets no app-only tool: there the model
+    // would be the one to call it.
+    attachAppOnlyGuard(
+      server,
+      new Set([SIGNED_THUMBNAILS_TOOL, ARCHIVE_DOWNLOAD_TOOL, SIGN_UPLOAD_TOOL]),
+    );
+
+    // Tell the model when an app already shows a tool result to the user.
+    // The tools whose result really opens in a view: their app is on and the
+    // server lists them. --tool or the scopes can leave one out, and dynamic
+    // mode lists none (toolInputSchemaJson is undefined for those).
+    const viewTools = new Set(
+      [...appToolNames(enabledApps)].filter((name) =>
+        server.toolInputSchemaJson(name) !== undefined
+      ),
+    );
+    attachAppShownHint(server, viewTools);
+
+    // Ask for one inviting sentence with a next step after a result.
+    attachReplyGuidance(server, viewTools);
+
+    // A file on the user's computer goes through upload-from-computer
+    // whenever the server lists it. register.tool leaves it out when --tool,
+    // the scopes or --tool-annotations exclude it, and in dynamic mode, so
+    // ask the server: toolInputSchemaJson is undefined for a tool it does
+    // not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
+    const pickerListed =
+      server.toolInputSchemaJson(UPLOAD_FROM_COMPUTER_TOOL) !== undefined;
+    attachInstructions(
+      server,
+      buildInstructions({ uploadFromComputer: pickerListed, viewTools }),
+    );
+    if (pickerListed) {
+      attachLocalFileGuard(server);
+    }
+
+    // Serve the Cloudinary skills
     attachSkills(server, loadBundledSkills);
   }
 

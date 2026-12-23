@@ -19,7 +19,7 @@ RUN bun install --ignore-scripts
 COPY . .
 
 # Build the application
-RUN bun src/mcp-server/build.mts && npx tsc
+RUN node scripts/build-app-sdk.mjs && bun src/mcp-server/build.mts && npx tsc
 
 
 # --- Release Stage ---

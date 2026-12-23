@@ -1,1090 +1,927 @@
 /*
- * MCP App for uploading assets to Cloudinary.
- * Attached to the upload-asset tool.
+ * MCP App for the upload tools. Colors, font and theme follow the host.
  *
- * Features:
- *  - Schema-driven form: fields are auto-generated from the Zod schema
- *    at build time via z.toJSONSchema(), grouped into collapsible sections.
- *  - Staged upload: file/URL is staged first with an explicit Upload button.
- *  - File prepopulation: display_name, format, resource_type inferred from
- *    the staged file metadata.
- *  - Folder picker: combobox with search-folders tool for autocomplete.
+ * It has two modes, chosen by the tool that opened it (the tool name is baked
+ * into the served HTML, see uri.ts):
  *
- * Shares CLDS tokens, MCPApp client, helpers, and detail renderers
- * with the gallery/details apps via app-shared.ts.
+ * - upload-asset: it shows the result of the upload the assistant ran: the
+ *   uploaded asset in the same details view as the details app
+ *   (SHARED_JS_DETAILS_VIEW), under a short success line. A host shows the app
+ *   only for a call that succeeded (seen in Claude Desktop), so this mode has
+ *   no picker, no form and no error view. A failed or cancelled call shows
+ *   one quiet line, for a host that does show the app then.
+ *
+ * - upload-from-computer: a file picker. The user drops or browses for one or
+ *   several files. For each file, one at a time, the app asks the server's
+ *   sign-upload tool for a signature and posts the file itself straight to
+ *   the Cloudinary Upload API: the file never passes through the MCP server.
+ *   One uploaded file ends on the details view, several on a short list. The
+ *   file, the API key and the signature go only into that upload: never to
+ *   the console, analytics or the model.
  */
 
-import { toJSONSchema } from "zod";
 import {
   SHARED_CSS_TOKENS,
   SHARED_CSS_COMPONENTS,
+  SHARED_CSS_HOST_COLORS,
+  SHARED_CSS_DETAILS,
   SHARED_JS_ICONS,
   SHARED_JS_MCP_CLIENT,
   SHARED_JS_HELPERS,
-  SHARED_JS_TOOLTIPS,
-  SHARED_JS_MODAL,
-  SHARED_JS_DETAIL_RENDERERS,
   SHARED_JS_HOST_CONTEXT,
+  SHARED_JS_ASSET_ACTIONS,
+  SHARED_JS_TELEMETRY,
+  SHARED_JS_DETAILS_VIEW,
 } from "./app-shared.js";
-import { UploadRequest$zodSchema } from "../../models/uploadrequest.js";
-import { UploadResourceType$zodSchema } from "../../models/uploadresourcetype.js";
+import { SIGN_UPLOAD_TOOL, UPLOAD_API_ORIGINS } from "./sign-upload.js";
+import {
+  PICKER_MAX_FILE_MB,
+  UPLOAD_FROM_COMPUTER_TOOL,
+} from "./upload-from-computer.js";
 import { injectToolName } from "./uri.js";
 
 export function getAssetUploadHtml(toolName?: string): string {
   return injectToolName(ASSET_UPLOAD_HTML, toolName);
 }
 
-// ── Build-time schema generation ────────────────────────────────────
-const uploadJsonSchema = toJSONSchema(UploadRequest$zodSchema) as {
-  properties: Record<string, unknown>;
-};
-const rtJsonSchema = toJSONSchema(UploadResourceType$zodSchema) as Record<
-  string,
-  unknown
->;
-
-const allSchemaProperties: Record<string, unknown> = {
-  ...(uploadJsonSchema.properties || {}),
-};
-const rtCopy = { ...rtJsonSchema };
-delete rtCopy["$schema"];
-allSchemaProperties["resource_type"] = rtCopy;
-
-const SCHEMA_JSON = JSON.stringify(allSchemaProperties);
-
 // ── CSS ─────────────────────────────────────────────────────────────
 const UPLOAD_CSS = /* css */ `
-.upload-header {
-  display: flex; align-items: center; gap: 10px;
-  margin-bottom: var(--cld-sp-md); padding-bottom: var(--cld-sp-sm);
-  border-bottom: 1px solid var(--cld-border);
+body { padding: var(--cld-sp-lg); }
+/* Success text: the light token is too pale for small text on white. */
+:root { --app-ok: #1d7a0a; }
+[data-theme="dark"] { --app-ok: var(--cld-success); }
+[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--cld-accent); outline-offset: 2px;
 }
-.upload-header h1 {
-  font-size: var(--cld-font-sm); font-weight: 600; color: var(--cld-text);
-}
-.upload-header-icon { display: flex; align-items: center; justify-content: center; }
-.upload-header-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.upload-result .detail-section { padding: 14px 16px; }
-.upload-result .detail-section:first-child { padding-top: 0; }
-
-.upload-another {
-  margin-top: 16px; text-align: center;
+.upload {
+  max-width: 860px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: var(--cld-sp-lg);
 }
+.title { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--app-text); }
+
+/* ── Done ── */
+.done-status { display: flex; align-items: center; gap: var(--cld-sp-xs); font-size: 13px; color: var(--app-ok); }
+.done-status svg.ic { width: 18px; height: 18px; }
+.quiet { color: var(--app-text2); }
+.quiet-small { font-size: 13px; color: var(--app-text2); overflow-wrap: anywhere; }
+
+/* ── File picker (opened by upload-from-computer) ── */
+:root { --app-bad: var(--cld-error); }
+.upload.pick { gap: var(--cld-sp-md); }
+.btn-secondary {
+  padding: 0 var(--cld-sp-md); border: 1px solid var(--app-border);
+  background: transparent; color: var(--app-text);
+}
+.btn-secondary:hover { background: var(--app-sunken); }
+.drop {
+  border: 1.5px dashed color-mix(in srgb, var(--app-text2) 60%, transparent);
+  border-radius: var(--cld-radius); padding: 28px var(--cld-sp-md);
+  display: flex; flex-direction: column; align-items: center; gap: var(--cld-sp-xs);
+  text-align: center; cursor: pointer;
+}
+.drop:hover, .drop.dragover {
+  border-color: var(--cld-accent);
+  background: color-mix(in srgb, var(--cld-accent) 8%, transparent);
+}
+.drop > svg.ic { width: 28px; height: 28px; stroke-width: 1.6; color: var(--app-text2); }
+.drop-title { font-weight: 600; color: var(--app-text); }
+.drop-hint { font-size: 13px; color: var(--app-text2); overflow-wrap: anywhere; }
+.drop .btn { margin-top: var(--cld-sp-xs); }
+.pick-status { font-size: 13px; color: var(--app-text2); min-height: 20px; }
+.file-list { list-style: none; display: flex; flex-direction: column; gap: var(--cld-sp-xs); }
+.file-row {
+  display: flex; align-items: center; gap: var(--cld-sp-sm);
+  padding: var(--cld-sp-xs) var(--cld-sp-sm);
+  border: 1px solid var(--app-border); border-radius: var(--cld-radius);
+}
+.file-state { display: flex; flex: none; color: var(--app-text2); }
+.file-row[data-state="done"] .file-state { color: var(--app-ok); }
+.file-row[data-state="failed"] .file-state { color: var(--app-bad); }
+.file-text { flex: 1 1 auto; min-width: 0; }
+.file-name { font-weight: 600; color: var(--app-text); overflow-wrap: anywhere; }
+.file-meta { font-size: 13px; color: var(--app-text2); }
+.file-error { font-size: 13px; color: var(--app-text); overflow-wrap: anywhere; }
+.file-actions { display: flex; flex: none; gap: var(--cld-sp-xs); }
+.spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--app-border); border-top-color: var(--cld-accent);
+  animation: spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.back-row, .help-row { display: flex; }
 `;
 
 // ── JS ──────────────────────────────────────────────────────────────
 const UPLOAD_JS = /* js */ `
 var LOG_PREFIX = "[upload]";
 var MIN_HEIGHT = 120;
-var UPLOAD_TOOL_TIMEOUT_MS = 120000;
+var BODY_PADDING = 20;          // px around the screen; matches the CSS
+var UPLOAD_TOOL = "upload-asset";
+var PICKER_TOOL = "${UPLOAD_FROM_COMPUTER_TOOL}";
+var TRACK_APP = "asset-upload";
+var TRACK_TOOLS = [UPLOAD_TOOL, PICKER_TOOL];
+var displayMode = "inline";
+// The tool that opened the app decides the mode: a file picker for
+// upload-from-computer, the result of the assistant's upload otherwise.
+var pickerMode = window.__MCP_TOOL_NAME__ === PICKER_TOOL;
+var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL };
+// The picker is on screen before its own tool result arrives, and on a hosted
+// server that result brings the cloud name. Its first events wait for it,
+// for this long at most.
+var PICKER_RESULT_WAIT_MS = 1500;
+if (pickerMode) holdEventsForCloudName(PICKER_RESULT_WAIT_MS);
 
-/* ── Schema & config (generated at build time) ── */
-var UPLOAD_SCHEMA = ${SCHEMA_JSON};
+var screen = "loading";         // loading, stopped, done, pick
+var _renderTracked = false;
 
-var FIELD_CONFIG = {
-  exclude: ["file", "api_key", "signature", "timestamp", "callback",
-            "eval", "on_success"],
-  sections: [
-    { id: "basic", label: "Basic", open: true,
-      fields: ["display_name", "format", "asset_folder", "tags"] },
-    { id: "naming", label: "Naming & Behavior",
-      fields: ["public_id", "context", "use_filename", "unique_filename",
-               "overwrite", "use_filename_as_display_name",
-               "unique_display_name", "public_id_prefix",
-               "use_asset_folder_as_public_id_prefix",
-               "filename_override", "discard_original_filename",
-               "backup", "allowed_formats", "invalidate",
-               "metadata", "folder"] },
-    { id: "delivery", label: "Delivery & Access",
-      fields: ["resource_type", "type", "access_mode", "access_control",
-               "upload_preset", "headers", "return_delete_token"] },
-    { id: "transforms", label: "Transformations",
-      fields: ["transformation", "eager", "eager_async",
-               "eager_notification_url", "responsive_breakpoints"] },
-    { id: "ai", label: "AI & Analysis",
-      fields: ["moderation", "detection", "ocr", "auto_tagging",
-               "background_removal", "categorization", "raw_convert",
-               "auto_transcription", "auto_chaptering",
-               "media_metadata", "quality_analysis", "accessibility_analysis",
-               "cinemagraph_analysis", "colors", "faces", "phash",
-               "visual_search"] }
-  ]
-};
-
-/* ── State ── */
-var pendingCall = { name: null, args: null };
-var capturedArgs = {};
-var state = "idle";
-var uploadOrigin = "user";
-var pendingLocalFile = null;
-var stagedFile = null;
-var lastResult = null;
-var folderCache = [];
-var folderDebounce = null;
-
-var app = new MCPApp({ name: "Cloudinary Upload", version: "1.0.0" });
+var app = createApp({ name: "Cloudinary Upload", version: "1.0.0" });
+// No theme switch: the screen follows the host's theme, like the other apps.
 setupHostContext(app);
+followHost(app, BODY_PADDING);
+attachDetailsEvents();
 
-/* ── Schema helpers ── */
-function humanize(key) {
-  return key.replace(/_/g, " ").replace(/\\b[a-z]/g, function(c) {
-    return c.toUpperCase();
+/* ── Small helpers ── */
+// Moves the focus only while the user is working in the app, so a result
+// that arrives later never pulls the focus out of the chat.
+function focusIfActive(el) {
+  if (el && document.hasFocus()) el.focus();
+}
+
+function show(html) {
+  closeMenu();
+  document.getElementById("app").innerHTML = html;
+  trackRendered();
+}
+
+function trackRendered() {
+  if (_renderTracked) return;
+  _renderTracked = true;
+  track("rendered", { screen: screen });
+}
+
+function titleHtml(text) {
+  return '<h1 class="title" id="screen-title" tabindex="-1">' + esc(text) + '</h1>';
+}
+
+
+function isSuccess(data) {
+  return !!data && !data._truncated && !data._error && !data._parseError && !data.error &&
+    !!(data.public_id || data.asset_id || data.status === "pending");
+}
+
+function resultError(data) {
+  if (!data) return "The server sent no answer.";
+  if (data.error) {
+    var raw = data.error;
+    return typeof raw === "object" ? String(raw.message || raw.error || JSON.stringify(raw)) : String(raw);
+  }
+  if (data._message) return String(data._message);
+  if (data.message) return typeof data.message === "string" ? data.message : JSON.stringify(data.message);
+  return "The server sent an answer the app couldn\\u2019t read.";
+}
+
+function handleResult(data) {
+  // A result the app can't read says nothing about the upload itself: it may
+  // well have succeeded, so the screen must not call it a failure.
+  if (!data || data._truncated || data._parseError) { resultUnreadable(); return; }
+  if (!isSuccess(data)) { uploadFailed(resultError(data)); return; }
+  track("action", {
+    action: "upload_succeeded", kind: data.public_id ? assetKind(data) : "unknown",
+    queued: data.public_id ? "no" : "yes", count_bucket: countBucket(1),
   });
+  renderDone(data);
 }
 
-function getFieldType(prop) {
-  if (!prop) return "text";
-  if (prop.enum) return "select";
-  if (prop.type === "boolean") return "checkbox";
-  if (prop.type === "number" || prop.type === "integer") return "number";
-  if (prop.type === "string") return "text";
-  if (prop.type === "array") return "textarea";
-  if (prop.anyOf || prop.oneOf) {
-    var subs = prop.anyOf || prop.oneOf;
-    for (var i = 0; i < subs.length; i++) {
-      if (subs[i].type === "boolean") return "checkbox";
-    }
-    return "textarea";
+/* ── A call that did not finish ── */
+// A closed list, also sent in analytics (never the message itself).
+function errorReason(raw) {
+  var s = String(raw || "");
+  if (s === "cancelled") return "cancelled";
+  if (/timeout/i.test(s)) return "timeout";
+  if (/enoent|no such file/i.test(s)) return "file_not_found";
+  if (/eacces|eperm|permission denied|operation not permitted/i.test(s)) return "file_access_denied";
+  if (/file:\\/\\/\\) are not supported|local file paths/i.test(s)) return "local_file_unsupported";
+  if (/failed to read file/i.test(s)) return "file_unreadable";
+  if (/invalid arguments|input validation/i.test(s)) return "invalid_arguments";
+  if (/\\b413\\b|payload too large|request entity too large/i.test(s)) return "request_too_large";
+  if (/too large/i.test(s)) return "too_large";
+  if (isRateLimit(s, 0)) return "rate_limited";
+  if (STALE_REQUEST.test(s)) return "stale_request";
+  return "server_error";
+}
+
+/* ── What to do after a refusal Cloudinary documents ── */
+// Only the cases in Cloudinary's docs get a hint; any other error keeps its
+// words alone. "File size too large. Got <n>. Maximum is <n>." is the plan's
+// limit for one file (or the 100 MB a single request may carry, which the
+// picker's cap stays under). The Console's account page lists the plan's
+// limits and has its Change plan button.
+var PLAN_URL = "https://console.cloudinary.com/app/settings/account";
+var FILE_SIZE_LIMIT = /file size too large/i;
+// A signature older than one hour, or one made on a computer whose clock is
+// off. The picker signs right before it sends, so its own retry would only
+// fail again: the user tries again instead.
+var STALE_REQUEST = /stale request/i;
+var PLAN_HINT = "Make the file smaller, or see your plan\\u2019s limits in the Console.";
+var WAIT_HINT = "Wait a minute and try again.";
+var STALE_HINT = "Try again, and if it fails the same way, check the clock on the computer that runs the server.";
+
+// The Upload API isn't rate limited, but Cloudinary's rate-limit answer
+// (420 or 429, "Rate limit exceeded") may still come. A 420 that names an
+// add-on subscription is a different problem: waiting won't fix it.
+function isRateLimit(text, status) {
+  var s = String(text || "");
+  if (/subscription/i.test(s)) return false;
+  return status === 420 || status === 429 || /rate limit|too many requests|\\bstatus 42[09]\\b/i.test(s);
+}
+
+function openPlan() {
+  trackAction("plan_limits_opened", 1);
+  openLink(PLAN_URL);
+}
+
+// The line after "The upload did not finish.", for the reasons above.
+function failedHelp(raw, reason) {
+  if (reason === "too_large" && FILE_SIZE_LIMIT.test(String(raw || ""))) {
+    return { text: "The file is over Cloudinary\\u2019s size limit for one file. " + PLAN_HINT, plan: true };
   }
-  return "text";
+  if (reason === "rate_limited") return { text: "Cloudinary got too many requests. " + WAIT_HINT, plan: false };
+  if (reason === "stale_request") return { text: "The upload\\u2019s signature had expired. " + STALE_HINT, plan: false };
+  return null;
 }
 
-function shortDesc(desc) {
-  if (!desc) return "";
-  var first = desc.split("\\n")[0];
-  return first.length > 120 ? first.substring(0, 117) + "..." : first;
+// A host that shows the app for a failed or cancelled call gets one quiet
+// line instead of the waiting line. The assistant explains what happened;
+// a documented refusal also says what to do.
+function uploadFailed(raw) {
+  console.warn(LOG_PREFIX, "upload failed:", raw);
+  var reason = errorReason(raw);
+  track("action", { action: "upload_failed", reason: reason, count_bucket: countBucket(1) });
+  screen = "stopped";
+  var help = failedHelp(raw, reason);
+  var h = '<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The upload did not finish.' +
+    (help ? " " + esc(help.text) : "") + '</p>';
+  if (help && help.plan) h += '<div class="help-row"><button type="button" class="btn-small" id="open-plan">See plan limits</button></div>';
+  show(h + '</main>');
+  var planBtn = document.getElementById("open-plan");
+  if (planBtn) planBtn.addEventListener("click", openPlan);
 }
 
-/* ── Field renderers ── */
-function helpIcon(desc) {
-  if (!desc) return "";
-  return ' <span class="help-toggle" tabindex="0">?<span class="help-bubble">' + esc(shortDesc(desc)) + "</span></span>";
+function resultUnreadable() {
+  console.warn(LOG_PREFIX, "upload result could not be read");
+  track("error", { error_code: "result_unreadable" });
+  screen = "stopped";
+  show('<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">The result can\\u2019t be shown here. The assistant has the details.</p></main>');
 }
 
-function renderField(key, prop) {
-  var id = "f-" + key;
-  var label = humanize(key);
-  var ft = getFieldType(prop);
-  var desc = (prop && prop.description) || "";
-  var val = capturedArgs[key];
-
-  var h = "";
-
-  if (ft === "checkbox") {
-    var checked = val != null ? !!val : (prop.default === true);
-    h += '<div class="upload-field upload-field-check">';
-    h += "<label>";
-    h += '<input id="' + id + '" type="checkbox"' + (checked ? " checked" : "") + ">";
-    h += "<span>" + esc(label) + "</span>";
-    h += "</label>" + helpIcon(desc) + "</div>";
-  } else if (ft === "select") {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<select id="' + id + '">';
-    h += '<option value="">(default)</option>';
-    var opts = prop.enum || [];
-    for (var i = 0; i < opts.length; i++) {
-      var sel = val === opts[i] ? " selected" : "";
-      h += '<option value="' + esc(opts[i]) + '"' + sel + ">" + esc(opts[i]) + "</option>";
-    }
-    h += "</select></div>";
-  } else if (ft === "number") {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<input id="' + id + '" type="number" step="any" value="' + esc(val != null ? String(val) : "") + '">';
-    h += "</div>";
-  } else if (ft === "textarea") {
-    var tv = val != null ? (typeof val === "string" ? val : JSON.stringify(val, null, 2)) : "";
-    h += '<div class="upload-field full-width">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<textarea id="' + id + '" rows="2" placeholder="JSON or text">' + esc(tv) + "</textarea>";
-    h += "</div>";
-  } else {
-    h += '<div class="upload-field">';
-    h += '<label for="' + id + '">' + esc(label) + helpIcon(desc) + "</label>";
-    h += '<input id="' + id + '" type="text" value="' + esc(val != null ? String(val) : "") + '">';
-    h += "</div>";
-  }
-  return h;
-}
-
-function renderFolderField(prop) {
-  var id = "f-asset_folder";
-  var val = capturedArgs.asset_folder || "";
-  var desc = (prop && prop.description) || "";
-  var h = '<div class="upload-field" id="folder-field-wrap">';
-  h += '<label for="' + id + '">Asset Folder' + helpIcon(desc) + "</label>";
-  h += '<div class="combo-wrap">';
-  h += '<input id="' + id + '" type="text" value="' + esc(val) + '" autocomplete="off" placeholder="Type to search or create...">';
-  h += '<div class="combo-dropdown" id="folder-dropdown"></div>';
-  h += "</div></div>";
-  return h;
-}
-
-function renderFormSections() {
-  var h = "";
-  var rendered = {};
-  var sections = FIELD_CONFIG.sections;
-
-  for (var s = 0; s < sections.length; s++) {
-    var sec = sections[s];
-    var fieldsHtml = "";
-
-    for (var f = 0; f < sec.fields.length; f++) {
-      var key = sec.fields[f];
-      if (FIELD_CONFIG.exclude.indexOf(key) >= 0) continue;
-      var prop = UPLOAD_SCHEMA[key];
-      if (!prop) continue;
-
-      if (key === "asset_folder") {
-        fieldsHtml += renderFolderField(prop);
-      } else {
-        fieldsHtml += renderField(key, prop);
-      }
-      rendered[key] = true;
-    }
-    if (!fieldsHtml) continue;
-
-    if (sec.open) {
-      h += '<div class="upload-form">' + fieldsHtml + "</div>";
-    } else {
-      h += '<details class="upload-section">';
-      h += "<summary>" + esc(sec.label) + "</summary>";
-      h += '<div class="upload-form">' + fieldsHtml + "</div>";
-      h += "</details>";
-    }
-  }
-
-  var otherHtml = "";
-  var allKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var k = 0; k < allKeys.length; k++) {
-    var okey = allKeys[k];
-    if (rendered[okey] || FIELD_CONFIG.exclude.indexOf(okey) >= 0) continue;
-    otherHtml += renderField(okey, UPLOAD_SCHEMA[okey]);
-    rendered[okey] = true;
-  }
-  if (otherHtml) {
-    h += '<details class="upload-section">';
-    h += "<summary>Other</summary>";
-    h += '<div class="upload-form">' + otherHtml + "</div>";
-    h += "</details>";
-  }
-
-  return h;
-}
-
-/* ── Dynamic form collection ── */
-function collectFormArgs() {
-  var allKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var i = 0; i < allKeys.length; i++) {
-    var key = allKeys[i];
-    if (FIELD_CONFIG.exclude.indexOf(key) >= 0) continue;
-    var prop = UPLOAD_SCHEMA[key];
-    var ft = getFieldType(prop);
-    var el = document.getElementById("f-" + key);
-    if (!el) continue;
-
-    if (ft === "checkbox") {
-      if (el.checked) capturedArgs[key] = true;
-      else delete capturedArgs[key];
-    } else if (ft === "number") {
-      var n = parseFloat(el.value);
-      if (!isNaN(n)) capturedArgs[key] = n;
-      else delete capturedArgs[key];
-    } else if (ft === "textarea") {
-      var tv = el.value.trim();
-      if (tv) {
-        try { capturedArgs[key] = JSON.parse(tv); }
-        catch (e) { capturedArgs[key] = tv; }
-      } else { delete capturedArgs[key]; }
-    } else {
-      var sv = (ft === "select") ? el.value : el.value.trim();
-      if (sv) capturedArgs[key] = sv;
-      else delete capturedArgs[key];
-    }
-  }
-}
-
-/* ── Extract args from tool input ── */
-function extractUploadArgs(args) {
-  if (!args) return {};
-  var out = {};
-  if (args.resource_type) out.resource_type = args.resource_type;
-  var ua = args.upload_request || {};
-  var schemaKeys = Object.keys(UPLOAD_SCHEMA);
-  for (var i = 0; i < schemaKeys.length; i++) {
-    var k = schemaKeys[i];
-    if (k === "resource_type") continue;
-    if (ua[k] !== undefined && ua[k] !== null && ua[k] !== "") out[k] = ua[k];
-  }
-  return out;
-}
-
-/* ── File prepopulation ── */
-var prevStagedName = "";
-
-function prepopulateFromFile(file) {
-  var name = file.name || "";
-  var dot = name.lastIndexOf(".");
-  var base = dot > 0 ? name.substring(0, dot) : name;
-  var ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : "";
-  var mime = (file.type || "").toLowerCase();
-
-  var canOverwrite = !capturedArgs.display_name || capturedArgs.display_name === prevStagedName;
-  if (base && canOverwrite) capturedArgs.display_name = base;
-  capturedArgs.format = ext || undefined;
-  if (!ext) delete capturedArgs.format;
-  prevStagedName = base;
-
-  if (mime.startsWith("image/")) capturedArgs.resource_type = "image";
-  else if (mime.startsWith("video/") || mime.startsWith("audio/")) capturedArgs.resource_type = "video";
-  else if (mime === "application/pdf") capturedArgs.resource_type = "image";
-  else capturedArgs.resource_type = "auto";
-}
-
-function prepopulateFromUrl(url) {
-  var path = url.split("?")[0].split("/").pop() || "";
-  var decoded = "";
-  try { decoded = decodeURIComponent(path); } catch (e) { decoded = path; }
-  var dot = decoded.lastIndexOf(".");
-  var base = dot > 0 ? decoded.substring(0, dot) : decoded;
-  var ext = dot > 0 ? decoded.substring(dot + 1).toLowerCase() : "";
-
-  var canOverwrite = !capturedArgs.display_name || capturedArgs.display_name === prevStagedName;
-  if (base && canOverwrite) capturedArgs.display_name = base;
-  capturedArgs.format = ext || undefined;
-  if (!ext) delete capturedArgs.format;
-  prevStagedName = base;
-}
-
-/* ── Folder picker ── */
-var folderHighlight = -1;
-
-function setupFolderPicker() {
-  var input = document.getElementById("f-asset_folder");
-  if (!input) return;
-
-  input.addEventListener("focus", function() {
-    fetchFolders("");
-  });
-
-  input.addEventListener("input", function() {
-    clearTimeout(folderDebounce);
-    folderHighlight = -1;
-    var q = input.value.trim();
-    folderDebounce = setTimeout(function() { fetchFolders(q); }, 300);
-  });
-
-  input.addEventListener("blur", function() {
-    setTimeout(hideFolderDropdown, 200);
-  });
-
-  input.addEventListener("keydown", function(e) {
-    var dropdown = document.getElementById("folder-dropdown");
-    if (!dropdown || dropdown.style.display === "none") return;
-    var items = dropdown.querySelectorAll(".combo-item");
-    if (!items.length) return;
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      folderHighlight = Math.min(folderHighlight + 1, items.length - 1);
-      updateFolderHighlight(items);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      folderHighlight = Math.max(folderHighlight - 1, 0);
-      updateFolderHighlight(items);
-    } else if (e.key === "Enter" && folderHighlight >= 0 && items[folderHighlight]) {
-      e.preventDefault();
-      input.value = items[folderHighlight].dataset.value || "";
-      hideFolderDropdown();
-    } else if (e.key === "Escape") {
-      hideFolderDropdown();
-    }
-  });
-}
-
-function updateFolderHighlight(items) {
-  for (var i = 0; i < items.length; i++) {
-    items[i].classList.toggle("combo-item-active", i === folderHighlight);
-  }
-  if (items[folderHighlight]) {
-    items[folderHighlight].scrollIntoView({ block: "nearest" });
-  }
-}
-
-function fetchFolders(query) {
-  var args = { max_results: 50 };
-  if (query) args.expression = "name:" + query + "*";
-  app.callServerTool({ name: "search-folders", arguments: args })
-    .then(function(res) {
-      var data = ingestResult(res);
-      folderCache = (data && data.folders) || [];
-      folderHighlight = -1;
-      renderFolderDropdown();
-    })
-    .catch(function(err) {
-      console.warn(LOG_PREFIX, "folder search failed:", err);
-      folderCache = [];
-    });
-}
-
-function renderFolderDropdown() {
-  var dropdown = document.getElementById("folder-dropdown");
-  var input = document.getElementById("f-asset_folder");
-  if (!dropdown || !input) return;
-
-  var query = input.value.trim().toLowerCase();
-  var filtered = folderCache;
-  if (query) {
-    filtered = folderCache.filter(function(f) {
-      return (f.path || f.name || "").toLowerCase().indexOf(query) >= 0;
-    });
-  }
-
-  if (filtered.length === 0) {
-    dropdown.style.display = "none";
+/* ── Done ── */
+// backLabel: the picker's way back to its list, as a button over the view.
+function renderDone(r, backLabel) {
+  screen = "done";
+  if (!r.public_id) {
+    // Uploaded in the background: there's no asset to show yet.
+    var h = '<main class="upload" aria-label="Upload to Cloudinary">';
+    h += titleHtml("Upload queued");
+    h += '<p class="quiet" role="status">Cloudinary accepted the file and is processing it. It shows up in the Media Library when it\\u2019s ready.</p>';
+    if (r.batch_id) h += '<p class="quiet-small">Batch ID: ' + esc(String(r.batch_id)) + '</p>';
+    h += '</main>';
+    show(h);
+    focusIfActive(document.getElementById("screen-title"));
     return;
   }
-
-  var h = "";
-  for (var i = 0; i < Math.min(filtered.length, 30); i++) {
-    var fp = filtered[i].path || filtered[i].name || "";
-    h += '<div class="combo-item" data-value="' + esc(fp) + '">' + esc(fp) + "</div>";
+  var folder = folderLabel(r);
+  var status = '<p class="done-status" id="done-status" role="status" tabindex="-1">' + icon(IC.checkCircle) +
+    '<span>' + esc(folder ? "Uploaded to " + folder : "Uploaded to Cloudinary") + '</span></p>';
+  if (backLabel) {
+    status = '<div class="back-row"><button type="button" class="btn-small" id="back-to-list">' + esc(backLabel) + '</button></div>' + status;
   }
-  dropdown.innerHTML = h;
-  dropdown.style.display = "block";
-
-  dropdown.onclick = function(e) {
-    var item = e.target;
-    while (item && !item.classList.contains("combo-item")) item = item.parentElement;
-    if (item && item.dataset.value != null) {
-      input.value = item.dataset.value;
-      dropdown.style.display = "none";
-    }
-  };
+  showDetailsView(r, status, "Uploaded asset");
+  trackRendered();
+  focusIfActive(document.getElementById("done-status"));
 }
 
-function hideFolderDropdown() {
-  var dd = document.getElementById("folder-dropdown");
-  if (dd) dd.style.display = "none";
+/* ── File picker (opened by upload-from-computer) ── */
+// Each file goes straight from this view to the Cloudinary Upload API, with
+// a signature from the server's sign-upload tool (sign-upload.ts). The cap
+// is checked before anything is sent; see PICKER_MAX_FILE_MB in
+// upload-from-computer.ts.
+var MAX_FILE_MB = ${PICKER_MAX_FILE_MB};
+var MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+var MAX_FILES_PER_PICK = 20;
+var SIGN_UPLOAD_TOOL = "${SIGN_UPLOAD_TOOL}";
+// The origins the upload app's CSP lists (connectDomains in extensions.ts).
+// The host blocks a request to any other origin.
+var UPLOAD_ORIGINS = ${JSON.stringify(UPLOAD_API_ORIGINS)};
+// The host to upload to when the signing answer names none: Cloudinary's
+// hosted sign-upload may leave it out (seen with OAuth sign-in).
+var DEFAULT_UPLOAD_HOST = "api.cloudinary.com";
+// A large file on a slow line takes a while; past this it is given up on.
+var UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
+
+var items = [];                 // { id, name, size, mime, file, state, progress, message, result }
+var _itemSeq = 0;
+var uploading = false;
+var pickNote = "";              // one line about files that were left out
+var pickerOptions = {};         // asset_folder and tags from the assistant's call
+
+function baseName(name) {
+  var dot = name.lastIndexOf(".");
+  return dot > 0 ? name.substring(0, dot) : name;
 }
 
-/* ── Staging ── */
-function stageLocalFile(file) {
-  collectFormArgs();
-  var reader = new FileReader();
-  reader.onload = function() {
-    stagedFile = { dataUri: reader.result, name: file.name, size: file.size, mime: file.type };
-    prepopulateFromFile(file);
-    renderPicker();
-  };
-  reader.onerror = function() {
-    showError("Read Error", "Could not read the selected file.");
-  };
-  reader.readAsDataURL(file);
+// A closed list, also sent in analytics.
+function fileKind(mime) {
+  var m = String(mime || "").toLowerCase();
+  if (m.indexOf("image/") === 0) return "image";
+  if (m.indexOf("video/") === 0) return "video";
+  if (m.indexOf("audio/") === 0) return "audio";
+  return "file";
 }
 
-function stageUrl(url) {
-  collectFormArgs();
-  var parts = url.split("?")[0].split("/");
-  var fname = parts[parts.length - 1] || url;
-  try { fname = decodeURIComponent(fname); } catch (e) {}
-  stagedFile = { url: url, name: fname };
-  prepopulateFromUrl(url);
-  renderPicker();
+// A closed list, also sent in analytics.
+function sizeBucket(bytes) {
+  if (bytes < 1048576) return "under_1mb";
+  if (bytes < 10485760) return "1mb_to_10mb";
+  if (bytes <= MAX_FILE_BYTES) return "10mb_to_cap";
+  return "over_cap";
 }
 
-/* ── Main render: picker ── */
-function renderPicker() {
-  state = "idle";
-  var root = document.getElementById("app");
-  var h = "";
+var STATE_TEXT = { waiting: "Waiting", uploading: "Uploading\\u2026", done: "Uploaded", failed: "Not uploaded", unclear: "Not confirmed" };
 
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.uploadCloud + '</span>';
-  h += "<h1>Upload to Cloudinary</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto">';
-  if (lastResult) {
-    h += '<button class="icon-btn" id="back-to-result-btn">' + IC.chevronLeft + ' Back</button>';
-  }
+function metaText(item) {
+  var state = STATE_TEXT[item.state];
+  if (item.state === "uploading" && item.progress != null) state = "Uploading\\u2026 " + item.progress + "%";
+  return fmtBytes(item.size) + " \\u00b7 " + state;
+}
+
+function stateIcon(state) {
+  if (state === "uploading") return '<span class="spinner" aria-hidden="true"></span>';
+  if (state === "done") return icon(IC.checkCircle);
+  if (state === "failed") return icon(IC.alertCircle);
+  if (state === "unclear") return icon(IC.info);
+  return icon(IC.file);
+}
+
+function itemHtml(item) {
+  var h = '<li class="file-row" data-state="' + item.state + '">';
+  h += '<span class="file-state">' + stateIcon(item.state) + '</span>';
+  h += '<div class="file-text"><div class="file-name">' + esc(item.name) + '</div>';
+  h += '<div class="file-meta" id="file-meta-' + item.id + '">' + esc(metaText(item)) + '</div>';
+  if (item.message) h += '<div class="file-error">' + esc(item.message) + '</div>';
   h += '</div>';
-  h += "</div>";
-
-  if (stagedFile) {
-    h += '<div class="upload-staged">';
-    h += '<div class="upload-staged-icon">' + IC.file + '</div>';
-    h += '<div class="upload-staged-info">';
-    h += '<div class="upload-staged-name">' + esc(stagedFile.name) + "</div>";
-    if (stagedFile.size) {
-      h += '<div class="upload-staged-meta">' + fmtBytes(stagedFile.size);
-      if (stagedFile.mime) h += " \\u00B7 " + esc(stagedFile.mime);
-      h += "</div>";
-    } else if (stagedFile.url) {
-      h += '<div class="upload-staged-meta">Remote URL</div>';
+  if (item.state === "done" && item.result) {
+    h += '<div class="file-actions">';
+    if (assetUrl(item.result) && !linksRestricted(item.result)) {
+      h += '<button type="button" class="btn-small" data-copy-url="' + item.id + '" aria-label="Copy URL of ' + esc(item.name) + '">Copy URL</button>';
     }
-    h += "</div>";
-    h += '<button class="upload-staged-clear icon-btn icon-only" id="clear-staged-btn" title="Remove">' + IC.x + '</button>';
-    h += "</div>";
+    h += '<button type="button" class="btn-small" data-open-item="' + item.id + '" aria-label="View details of ' + esc(item.name) + '">Details</button>';
+    h += '</div>';
+  } else if (item.state === "failed" && item.planLink) {
+    h += '<div class="file-actions"><button type="button" class="btn-small" data-open-plan="' + item.id + '">See plan limits</button></div>';
+  }
+  return h + '</li>';
+}
+
+function countState(state) {
+  return items.filter(function(i) { return i.state === state; }).length;
+}
+
+function statusLine() {
+  if (!items.length) return pickNote;
+  var left = countState("waiting") + countState("uploading");
+  var done = countState("done");
+  var failed = countState("failed");
+  var unclear = countState("unclear");
+  var text;
+  if (left) {
+    text = "Uploading " + (items.length - left + 1) + " of " + items.length + "\\u2026";
   } else {
-    h += '<div class="upload-zone" id="drop-zone">';
-    h += '<div class="upload-zone-icon">' + IC.folderOpen + '</div>';
-    h += '<div class="upload-zone-text">Drag & drop a file here</div>';
-    h += '<div class="upload-zone-hint">Images, videos, PDFs, and other files up to 60 MB</div>';
-    h += '<button class="upload-zone-btn" id="browse-btn">Browse Files</button>';
-    h += '<input type="file" id="file-input" style="display:none">';
-    h += "</div>";
-
-    h += '<div class="upload-or">or upload from URL</div>';
-
-    h += '<div class="upload-url-row">';
-    h += '<input class="upload-url-input" id="url-input" type="text" placeholder="https://example.com/image.jpg">';
-    h += '<button class="upload-url-btn" id="url-btn">Add URL</button>';
-    h += "</div>";
+    var bits = [];
+    if (done) bits.push(plural(done, "file") + " uploaded");
+    if (failed) bits.push(failed + " not uploaded");
+    if (unclear) bits.push(unclear + " not confirmed");
+    text = bits.join(", ") + ".";
   }
-
-  h += renderFormSections();
-
-  if (stagedFile) {
-    h += '<div class="upload-submit">';
-    h += '<button class="prompt-btn prompt-btn-primary upload-submit-btn" id="upload-btn">Upload to Cloudinary</button>';
-    h += "</div>";
-  }
-
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  var backBtn = document.getElementById("back-to-result-btn");
-  if (backBtn && lastResult) {
-    backBtn.addEventListener("click", function() { renderResult(lastResult); });
-  }
-
-  if (stagedFile) {
-    document.getElementById("clear-staged-btn").addEventListener("click", function() {
-      collectFormArgs();
-      stagedFile = null;
-      if (capturedArgs.display_name === prevStagedName) delete capturedArgs.display_name;
-      delete capturedArgs.format;
-      delete capturedArgs.resource_type;
-      prevStagedName = "";
-      renderPicker();
-    });
-    document.getElementById("upload-btn").addEventListener("click", function() {
-      collectFormArgs();
-      uploadOrigin = "user";
-      var fileData = stagedFile.dataUri || stagedFile.url;
-      renderUploading(stagedFile.name, stagedFile.size ? fmtBytes(stagedFile.size) : "Remote URL");
-      doUpload(fileData, stagedFile.name);
-    });
-  } else {
-    setupDropZone();
-  }
-
-  setupFolderPicker();
+  return pickNote ? text + " " + pickNote : text;
 }
 
-/* ── Drop zone events ── */
-function setupDropZone() {
-  var zone = document.getElementById("drop-zone");
-  var input = document.getElementById("file-input");
-  var browseBtn = document.getElementById("browse-btn");
-  var urlBtn = document.getElementById("url-btn");
-  var urlInput = document.getElementById("url-input");
-  if (!zone) return;
+// Only the list and the status line change, so the drop zone and the focus
+// stay where they are.
+function renderList() {
+  if (screen !== "pick") return;
+  var list = document.getElementById("file-list");
+  var status = document.getElementById("pick-status");
+  if (!list || !status) return;
+  list.innerHTML = items.map(itemHtml).join("");
+  list.hidden = !items.length;
+  var text = statusLine();
+  if (status.textContent !== text) status.textContent = text;
+}
 
-  browseBtn.addEventListener("click", function(e) {
-    e.stopPropagation();
-    input.click();
-  });
-  zone.addEventListener("click", function() { input.click(); });
+function renderPick() {
+  screen = "pick";
+  var hint = "Images, videos and other files, up to " + MAX_FILE_MB + " MB each";
+  if (pickerOptions.asset_folder) hint += ". They go to the folder " + pickerOptions.asset_folder;
+  var h = '<main class="upload pick" aria-label="Upload to Cloudinary">';
+  h += titleHtml("Upload to Cloudinary");
+  h += '<div class="drop" id="drop-zone">' + icon(IC.upload);
+  h += '<div class="drop-title">Drop files here</div>';
+  h += '<div class="drop-hint" id="drop-hint">' + esc(hint) + '</div>';
+  h += '<button type="button" class="btn btn-secondary" id="browse-btn" aria-describedby="drop-hint">Browse files</button>';
+  h += '</div>';
+  h += '<input type="file" id="file-input" multiple hidden tabindex="-1" aria-hidden="true">';
+  h += '<p class="pick-status" id="pick-status" role="status" aria-live="polite"></p>';
+  h += '<ul class="file-list" id="file-list" aria-label="Files" hidden></ul>';
+  h += '</main>';
+  show(h);
+  renderList();
+}
 
-  input.addEventListener("change", function() {
-    if (input.files && input.files.length) stageLocalFile(input.files[0]);
-  });
+function refuse(item, reason, message) {
+  item.state = "failed";
+  item.message = message;
+  item.file = null;
+  track("action", { action: "upload_failed", flow: "picker", reason: reason, count_bucket: countBucket(1) });
+}
 
-  zone.addEventListener("dragenter", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragover", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragleave", function(e) { e.preventDefault(); zone.classList.remove("dragover"); });
-  zone.addEventListener("drop", function(e) {
-    e.preventDefault();
-    zone.classList.remove("dragover");
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      stageLocalFile(e.dataTransfer.files[0]);
+// Takes the files of one drop or one pick. A file over the cap, or an empty
+// one, is refused here: nothing is signed or sent for it.
+function addFiles(fileList, source) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (!files.length) return;
+  pickNote = "";
+  if (files.length > MAX_FILES_PER_PICK) {
+    pickNote = "Only the first " + MAX_FILES_PER_PICK + " files were added.";
+    files = files.slice(0, MAX_FILES_PER_PICK);
+  }
+  track("action", { action: "files_added", source: source, count_bucket: countBucket(files.length) });
+  files.forEach(function(f) {
+    var item = { id: ++_itemSeq, name: f.name || "File", size: f.size || 0, mime: f.type || "", file: f, state: "waiting", progress: null, message: "", result: null };
+    items.push(item);
+    if (f.size > MAX_FILE_BYTES) {
+      refuse(item, "over_cap", "This file is over the " + MAX_FILE_MB + " MB limit here. To upload it, give the assistant a link to it.");
+    } else if (!f.size) {
+      refuse(item, "empty_file", "This file is empty.");
     }
   });
-
-  urlBtn.addEventListener("click", function() {
-    var url = urlInput.value.trim();
-    if (url) stageUrl(url);
-  });
-  urlInput.addEventListener("keydown", function(e) {
-    if (e.key === "Enter") {
-      var url = urlInput.value.trim();
-      if (url) stageUrl(url);
-    }
-  });
+  renderList();
+  uploadNext();
 }
 
-/* ── Uploading state ── */
-function renderUploading(name, meta) {
-  state = "uploading";
-  var root = document.getElementById("app");
-  var h = "";
-
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.uploadCloud + '</span>';
-  h += '<h1>Uploading…</h1>';
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-
-  h += '<div class="upload-preview">';
-  h += '<div class="upload-preview-icon">' + IC.file + '</div>';
-  h += '<div class="upload-preview-info">';
-  h += '<div class="upload-preview-name">' + esc(name) + "</div>";
-  h += '<div class="upload-preview-meta">' + esc(meta) + "</div>";
-  h += "</div></div>";
-
-  h += '<div class="upload-progress-wrap">';
-  h += '<div class="upload-progress-bar"><div class="upload-progress-fill" id="progress-fill"></div></div>';
-  h += '<div class="upload-progress-text" id="progress-text">Uploading to Cloudinary\\u2026</div>';
-  h += "</div>";
-
-  root.innerHTML = h;
-  renderThemeToggle();
-  animateProgress();
+// The parameters the server signs for one file. The file's name names the
+// asset (use_filename), and stays its original file name and its display
+// name.
+function signParams(item) {
+  var p = { use_filename: true, filename_override: item.name, display_name: baseName(item.name) };
+  if (pickerOptions.asset_folder) p.asset_folder = pickerOptions.asset_folder;
+  if (pickerOptions.tags && pickerOptions.tags.length) p.tags = pickerOptions.tags;
+  return p;
 }
 
-var progressInterval = null;
-function animateProgress() {
-  clearInterval(progressInterval);
-  var fill = document.getElementById("progress-fill");
-  if (!fill) return;
-  var pct = 0;
-  progressInterval = setInterval(function() {
-    if (pct < 90) {
-      pct += (90 - pct) * 0.08;
-      fill.style.width = pct + "%";
-    }
-  }, 200);
+/* ── The sign-upload answer ── */
+// Read tolerantly: the list of credentials may be the whole answer or sit
+// under a key, in structuredContent or in the JSON text, and upload_params
+// may be an object or a serialized string (JSON or a query string).
+// Cloudinary's hosted sign-upload answers with a bare list in the JSON text,
+// and its entries may have no host.
+var CREDENTIAL_LIST_KEYS = ["uploads", "credentials", "results", "data", "signatures", "items"];
+
+function credentialList(v, depth) {
+  if (!v || typeof v !== "object" || depth > 3) return null;
+  if (Array.isArray(v)) return v;
+  if (v.upload_params || v.uploadParams || v.signature) return [v];
+  for (var i = 0; i < CREDENTIAL_LIST_KEYS.length; i++) {
+    var found = credentialList(v[CREDENTIAL_LIST_KEYS[i]], depth + 1);
+    if (found) return found;
+  }
+  return null;
 }
 
-function stopProgress(success) {
-  clearInterval(progressInterval);
-  var fill = document.getElementById("progress-fill");
-  var text = document.getElementById("progress-text");
-  if (fill) fill.style.width = "100%";
-  if (text) text.textContent = success ? "Upload complete" : "Upload failed";
-}
-
-function formatErrorMsg(msg) {
-  var idx = msg.indexOf("[");
-  if (idx !== -1 && msg.indexOf("Invalid arguments") !== -1) {
+function paramsObject(raw) {
+  if (raw && typeof raw === "object") return Array.isArray(raw) ? null : raw;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  var s = raw.trim();
+  if (s.charAt(0) === "{") {
     try {
-      var issues = JSON.parse(msg.substring(idx));
-      return issues.map(function(i) {
-        var field = (i.path || []).join(".");
-        return (field ? field + ": " : "") + (i.message || "invalid");
-      }).join("\\n");
-    } catch (e) {}
+      var parsed = JSON.parse(s);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch (e) { return null; }
   }
-  if (typeof msg === "string" && msg.length > 200) {
-    var short = msg.replace(/\\s+/g, " ").substring(0, 200) + "\\u2026";
-    return short;
-  }
-  return msg;
+  var out = {};
+  new URLSearchParams(s.charAt(0) === "?" ? s.substring(1) : s).forEach(function(value, key) { out[key] = value; });
+  return Object.keys(out).length ? out : null;
 }
 
-function renderUploadError(title, msg) {
-  msg = formatErrorMsg(msg);
-  state = "error";
-  stopProgress(false);
-
-  var wrap = document.querySelector(".upload-progress-wrap");
-  if (wrap) {
-    var header = document.querySelector(".upload-header h1");
-    if (header) header.textContent = title;
-    var icon = document.querySelector(".upload-header-icon");
-    if (icon) { icon.innerHTML = IC.alertTriangle; icon.className = "upload-header-icon icon-warning"; }
-
-    var safeMsg = esc(msg).replace(/\\n/g, "<br>");
-    var h = '<div class="upload-error-msg">' + safeMsg + "</div>";
-    h += '<div class="upload-another" style="margin-top:14px">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="retry-upload-btn">Try from App</button>';
-    h += "</div>";
-    wrap.innerHTML = h;
-  } else {
-    var root = document.getElementById("app");
-    var safeMsg = esc(msg).replace(/\\n/g, "<br>");
-    var h = '<div class="upload-header">';
-    h += '<span class="upload-header-icon icon-warning">' + IC.alertTriangle + '</span>';
-    h += "<h1>" + esc(title) + "</h1>";
-    h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-    h += "</div>";
-    h += '<div class="upload-error-msg">' + safeMsg + "</div>";
-    h += '<div class="upload-another" style="margin-top:14px;text-align:center">';
-    h += '<button class="prompt-btn prompt-btn-primary" id="retry-upload-btn">Try from App</button>';
-    h += "</div>";
-    root.innerHTML = h;
-    renderThemeToggle();
-  }
-
-  var btn = document.getElementById("retry-upload-btn");
-  if (btn) btn.addEventListener("click", function() {
-    uploadOrigin = "user";
-    renderPicker();
-  });
-}
-
-function extractPathFromError(errMsg) {
-  if (!errMsg) return "";
-  var m = errMsg.match(/open '([^']+)'/);
-  if (m) return m[1];
-  m = errMsg.match(/read file: ([^.]+)/);
-  if (m) return m[1].trim();
+function credentialText(v) {
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number" && isFinite(v)) return String(v);
   return "";
 }
 
-function classifyFileError(errMsg) {
-  var lower = (errMsg || "").toLowerCase();
-  if (lower.indexOf("enoent") >= 0 || lower.indexOf("no such file") >= 0) {
-    return {
-      title: "File Not Found",
-      desc: "could not be found at the specified path.",
-      hint: "If the server is running remotely, it cannot access files on your device. Drop the file below or click Browse to select it."
-    };
-  }
-  if (lower.indexOf("eacces") >= 0 || lower.indexOf("eperm") >= 0 || lower.indexOf("permission") >= 0) {
-    return {
-      title: "File Access Denied",
-      desc: "could not be read due to insufficient permissions."
-    };
-  }
-  return {
-    title: "File Not Accessible",
-    desc: "couldn\\u2019t be read from the given path."
+// The host the answer names, or DEFAULT_UPLOAD_HOST when it names none (no
+// host field, or an empty one). A host it does name is checked against
+// UPLOAD_ORIGINS before anything is sent (see signed).
+function credentialHost(c) {
+  var given = [c.host, c.upload_host, c.api_host].filter(function(h) {
+    return h != null && !(typeof h === "string" && !h.trim());
+  })[0];
+  return given == null ? DEFAULT_UPLOAD_HOST : credentialText(given);
+}
+
+// One credential: the parameters to send as they are, and the four other
+// fields. null when any of them is missing (a missing host has a default).
+function readCredential(c) {
+  if (!c || typeof c !== "object") return null;
+  var given = paramsObject(c.upload_params || c.uploadParams || c.params);
+  if (!given) return null;
+  var params = {};
+  Object.keys(given).forEach(function(k) { params[k] = given[k]; });
+  if (params.timestamp == null && c.timestamp != null) params.timestamp = c.timestamp;
+  var cred = {
+    params: params,
+    apiKey: credentialText(c.api_key || c.apiKey || params.api_key),
+    signature: credentialText(c.signature || params.signature),
+    host: credentialHost(c),
+    cloudName: credentialText(c.cloud_name || c.cloudName || params.cloud_name)
   };
+  // The form carries these itself, once.
+  delete params.api_key; delete params.signature; delete params.file;
+  if (!cred.apiKey || !cred.signature || !cred.host || !cred.cloudName || params.timestamp == null) return null;
+  return cred;
 }
 
-function renderLocalFileNeeded(expectedName, errMsg) {
-  state = "localFileNeeded";
-  var classified = classifyFileError(errMsg);
-  var root = document.getElementById("app");
-  var h = '<div class="upload-header">';
-  h += '<span class="upload-header-icon icon-accent">' + IC.folderOpen + '</span>';
-  h += "<h1>" + esc(classified.title) + "</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-  h += '<div class="prompt" style="margin-bottom:16px">';
-  h += '<div class="prompt-desc">The file <strong>' + esc(expectedName)
-     + "</strong> " + classified.desc
-     + " Please select it from your device.</div>";
-  if (classified.hint) {
-    h += '<div style="margin-top:8px;font-size:11.5px;color:var(--cld-text3);">' + esc(classified.hint) + "</div>";
-  }
-  var filePath = extractPathFromError(errMsg);
-  if (filePath) {
-    h += '<div style="margin-top:6px;font-size:11px;color:var(--cld-text3);word-break:break-all;">Path: ' + esc(filePath) + "</div>";
-  }
-  h += "</div>";
-  h += '<div class="upload-zone" id="drop-zone">';
-  h += '<div class="upload-zone-icon">' + IC.folderOpen + '</div>';
-  h += '<div class="upload-zone-text">Drop <strong>' + esc(expectedName) + "</strong> here</div>";
-  h += '<div class="upload-zone-hint">Or click to browse your files</div>';
-  h += '<button class="upload-zone-btn" id="browse-btn">Browse Files</button>';
-  h += '<input type="file" id="file-input" style="display:none">';
-  h += "</div>";
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  function onFileSelected(file) {
-    var reader = new FileReader();
-    reader.onload = function() {
-      prepopulateFromFile(file);
-      renderUploading(file.name, fmtBytes(file.size));
-      doUpload(reader.result, file.name);
-    };
-    reader.onerror = function() {
-      showError("Read Error", "Could not read the selected file.");
-    };
-    reader.readAsDataURL(file);
-  }
-
-  var zone = document.getElementById("drop-zone");
-  var input = document.getElementById("file-input");
-  var browseBtn = document.getElementById("browse-btn");
-
-  browseBtn.addEventListener("click", function(e) { e.stopPropagation(); input.click(); });
-  zone.addEventListener("click", function() { input.click(); });
-  input.addEventListener("change", function() {
-    if (input.files && input.files.length) onFileSelected(input.files[0]);
-  });
-  zone.addEventListener("dragenter", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragover", function(e) { e.preventDefault(); zone.classList.add("dragover"); });
-  zone.addEventListener("dragleave", function(e) { e.preventDefault(); zone.classList.remove("dragover"); });
-  zone.addEventListener("drop", function(e) {
-    e.preventDefault(); zone.classList.remove("dragover");
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      onFileSelected(e.dataTransfer.files[0]);
-    }
-  });
+function firstText(res) {
+  var content = res && Array.isArray(res.content) ? res.content : [];
+  var text = content.filter(function(c) { return c && c.type === "text" && typeof c.text === "string"; })[0];
+  return text ? text.text : "";
 }
 
-/* ── Upload logic ── */
-async function doUpload(fileData, displayHint) {
-  var uploadRequest = {};
-  var resourceType = "auto";
-
-  var keys = Object.keys(capturedArgs);
-  for (var i = 0; i < keys.length; i++) {
-    var k = keys[i];
-    if (k === "resource_type") {
-      resourceType = capturedArgs[k] || "auto";
-    } else {
-      uploadRequest[k] = capturedArgs[k];
-    }
+function signedCredential(res) {
+  var candidates = [];
+  if (res && res.structuredContent && typeof res.structuredContent === "object") candidates.push(res.structuredContent);
+  var text = firstText(res);
+  if (text) {
+    try { candidates.push(JSON.parse(text)); } catch (e) { /* not JSON */ }
   }
-  uploadRequest.file = fileData;
-
-  if (pendingCall.args && pendingCall.args.resource_type) {
-    resourceType = pendingCall.args.resource_type;
+  for (var i = 0; i < candidates.length; i++) {
+    var list = credentialList(candidates[i], 0);
+    var cred = list && list.length ? readCredential(list[0]) : null;
+    if (cred) return cred;
   }
+  return null;
+}
 
-  console.log(LOG_PREFIX, "tools/call -> upload-asset");
+// The origin the upload goes to. sign-upload gives a host name; a full
+// origin is taken too.
+function uploadOrigin(host) {
+  var h = String(host || "").trim().replace(/\\/+$/, "");
+  if (!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(h)) h = "https://" + h;
   try {
-    var res = await app.callServerTool({
-      name: "upload-asset",
-      arguments: { resource_type: resourceType, upload_request: uploadRequest },
+    var u = new URL(h);
+    return u.protocol + "//" + u.host;
+  } catch (e) { return ""; }
+}
+
+/* ── What a row says when a file did not upload ── */
+var TOOL_MISSING = /\\btool\\b.*\\bnot found\\b|unknown tool|no such tool|method not found/i;
+var SIGN_MISSING_TEXT = "This server can\\u2019t sign uploads: it has no sign-upload tool. Give the assistant a link to the file instead.";
+var SIGN_UNREADABLE_TEXT = "The server\\u2019s signing answer couldn\\u2019t be read, so nothing was sent.";
+var SIGN_TIMEOUT_TEXT = "The server didn\\u2019t sign this upload in time, so nothing was sent.";
+var NETWORK_TEXT = "The upload didn\\u2019t reach Cloudinary: the connection failed, or the chat blocked the request.";
+var TIMEOUT_TEXT = "No answer came back in time. The file may still have been saved, so check the Media Library before you try again.";
+var UNCLEAR_TEXT = "The file was sent, but the answer couldn\\u2019t be read. Check the Media Library.";
+
+function blockedHostText(host) {
+  var h = String(host).length > 80 ? String(host).substring(0, 79) + "\\u2026" : String(host);
+  return "This account uploads through " + h + ", which this view isn\\u2019t allowed to reach, so the chat would block the upload. Nothing was sent.";
+}
+
+// Cloudinary's words, or the server's, made safe to show: never the API key
+// or a signature (an "Invalid Signature" answer names the right one, and the
+// text it signed), and cut short.
+function safeMessage(raw, cred) {
+  var s = String(raw || "");
+  if (cred) {
+    [cred.signature, cred.apiKey].forEach(function(secret) {
+      if (secret) s = s.split(secret).join("[hidden]");
     });
-    var data = ingestResult(res);
-    console.log(LOG_PREFIX, "upload result:", JSON.stringify(data).substring(0, 300));
-    if (data && !data._truncated && !data.error && (data.public_id || data.asset_id || data.status === "pending")) {
-      stopProgress(true);
-      stagedFile = null;
-      if (uploadOrigin === "host") {
-        try {
-          app._rpc("ui/updateModelContext", {
-            content: [{ type: "text", text: "File uploaded successfully via app. public_id: " + data.public_id + ", secure_url: " + (data.secure_url || data.url || "") }]
-          });
-        } catch (e) { console.warn(LOG_PREFIX, "updateModelContext failed:", e); }
-      }
-      setTimeout(function() { renderResult(data); }, 300);
-    } else if (data && data.error) {
-      stopProgress(false);
-      var msg = typeof data.error === "object" ? (data.error.message || JSON.stringify(data.error)) : String(data.error);
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", msg); }
-      else { showError("Upload Failed", formatErrorMsg(msg)); renderPicker(); }
-    } else if (data && data._error) {
-      stopProgress(false);
-      var srvMsg = data._message || "Server returned an error.";
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", srvMsg); }
-      else { showError("Upload Failed", formatErrorMsg(srvMsg)); renderPicker(); }
-    } else {
-      stopProgress(false);
-      var fallbackMsg = "Unexpected response from server.";
-      if (data && data._message) fallbackMsg = data._message;
-      else if (data && data.message) fallbackMsg = typeof data.message === "string" ? data.message : JSON.stringify(data.message);
-      else if (data) try { var snap = JSON.stringify(data).substring(0, 200); if (snap !== "{}") fallbackMsg = snap; } catch(e) {}
-      if (uploadOrigin === "host") { renderUploadError("Upload Failed", fallbackMsg); }
-      else { showError("Upload Failed", fallbackMsg); renderPicker(); }
-    }
+  }
+  s = s.replace(/string to sign[\\s\\S]*$/i, "")
+    .replace(/\\b[0-9a-f]{32,}\\b/gi, "[hidden]")
+    .replace(/^(MCP error -?\\d+:\\s*)/i, "").replace(/^Error:\\s*/i, "")
+    .replace(/\\s+/g, " ").trim();
+  if (s.length > 200) s = s.substring(0, 199) + "\\u2026";
+  return s;
+}
+
+/* ── One file's upload ── */
+// Ends the file's upload and starts the next.
+function settle(item, state, message) {
+  item.state = state;
+  item.message = message || "";
+  item.file = null;
+  item.progress = null;
+  uploading = false;
+  renderList();
+  uploadNext();
+}
+
+function uploadDone(item, data) {
+  item.result = data;
+  track("action", {
+    action: "upload_succeeded", flow: "picker", kind: data.public_id ? assetKind(data) : "unknown",
+    queued: data.public_id ? "no" : "yes", count_bucket: countBucket(1),
+  });
+  settle(item, "done", "");
+}
+
+// The file was sent, but the answer can't be read: it may well be saved.
+function uploadUnclear(item) {
+  track("error", { error_code: "result_unreadable" });
+  settle(item, "unclear", UNCLEAR_TEXT);
+}
+
+// reason: a closed list, also sent in analytics (never the message).
+// planLink: the row gets a button to the plan's limits in the Console.
+function uploadNotDone(item, reason, message, planLink) {
+  console.warn(LOG_PREFIX, "upload failed:", reason);
+  track("action", { action: "upload_failed", flow: "picker", reason: reason, count_bucket: countBucket(1) });
+  item.planLink = !!planLink;
+  settle(item, "failed", message);
+}
+
+function showProgress(item, pct) {
+  if (item.state !== "uploading" || pct === item.progress) return;
+  item.progress = pct;
+  var meta = document.getElementById("file-meta-" + item.id);
+  if (meta) meta.textContent = metaText(item);
+}
+
+function signRefused(item, raw) {
+  if (TOOL_MISSING.test(String(raw || ""))) { uploadNotDone(item, "sign_tool_missing", SIGN_MISSING_TEXT); return; }
+  var words = safeMessage(raw, null);
+  uploadNotDone(item, "sign_failed", "The server couldn\\u2019t sign this upload, so nothing was sent." + (words ? " " + words : ""));
+}
+
+// After sign-upload: post the file, or say why not.
+function signed(item, res, thrown) {
+  if (thrown) {
+    if (isTimeout(thrown)) { uploadNotDone(item, "sign_timeout", SIGN_TIMEOUT_TEXT); return; }
+    signRefused(item, thrown && thrown.message ? thrown.message : String(thrown));
+    return;
+  }
+  if (res && res.isError) { signRefused(item, firstText(res)); return; }
+  var cred = signedCredential(res);
+  if (!cred) { uploadNotDone(item, "sign_unreadable", SIGN_UNREADABLE_TEXT); return; }
+  var origin = uploadOrigin(cred.host);
+  if (UPLOAD_ORIGINS.indexOf(origin) === -1) { uploadNotDone(item, "blocked_host", blockedHostText(cred.host)); return; }
+  postFile(item, cred, origin);
+}
+
+// One form field per signed parameter, as the server gave it.
+function formValue(v) {
+  if (v == null) return "";
+  if (Array.isArray(v)) return v.join(",");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+// Posts the file itself (no copy, no base64) with every signed parameter,
+// the API key and the signature. resource_type "auto" is part of the URL.
+function postFile(item, cred, origin) {
+  var form = new FormData();
+  Object.keys(cred.params).forEach(function(k) { form.append(k, formValue(cred.params[k])); });
+  form.append("api_key", cred.apiKey);
+  form.append("signature", cred.signature);
+  form.append("file", item.file, item.name);
+  var xhr = new XMLHttpRequest();
+  var ended = false;
+  function once(fn) {
+    return function() { if (ended) return; ended = true; fn(); };
+  }
+  var failed = once(function() { uploadNotDone(item, "network_error", NETWORK_TEXT); });
+  xhr.upload.onprogress = function(e) {
+    if (e.lengthComputable && e.total) showProgress(item, Math.min(100, Math.floor(e.loaded * 100 / e.total)));
+  };
+  xhr.onload = once(function() { uploadAnswered(item, xhr.status, xhr.responseText, cred); });
+  xhr.onerror = failed;
+  xhr.onabort = failed;
+  xhr.ontimeout = once(function() { uploadNotDone(item, "timeout", TIMEOUT_TEXT); });
+  try {
+    xhr.open("POST", origin + "/v1_1/" + encodeURIComponent(cred.cloudName) + "/auto/upload");
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.send(form);
   } catch (e) {
-    stopProgress(false);
-    var errMsg = e && e.message ? e.message : String(e);
-    if (uploadOrigin === "host") { renderUploadError("Upload Failed", errMsg); }
-    else { showError("Upload Failed", errMsg); renderPicker(); }
+    failed();
   }
 }
 
-/* ── Result view ── */
-function renderResult(r) {
-  state = "result";
-  lastResult = r;
-  var root = document.getElementById("app");
-  var url = r.secure_url || r.url || "";
-  var name = r.display_name || r.public_id || "Asset";
-  var isPending = r.status === "pending" && !r.public_id;
-
-  var h = "";
-
-  h += '<div class="upload-header">';
-  h += '<span class="upload-header-icon ' + (isPending ? "icon-accent" : "icon-success") + '">' + (isPending ? IC.clock : IC.checkCircle) + '</span>';
-  h += "<h1>" + (isPending ? "Upload Queued" : "Upload Complete") + "</h1>";
-  h += '<div id="header-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto"></div>';
-  h += "</div>";
-
-  h += '<div class="upload-result">';
-
-  if (isPending) {
-    h += '<div class="upload-result-body">';
-    h += '<div class="upload-result-title"><span class="success-icon">\\u2713</span> Upload accepted (async)</div>';
-    h += '<div class="detail-section"><div class="prompt-desc">The file has been queued for processing. It will be available shortly.</div>';
-    if (r.batch_id) h += '<div style="margin-top:8px;font-size:11px;color:var(--cld-text3);">Batch: ' + esc(r.batch_id) + "</div>";
-    h += "</div>";
-  } else {
-    h += '<div class="upload-result-hero">';
-    h += renderHeroPreview(r);
-    h += "</div>";
-
-    h += '<div class="upload-result-body">';
-    h += '<div class="upload-result-title"><span class="success-icon">\\u2713</span> ' + esc(name) + "</div>";
-
-    h += sectionStart("asset_info");
-    h += '<summary class="detail-section-title">Asset Info</summary>';
-    h += renderAssetGrid(r);
-    h += "</details>";
-
-    h += renderAudioInfo(r);
-    h += renderVideoInfo(r);
+// The Upload API's answer: the uploaded asset, or Cloudinary's own error.
+function uploadAnswered(item, status, text, cred) {
+  var data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (status >= 200 && status < 300) {
+    if (data && typeof data === "object" && !data.error && isSuccess(data)) uploadDone(item, data);
+    else uploadUnclear(item);
+    return;
   }
+  var raw = data && data.error ? (typeof data.error === "object" ? data.error.message : data.error) : "";
+  var shown = safeMessage(raw, cred);
+  var words = shown || "Cloudinary refused the upload (HTTP " + status + ").";
+  // Cloudinary's words first, as a sentence, then what to do, for the
+  // documented cases.
+  var lead = /[.!?\\u2026]$/.test(words) ? words + " " : words + ". ";
+  if (FILE_SIZE_LIMIT.test(shown)) { uploadNotDone(item, "too_large", lead + PLAN_HINT, true); return; }
+  if (isRateLimit(shown, status)) { uploadNotDone(item, "rate_limited", lead + WAIT_HINT); return; }
+  if (STALE_REQUEST.test(shown)) { uploadNotDone(item, "stale_request", lead + STALE_HINT); return; }
+  uploadNotDone(item, /too large/i.test(shown) ? "too_large" : "cloudinary_refused", words);
+}
 
-  if (!isPending) {
-    if (r.tags && r.tags.length) {
-      h += renderTags(r.tags);
-    }
+// One file at a time, in the order picked: sign it, then post it.
+function uploadNext() {
+  if (uploading) return;
+  var item = items.filter(function(i) { return i.state === "waiting"; })[0];
+  if (!item) { allSettled(); return; }
+  uploading = true;
+  item.state = "uploading";
+  item.progress = null;
+  renderList();
+  track("action", {
+    action: "upload_started", flow: "picker", kind: fileKind(item.mime),
+    size_bucket: sizeBucket(item.size), count_bucket: countBucket(1),
+  });
+  app.callServerTool({ name: SIGN_UPLOAD_TOOL, arguments: { uploads: [signParams(item)] } }, { timeout: TOOL_CALL_TIMEOUT_MS })
+    .then(function(res) { signed(item, res, null); }, function(e) { signed(item, null, e || new Error("sign-upload failed")); })
+    .catch(function() {
+      // A fault in this view: the queue must not stop on it.
+      if (uploading && item.state === "uploading") uploadNotDone(item, "app_error", "The upload couldn\\u2019t start in this view.");
+    });
+}
 
-    h += renderContext(r.context);
-    h += renderImageMetadata(r.image_metadata || r.media_metadata);
-    h += renderColors(r.colors, r.predominant);
-    h += renderModerationSection(r.moderation, r.moderation_kind, r.moderation_status);
-    h += renderAccessControl(r.access_control);
-    h += renderCoordinates(r.faces, r.coordinates);
-    h += renderLastUpdated(r.last_updated);
-    h += renderMetadata(r.metadata);
-    h += renderInfo(r.info);
-    h += renderDerived(r.derived, r.derived_next_cursor, r.asset_id);
-    h += renderDerivatives(r.derivatives);
-    h += renderRelatedAssets(r.related_assets);
-    h += renderVersions(r.versions);
-    h += renderEager(r.eager);
-    h += renderQualityAnalysis(r.quality_analysis, r.quality_score);
-    h += renderAccessibilityAnalysis(r.accessibility_analysis);
-    h += renderExtraFields(r);
-    h += renderRawResponse(r);
-  }
-
-  h += '<div class="upload-actions">';
-  if (url) h += '<button class="prompt-btn prompt-btn-primary" id="open-url-btn">Open in Browser</button>';
-  h += '<button class="prompt-btn" id="upload-another-btn">Upload Another</button>';
-  h += "</div>";
-
-  h += "</div></div>";
-
-  root.innerHTML = h;
-  renderThemeToggle();
-
-  root.addEventListener("click", function handler(e) {
-    var el = e.target;
-    while (el && el !== root) {
-      if (el.id === "open-url-btn") {
-        app._rpc("ui/open-link", { url: url });
-        return;
-      }
-      if (el.id === "upload-another-btn") {
-        capturedArgs = {};
-        stagedFile = null;
-        prevStagedName = "";
-        renderPicker();
-        return;
-      }
-      if (el.id === "load-more-derived-btn") {
-        loadMoreDerived(el);
-        return;
-      }
-      if (el.classList && el.classList.contains("link-val") && el.dataset.url) {
-        app._rpc("ui/open-link", { url: el.dataset.url });
-        return;
-      }
-      el = el.parentElement;
-    }
+// Tells the model what was uploaded: names and links only, as cleaned data
+// (a file name is written by whoever made the file).
+function tellModel() {
+  if (!(app.getHostCapabilities() || {}).updateModelContext) return;
+  var done = items.filter(function(i) { return i.state === "done" && i.result; });
+  if (!done.length) return;
+  var list = done.slice(-MAX_FILES_PER_PICK).map(function(i) {
+    return { name: cleanValue(i.result.public_id || i.name, 255), url: cleanValue(assetUrl(i.result), 1000) };
+  });
+  var failed = countState("failed");
+  var text = "The user uploaded " + plural(done.length, "file") + " to Cloudinary from the upload view" +
+    (failed ? " (" + failed + " more did not upload)" : "") + ". " + MODEL_DATA_NOTE + "\\n" + JSON.stringify(list);
+  app.updateModelContext({ content: [{ type: "text", text: text }] }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
+    console.warn(LOG_PREFIX, "update-model-context failed:", e && e.message ? e.message : e);
   });
 }
 
-/* ── MCP event handlers ── */
-app.ontoolinput = function(params) {
-  pendingCall.name = "upload-asset";
-  if (params.arguments) {
-    pendingCall.args = params.arguments;
-    capturedArgs = extractUploadArgs(params.arguments);
+// Says in the chat that the upload ended, so the assistant can offer what to
+// do next without the user having to report it. It covers only the files
+// this view uploaded, once per batch, and nothing keeps running after it.
+// Rules as for the gallery's "Send to chat": text only, no retry, and the
+// host may wait for the user to send the message, so no answer is expected.
+var MESSAGE_TIMEOUT_MS = 60000;
+var _announced = 0;             // how many uploaded files the chat was told of
+function announceUploads() {
+  var done = items.filter(function(i) { return i.state === "done" && i.result; });
+  var fresh = done.slice(_announced);
+  if (!fresh.length) return;
+  _announced = done.length;
+  // Sent as the user's own words, so it is fixed text and a count: a file
+  // name is somebody else's text. The model context has the names.
+  var text = "I uploaded " + plural(fresh.length, "file") + " to Cloudinary from the upload view.";
+  app.sendMessage({ role: "user", content: [{ type: "text", text: text }] }, { timeout: MESSAGE_TIMEOUT_MS }).then(function(res) {
+    if (res && res.isError) track("error", { error_code: "message_rejected" });
+  }).catch(function(e) {
+    // The files are uploaded either way, and the model context has them: a
+    // chat that takes no message from a view only misses the nudge.
+    if (isTimeout(e)) return;
+    console.warn(LOG_PREFIX, "ui/message failed:", e && e.message ? e.message : e);
+  });
+}
 
-    var req = params.arguments.upload_request || params.arguments || {};
-    var file = req.file || "";
-    if (file) {
-      uploadOrigin = "host";
-      var hint = req.display_name || "";
-      if (!hint && file.indexOf("://") !== -1) {
-        var parts = file.split("?")[0].split("/");
-        hint = parts[parts.length - 1] || file;
-        try { hint = decodeURIComponent(hint); } catch (e) {}
-      }
-      if (!hint) hint = "File";
-      pendingLocalFile = (file.indexOf("file://") === 0) ? hint : null;
-      renderUploading(hint, "Uploading via server\u2026");
+function allSettled() {
+  if (!items.length) return;
+  tellModel();
+  announceUploads();
+  // One file, uploaded: the details view, as for the assistant's own upload.
+  if (screen === "pick" && items.length === 1 && items[0].state === "done") {
+    renderDone(items[0].result, "Upload more files");
+  }
+}
+
+function itemById(id) {
+  return items.filter(function(i) { return String(i.id) === String(id); })[0] || null;
+}
+
+function attachPickerEvents() {
+  var root = document.getElementById("app");
+  function openFileDialog() {
+    var input = document.getElementById("file-input");
+    if (input) input.click();
+  }
+
+  root.addEventListener("click", function(e) {
+    var el = e.target.closest ? e.target.closest("button, .drop") : null;
+    if (!el || !root.contains(el)) return;
+    if (el.id === "back-to-list") {
+      renderPick();
+      focusIfActive(document.getElementById("screen-title"));
+      return;
     }
+    if (el.closest(".details")) return;
+    if (el.id === "browse-btn" || el.id === "drop-zone") { openFileDialog(); return; }
+    if (el.dataset.openPlan) { openPlan(); return; }
+    var item;
+    if (el.dataset.copyUrl) {
+      item = itemById(el.dataset.copyUrl);
+      if (item && item.result) copyAndSay(assetUrl(item.result), "URL copied", "copy_url", el);
+      return;
+    }
+    if (el.dataset.openItem) {
+      item = itemById(el.dataset.openItem);
+      if (!item || !item.result) return;
+      trackAction("result_opened", 1);
+      renderDone(item.result, "Back to uploads");
+    }
+  });
+
+  root.addEventListener("change", function(e) {
+    var t = e.target;
+    if (t.id !== "file-input") return;
+    addFiles(t.files, "browse");
+    // Cleared so the same file can be picked again.
+    t.value = "";
+  });
+
+  function zoneOf(e) { return e.target.closest ? e.target.closest(".drop") : null; }
+  ["dragenter", "dragover"].forEach(function(type) {
+    root.addEventListener(type, function(e) {
+      var zone = zoneOf(e);
+      if (!zone) return;
+      e.preventDefault();
+      zone.classList.add("dragover");
+    });
+  });
+  root.addEventListener("dragleave", function(e) {
+    var zone = zoneOf(e);
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove("dragover");
+  });
+  root.addEventListener("drop", function(e) {
+    var zone = zoneOf(e);
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.remove("dragover");
+    addFiles(e.dataTransfer && e.dataTransfer.files, "drop");
+  });
+  // A file dropped anywhere else must not replace the app with the file.
+  document.addEventListener("dragover", function(e) { e.preventDefault(); });
+  document.addEventListener("drop", function(e) { e.preventDefault(); });
+}
+if (pickerMode) attachPickerEvents();
+
+/* ── Host messages ── */
+// The screen stays on its short waiting line until the result arrives: a
+// host shows the app only once the call has succeeded (seen in Claude
+// Desktop), so there is no progress view.
+app.ontoolinput = function(params) {
+  var args = params && params.arguments;
+  if (!args) return;
+  if (!pickerMode) return;
+  pickerOptions = {
+    asset_folder: typeof args.asset_folder === "string" ? args.asset_folder.trim() : "",
+    tags: Array.isArray(args.tags) ? args.tags.filter(function(t) { return typeof t === "string" && t; }) : [],
+  };
+  // The hint names the folder; the list and the focus are left alone.
+  var hint = document.getElementById("drop-hint");
+  if (hint && pickerOptions.asset_folder && hint.textContent.indexOf("They go to") === -1) {
+    hint.textContent += ". They go to the folder " + pickerOptions.asset_folder;
   }
 };
 
-app.ontoolcancelled = function(params) {
-  console.log(LOG_PREFIX, "tool cancelled:", params && params.reason);
-  stopProgress(false);
-  pendingLocalFile = null;
-  var root = document.getElementById("app");
-  var h = '<div class="prompt" style="padding:32px 24px">';
-  h += '<div style="font-size:14px;font-weight:600;color:var(--cld-text);margin-bottom:4px">Upload Cancelled</div>';
-  h += renderParamsList(pendingCall.args);
-  h += '<div class="prompt-actions" style="margin-top:14px">';
-  h += '<button class="prompt-btn prompt-btn-primary" id="cancelled-retry-btn">Upload from App</button>';
-  h += '</div>';
-  h += '</div>';
-  root.innerHTML = h;
-  document.getElementById("cancelled-retry-btn").addEventListener("click", function() {
-    stagedFile = null; capturedArgs = {}; prevStagedName = ""; state = "idle";
-    renderPicker();
-  });
-  requestAnimationFrame(function() { app.reportSize(document.documentElement.scrollHeight); });
+// The picker's own call carries nothing to show: its result is a note for
+// the assistant, and the picker is on screen whatever became of the call.
+// Only the cloud name for the analytics events is taken from it.
+app.ontoolcancelled = function() {
+  if (pickerMode) { resolveCloudName(null, null); return; }
+  uploadFailed("cancelled");
 };
 
 app.ontoolresult = function(result) {
-  stopProgress(false);
+  if (pickerMode) { resolveCloudName(result, null); return; }
   var data = ingestResult(result);
-
-  if (data && !data._truncated && !data._error && !data._parseError && !data.error && (data.public_id || data.asset_id || data.status === "pending")) {
-    stopProgress(true);
-    pendingLocalFile = null;
-    console.log(LOG_PREFIX, "host upload result:", data.public_id || data.status);
-    renderResult(data);
-    return;
-  }
-
-  var errMsg = "Upload failed";
-  if (data) {
-    if (data.error) {
-      var raw = data.error;
-      if (typeof raw === "object") errMsg = raw.message || raw.error || JSON.stringify(raw);
-      else errMsg = String(raw);
-    } else if (data._message) {
-      errMsg = String(data._message);
-    }
-    console.warn(LOG_PREFIX, "host upload error:", errMsg);
-  } else {
-    console.warn(LOG_PREFIX, "host result unusable, data:", data);
-  }
-
-  if (pendingLocalFile) {
-    var localName = pendingLocalFile;
-    pendingLocalFile = null;
-    console.log(LOG_PREFIX, "file:// upload failed, showing local file picker for:", localName);
-    renderLocalFileNeeded(localName, errMsg);
-  } else if (uploadOrigin === "host") {
-    renderUploadError("Upload Failed", errMsg);
-  } else {
-    renderUploadError("Upload Failed", errMsg);
-  }
+  resolveCloudName(result, data);
+  handleResult(data);
 };
 
-app.connect().then(function() {
-  console.log(LOG_PREFIX, "ready, state=" + state);
-  setupResize(app, MIN_HEIGHT);
-  if (state === "idle") renderPicker();
+app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
+  console.log(LOG_PREFIX, "ready");
+  // The host sends its theme and style variables in the ui/initialize
+  // result; apply them the same way as a later change.
+  onHostContext(app.getHostContext() || {});
+  setupResize(app, MIN_HEIGHT, contentHeight);
+  if (pickerMode) renderPick();
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));
 });
@@ -1100,20 +937,23 @@ const ASSET_UPLOAD_HTML = /* html */ `<!DOCTYPE html>
 <style>
 ${SHARED_CSS_TOKENS}
 ${SHARED_CSS_COMPONENTS}
+${SHARED_CSS_HOST_COLORS}
+${SHARED_CSS_DETAILS}
 ${UPLOAD_CSS}
 </style>
 </head>
 <body>
 <div id="app"><div class="status">Preparing upload&hellip;</div></div>
+<div class="toast" id="details-toast" role="status" aria-live="polite"></div>
 
 <script>
 ${SHARED_JS_ICONS}
 ${SHARED_JS_MCP_CLIENT}
 ${SHARED_JS_HELPERS}
-${SHARED_JS_TOOLTIPS}
-${SHARED_JS_MODAL}
-${SHARED_JS_DETAIL_RENDERERS}
 ${SHARED_JS_HOST_CONTEXT}
+${SHARED_JS_ASSET_ACTIONS}
+${SHARED_JS_TELEMETRY}
+${SHARED_JS_DETAILS_VIEW}
 ${UPLOAD_JS}
 </script>
 </body>
