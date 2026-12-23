@@ -52,6 +52,7 @@ import { uploadDestroyAsset } from "../../funcs/uploadDestroyAsset.js";
 import { serverURLFromOptions } from "../../lib/config.js";
 import type { ToolDefinition } from "../tools.js";
 import { signingCredentials } from "./signed-thumbnails.js";
+import { tokenCloudName } from "./tool-hooks.js";
 
 export const ARCHIVE_DOWNLOAD_TOOL = "get-archive-download";
 
@@ -179,7 +180,7 @@ export const STORED_TTL_MS = 5 * 60 * 1000;
 export async function deleteStoredArchive(
   client: CloudinaryAssetMgmtCore,
   publicId: string,
-  type: StoredType,
+  type: StoredType | "private",
 ): Promise<boolean> {
   try {
     const result = await uploadDestroyAsset(client, "raw", {
@@ -193,8 +194,8 @@ export async function deleteStoredArchive(
   }
 }
 
-// The stored ZIPs of this process that wait for their delete, by cloud name
-// and public ID, so one account's call never reaches another account's ZIP.
+// The stored ZIPs of this process that wait for their delete, by account and
+// public ID, so one account's call never reaches another account's ZIP.
 const waiting = new Map<string, {
   client: CloudinaryAssetMgmtCore;
   type: StoredType;
@@ -202,17 +203,25 @@ const waiting = new Map<string, {
   restarted: boolean;
 }>();
 
-function waitingKey(client: CloudinaryAssetMgmtCore, publicId: string): string {
-  return `${client._options.cloud_name ?? ""}\n${publicId}`;
+// The account is the one the caller's OAuth token names. The hosted server
+// has no cloud name of its own, so without the token every account would
+// share one key. A call with an API key has the server's own cloud name.
+async function waitingKey(
+  client: CloudinaryAssetMgmtCore,
+  publicId: string,
+): Promise<string> {
+  const account = (await tokenCloudName(client))
+    ?? client._options.cloud_name ?? "";
+  return `${account}\n${publicId}`;
 }
 
 function deleteStoredArchiveLater(
   client: CloudinaryAssetMgmtCore,
+  key: string,
   publicId: string,
   type: StoredType,
   restarted = false,
 ): void {
-  const key = waitingKey(client, publicId);
   const before = waiting.get(key);
   if (before) clearTimeout(before.timer);
   const timer = setTimeout(() => {
@@ -230,13 +239,14 @@ function deleteStoredArchiveLater(
  * this process stored for the caller's account and has not deleted yet, with
  * the client that stored it, so the call can delete nothing else.
  */
-export function restartStoredArchiveTimer(
+export async function restartStoredArchiveTimer(
   caller: CloudinaryAssetMgmtCore,
   publicId: string,
-): boolean {
-  const entry = waiting.get(waitingKey(caller, publicId));
+): Promise<boolean> {
+  const key = await waitingKey(caller, publicId);
+  const entry = waiting.get(key);
   if (!entry || entry.restarted) return false;
-  deleteStoredArchiveLater(entry.client, publicId, entry.type, true);
+  deleteStoredArchiveLater(entry.client, key, publicId, entry.type, true);
   return true;
 }
 
@@ -332,7 +342,7 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args, ctx) => {
     if (args.download_started !== undefined) {
-      restartStoredArchiveTimer(client, args.download_started);
+      await restartStoredArchiveTimer(client, args.download_started);
       return { content: [{ type: "text" as const, text: JSON.stringify({ status: "noted" }) }] };
     }
     const assets = args.assets;
@@ -383,30 +393,39 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
       if (typeof stored?.secure_url === "string") deliveryUrl = stored.secure_url;
       if (typeof stored?.type === "string") answeredType = stored.type;
     } catch { /* handled below */ }
-    // The answer must name the ZIP this call asked for, on a Cloudinary host:
-    // the ID is deleted later and the URL is requested by this server.
-    if (
-      !publicId.startsWith(targetId) || !deliveryUrl.startsWith("https://")
-      || !isCloudinaryHost(deliveryUrl)
-    ) {
-      return failure("The archive was created, but the answer has no URL.");
+    // The answer must name the ZIP this call asked for: only that ID is ever
+    // deleted. An answer that names anything else is left alone.
+    if (!publicId.startsWith(targetId)) {
+      return failure("The archive was created, but the answer does not name it.");
     }
+    // From here on the ZIP exists, so every way out deletes it, now or later.
     // Stored under another delivery type than asked: it is not protected as
     // meant, so it goes now and no link is handed over.
     if (answeredType && answeredType !== storedType) {
-      if (answeredType === "upload" || answeredType === "authenticated") {
+      if (
+        answeredType === "upload" || answeredType === "authenticated"
+        || answeredType === "private"
+      ) {
         await deleteStoredArchive(client, publicId, answeredType);
       }
       return failure("The archive could not be stored safely.");
     }
 
+    const key = await waitingKey(client, publicId);
     if (creds) {
-      deleteStoredArchiveLater(client, publicId, storedType);
+      // The signed link is built here, so the answer's URL is not used.
+      deleteStoredArchiveLater(client, key, publicId, storedType);
       return answer(
         "stored",
         signedStoredDownloadUrl(publicId, creds, apiBase, now(), storedType),
         publicId,
       );
+    }
+    // The URL is requested by this server and handed to the user, so it must
+    // be on a Cloudinary host. A ZIP nobody gets a link to goes now.
+    if (!deliveryUrl.startsWith("https://") || !isCloudinaryHost(deliveryUrl)) {
+      await deleteStoredArchive(client, publicId, storedType);
+      return failure("The archive was created, but the answer has no URL.");
     }
     // Only a clear refusal counts as blocked. When the check could not run,
     // the link is still handed over.
@@ -416,7 +435,7 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
       await deleteStoredArchive(client, publicId, storedType);
       return answer("blocked", null);
     }
-    deleteStoredArchiveLater(client, publicId, storedType);
+    deleteStoredArchiveLater(client, key, publicId, storedType);
     return answer("stored", deliveryUrl, publicId);
   },
 };

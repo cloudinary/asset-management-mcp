@@ -257,11 +257,11 @@ test("download_started restarts the wait of a ZIP once, for the account that sto
   const other = new CloudinaryAssetMgmtCore({ cloud_name: "another-shop", security: { oauth2: "test-token" } });
 
   // Another account can't reach it, and an ID this server did not store has no timer.
-  expect(restartStoredArchiveTimer(other, id)).toBe(false);
-  expect(restartStoredArchiveTimer(client, "spring-catalog/blue-ceramic-mug")).toBe(false);
+  expect(await restartStoredArchiveTimer(other, id)).toBe(false);
+  expect(await restartStoredArchiveTimer(client, "spring-catalog/blue-ceramic-mug")).toBe(false);
   // Once only: a ZIP can't be kept alive by repeating the call.
-  expect(restartStoredArchiveTimer(client, id)).toBe(true);
-  expect(restartStoredArchiveTimer(client, id)).toBe(false);
+  expect(await restartStoredArchiveTimer(client, id)).toBe(true);
+  expect(await restartStoredArchiveTimer(client, id)).toBe(false);
 
   const { requests, fetcher } = fakeClient({ secret: false });
   const realFetch = globalThis.fetch;
@@ -277,7 +277,7 @@ test("download_started restarts the wait of a ZIP once, for the account that sto
   expect(requests).toEqual([]);
 });
 
-test("an answer that names another asset or another host gives no link, and nothing of it is deleted or requested", async () => {
+test("an answer that names another asset gives no link, and nothing is deleted or requested", async () => {
   const answers = [
     { public_id: "spring-catalog/blue-ceramic-mug", secure_url: "https://res.cloudinary.com/example-shop/raw/upload/v1/x.zip" },
     { public_id: "mcp-gallery-archive-1.zip", secure_url: "https://res.cloudinary.com/example-shop/raw/upload/v1/x.zip" },
@@ -288,27 +288,73 @@ test("an answer that names another asset or another host gives no link, and noth
     expect(result._meta).toBeUndefined();
     expect(requests.map((r) => r.method)).toEqual(["POST"]);
   }
-  // The right ID on a host that is not Cloudinary's: this server does not request it.
+});
+
+test("the right ZIP with a URL this server can't use gives no link, is not requested, and is deleted at once", async () => {
   const { CloudinaryAssetMgmtCore } = await import("../../esm/core.js");
-  const requests: string[] = [];
+  for (const url of ["https://files.example.test/", ""]) {
+    const requests: { host: string; path: string; body: Record<string, unknown> }[] = [];
+    let stored = "";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const asked = JSON.parse(await req.clone().text());
+      requests.push({ host: new URL(req.url).hostname, path: new URL(req.url).pathname, body: asked });
+      if (new URL(req.url).pathname.endsWith("/raw/destroy")) {
+        return new Response(JSON.stringify({ result: "ok" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      stored = asked.target_public_id + ".zip";
+      return new Response(JSON.stringify({
+        public_id: stored, type: "upload",
+        ...(url ? { secure_url: url + stored } : {}),
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const client = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: "test-token" } });
+      const result = await tool$getArchiveDownload.tool(client, { assets: publicAssets }, {} as never);
+      expect(result.isError).toBe(true);
+      expect(result._meta).toBeUndefined();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(requests.map((r) => r.host)).toEqual(["api.cloudinary.com", "api.cloudinary.com"]);
+    expect(requests[1]!.path).toBe("/v1_1/example-shop/raw/destroy");
+    expect(requests[1]!.body).toMatchObject({ public_id: stored, type: "upload", invalidate: true });
+  }
+});
+
+test("a ZIP stored under a delivery type nobody asked for is deleted under that type", async () => {
+  const many = Array.from({ length: 400 }, (_, i) => ({
+    public_id: `spring-catalog/a-long-folder-name/product-photo-${i}`, resource_type: "image" as const, type: "upload",
+  }));
+  const { result, requests } = await callTool({ secret: true, storedAs: "private" }, many);
+  expect(result.isError).toBe(true);
+  expect(result._meta).toBeUndefined();
+  expect(requests.map((r) => new URL(r.url).pathname)).toEqual([
+    "/v1_1/example-shop/all/generate_archive", "/v1_1/example-shop/raw/destroy",
+  ]);
+  expect(JSON.parse(requests[1]!.body).type).toBe("private");
+});
+
+test("on the hosted server the wait of a ZIP belongs to the account in the caller's token", async () => {
+  const { CloudinaryAssetMgmtCore } = await import("../../esm/core.js");
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token = (cloud: string) => `${b64({ alg: "none" })}.${b64({ ext: { cloud_name: cloud } })}.signature`;
+  // The cloud name of a hosted call is whatever the caller sent, so a stranger can send the owner's.
+  // Only the token tells the two apart.
+  const owner = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: token("example-shop") } });
+  const stranger = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: token("another-shop") } });
+  const { fetcher } = fakeClient({ secret: false, zipStatus: 200 });
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const req = input instanceof Request ? input : new Request(input, init);
-    requests.push(new URL(req.url).hostname);
-    const asked = JSON.parse(await req.clone().text());
-    return new Response(JSON.stringify({
-      public_id: asked.target_public_id + ".zip", type: "upload",
-      secure_url: "https://files.example.test/" + asked.target_public_id + ".zip",
-    }), { status: 200, headers: { "content-type": "application/json" } });
-  }) as typeof fetch;
+  globalThis.fetch = fetcher as typeof fetch;
   try {
-    const client = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: "test-token" } });
-    const result = await tool$getArchiveDownload.tool(client, { assets: publicAssets }, {} as never);
-    expect(result.isError).toBe(true);
+    const result = await tool$getArchiveDownload.tool(owner, { assets: publicAssets }, {} as never);
+    const id = storedId(result);
+    expect(await restartStoredArchiveTimer(stranger, id)).toBe(false);
+    expect(await restartStoredArchiveTimer(owner, id)).toBe(true);
   } finally {
     globalThis.fetch = realFetch;
   }
-  expect(requests).toEqual(["api.cloudinary.com"]);
 });
 
 test("a ZIP stored under another delivery type than asked is deleted, and no link is handed over", async () => {
