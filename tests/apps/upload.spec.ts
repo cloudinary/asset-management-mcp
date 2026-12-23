@@ -862,6 +862,22 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     }
   });
 
+  // A host refuses an app's call to a tool marked for the model only.
+  test("every tool that can delete or overwrite is marked for the model only, and no other tool is", async () => {
+    const client = await connect({ capabilities: UI_CAPABILITY });
+    const { tools } = await client.listTools();
+    const visibility = (t: (typeof tools)[number]) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
+    const destructive = tools.filter((t) => t.annotations?.destructiveHint === true);
+    expect(destructive.map((t) => t.name)).toEqual(expect.arrayContaining(["delete-asset", "asset-rename", "asset-update", "delete-folder", "upload-asset"]));
+    for (const t of destructive) expect(visibility(t), t.name).toEqual(["model"]);
+    for (const t of tools.filter((t) => t.annotations?.destructiveHint !== true)) {
+      expect(visibility(t) ?? ["app"], t.name).toEqual(["app"]);
+    }
+    // upload-asset still opens its view.
+    const upload = tools.find((t) => t.name === "upload-asset")!;
+    expect((upload._meta as { ui: { resourceUri: string } }).ui.resourceUri).toContain("asset-upload");
+  });
+
   test("dynamic mode: execute_tool reaches no app-only tool", async () => {
     const client = await connect({ capabilities: UI_CAPABILITY, args: ["--mode", "dynamic"] });
     const list = await client.callTool({ name: "list_tools", arguments: {} });

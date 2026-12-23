@@ -139,6 +139,32 @@ export async function formatResult(
   return response.ok ? { content } : { content, isError: true };
 }
 
+/**
+ * The _meta a tool is listed with.
+ *
+ * A tool that can delete or overwrite is marked for the model only (MCP Apps
+ * 2026-01-26, _meta.ui.visibility): a host then refuses a call to it that
+ * comes from an app, so a view can never delete or change an asset behind
+ * the user's back. The apps call list, search and details tools and their
+ * own app-only tools, none of which is destructive.
+ */
+export function listedToolMeta(
+  tool: {
+    annotations: { destructiveHint: boolean };
+    _meta?: Record<string, unknown> | undefined;
+  },
+  enabledUris: readonly string[],
+): { _meta?: Record<string, unknown> } {
+  const meta = shouldForwardToolMeta(tool._meta, enabledUris)
+    ? tool._meta
+    : undefined;
+  if (!tool.annotations.destructiveHint || isAppOnlyTool(tool._meta)) {
+    return meta ? { _meta: meta } : {};
+  }
+  const ui = (meta?.["ui"] ?? {}) as Record<string, unknown>;
+  return { _meta: { ...meta, ui: { ...ui, visibility: ["model"] } } };
+}
+
 export function createRegisterTool(
   logger: ConsoleLogger,
   server: McpServer,
@@ -224,9 +250,7 @@ export function createRegisterTool(
           description: tool.description,
           inputSchema: withInputCompat(tool.name, mcpInputSchema(tool.args)),
           annotations: tool.annotations,
-          ...(shouldForwardToolMeta(tool._meta, enabledUris)
-            ? { _meta: tool._meta }
-            : {}),
+          ...listedToolMeta(tool, enabledUris),
         },
         async (args, ctx) => {
           const client = getSDK();
@@ -248,9 +272,7 @@ export function createRegisterTool(
         {
           description: tool.description,
           annotations: tool.annotations,
-          ...(shouldForwardToolMeta(tool._meta, enabledUris)
-            ? { _meta: tool._meta }
-            : {}),
+          ...listedToolMeta(tool, enabledUris),
         },
         async (ctx) => {
           return tool.tool(getSDK(), mcpServerContext(ctx));
