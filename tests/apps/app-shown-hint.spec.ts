@@ -152,7 +152,7 @@ test("the descriptions ask for one inviting sentence with a next step, early eno
   for (const name of ["generate-image", "generate-image-from-images", "transform-asset"]) {
     expect(description(name).slice(0, 1500), name).toContain("end with one short, inviting question that offers a next step");
   }
-  expect(description("upload-from-computer").slice(0, 1500)).toContain("offer one thing you can do with the files once they are uploaded");
+  expect(description("upload-from-computer").slice(0, 1500)).toContain("add in that sentence one thing you can do with the files once they are uploaded");
   // Only the gallery is a place to select in.
   for (const name of ["list-images", "list-videos", "list-files", "search-assets"]) {
     expect(description(name).slice(0, 2000), name).toContain("The user selects assets by clicking them in the view");
@@ -161,6 +161,38 @@ test("the descriptions ask for one inviting sentence with a next step, early eno
   // The tool's own text is still there, and other tools are untouched.
   expect(description("search-assets")).toContain("## Expression syntax");
   expect(description("list-tags")).not.toContain("next step");
+});
+
+test("with the apps turned off, nothing says that a result opens in a view", async () => {
+  const client = await connect(UI_CAPABILITY, ["--mcp-apps", "none"]);
+  const instructions = client.getInstructions() ?? "";
+  expect(instructions).not.toContain("Interactive views");
+  expect(instructions).not.toContain("Click one");
+  expect(instructions).toContain("- Next steps: ");
+  const { tools } = await client.listTools();
+  const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
+  for (const name of ["list-images", "list-videos", "list-files", "search-assets", "get-asset-details", "upload-asset"]) {
+    expect(description(name), name).not.toContain("interactive view");
+    expect(description(name), name).not.toContain("in the view");
+    expect(description(name), name).toContain("end with one short, inviting question that offers a next step");
+    expect(description(name), name).toContain("Wait for the user's answer before you act on the offer.");
+  }
+});
+
+test("in dynamic mode, where no result opens in a view, the instructions do not say one does", async () => {
+  const instructions = (await connect(UI_CAPABILITY, ["--mode", "dynamic"])).getInstructions() ?? "";
+  expect(instructions).not.toContain("Interactive views");
+  expect(instructions).not.toContain("Click one");
+});
+
+test("with one app on, only its tools are told about the view", async () => {
+  const client = await connect(UI_CAPABILITY, ["--mcp-apps", "asset-details"]);
+  const instructions = client.getInstructions() ?? "";
+  expect(instructions).toContain("on a host that supports MCP Apps, get-asset-details can show their result");
+  const { tools } = await client.listTools();
+  const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
+  expect(description("get-asset-details")).toContain("this result opens in one");
+  expect(description("list-images")).not.toContain("this result opens in one");
 });
 
 test("the server instructions ask for a next step and fit in Claude Code's 4,096 characters", async () => {

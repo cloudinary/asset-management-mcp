@@ -42,34 +42,56 @@ const galleryReply = (example: string, fallback: string) =>
   + " The user selects assets by clicking them in the view, and can then ask for a change in their own words. "
   + "The first time in a conversation, work that into the sentence lightly, as the example does; after that, leave it out and only make the offer.";
 
-const MEDIA = galleryReply(
+// A tool whose result an app shows has two wordings: one for a server that
+// offers the view, and a plain one for a server whose app is turned off
+// (--mcp-apps), where "it opens in a view" would be false.
+type Guidance = string | { view: string; plain: string };
+
+const gallery = (
+  example: string,
+  fallback: string,
+  plainExample: string,
+): Guidance => ({
+  view: galleryReply(example, `${fallback} the ones they pick`),
+  plain: reply(plainExample, `${fallback} them`),
+});
+
+const MEDIA = gallery(
   "Here are your latest images. Click one you like and tell me what you'd like to do with it, maybe a crop for Instagram?",
-  "to transform, tag or share the ones they pick",
+  "to transform, tag or share",
+  "Want me to crop one of them for Instagram?",
 );
-const ONE_ASSET = viewReply(
-  "Here it is. Want me to make a square version, or get you a link to share?",
-  "to transform it (images and videos only), tag it or share its link",
-);
+const ONE_ASSET_EXAMPLE =
+  "Here it is. Want me to make a square version, or get you a link to share?";
+const ONE_ASSET_FALLBACK =
+  "to transform it (images and videos only), tag it or share its link";
+const ONE_ASSET: Guidance = {
+  view: viewReply(ONE_ASSET_EXAMPLE, ONE_ASSET_FALLBACK),
+  plain: reply(ONE_ASSET_EXAMPLE, ONE_ASSET_FALLBACK),
+};
 const GENERATED = reply(
   "Want a version with a lighter background?",
   "to change something in the image or make another version",
 );
 
-const REPLY_GUIDANCE: ReadonlyMap<string, string> = new Map([
+const REPLY_GUIDANCE: ReadonlyMap<string, Guidance> = new Map<string, Guidance>([
   ["list-images", MEDIA],
-  ["list-videos", galleryReply(
+  ["list-videos", gallery(
     "Here are your latest videos. Click one and tell me what you'd like to do with it, maybe trim it to 10 seconds?",
-    "to transform, tag or share the ones they pick",
+    "to transform, tag or share",
+    "Want me to trim one of them to 10 seconds?",
   )],
   ["search-assets", MEDIA],
-  ["list-files", galleryReply(
+  ["list-files", gallery(
     "Here are your files. Click the ones you need and tell me what to do with them, maybe add a tag?",
-    "to tag or share the ones they pick",
+    "to tag or share",
+    "Want me to add a tag to some of them?",
   )],
   ["get-asset-details", ONE_ASSET],
   ["upload-asset", ONE_ASSET],
+  // Listed only when the upload app is on, so it has one wording.
   ["upload-from-computer",
-    "In the same sentence, offer one thing you can do with the files once they are uploaded, for example \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
+    "When you tell the user to choose the files, add in that sentence one thing you can do with the files once they are uploaded, for example \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
     + `${FOLLOW_THE_USER}. `
     + "When the upload ends, the view writes a short message for the user to send, saying that the files are up. Answer that message with the same offer in one sentence. "
     + WAIT],
@@ -90,8 +112,15 @@ function withGuidance(description: string, guidance: string): string {
     : `${description.slice(0, end)}\n\n${guidance}${description.slice(end)}`;
 }
 
-/** Adds the guidance to the descriptions that tools/list returns. */
-export function attachReplyGuidance(server: McpServer): void {
+/**
+ * Adds the guidance to the descriptions that tools/list returns. `viewTools`
+ * are the tools whose app this server offers: only they are told that the
+ * result opens in a view.
+ */
+export function attachReplyGuidance(
+  server: McpServer,
+  viewTools: ReadonlySet<string>,
+): void {
   server.server.use("tools/list", async (request, ctx, next) => {
     const result = await next(request, ctx);
     const tools = (result as { tools?: unknown }).tools;
@@ -99,10 +128,12 @@ export function attachReplyGuidance(server: McpServer): void {
     return {
       ...result,
       tools: tools.map((tool: { name: string; description?: string }) => {
-        const guidance = REPLY_GUIDANCE.get(tool.name);
-        return guidance
-          ? { ...tool, description: withGuidance(tool.description ?? "", guidance) }
-          : tool;
+        const found = REPLY_GUIDANCE.get(tool.name);
+        if (!found) return tool;
+        const guidance = typeof found === "string"
+          ? found
+          : viewTools.has(tool.name) ? found.view : found.plain;
+        return { ...tool, description: withGuidance(tool.description ?? "", guidance) };
       }),
     };
   });

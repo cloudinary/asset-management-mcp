@@ -39,10 +39,11 @@ export const UPLOAD_FROM_COMPUTER_TOOL = "upload-from-computer";
  */
 export const PICKER_MAX_FILE_MB = 100;
 
+// Facts only: what to tell the user is in the tool's description and in the
+// server instructions. A model can refuse an order it finds in a result.
 export const PICKER_OPEN_TEXT =
-  "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
-  + "Tell the user, in one short sentence, to choose or drop their files in that view. "
-  + "The view uploads the files itself: do not call upload-asset for them, and do not say that anything was uploaded.";
+  "A file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
+  + "The view uploads the files the user chooses there by itself, so upload-asset is not needed for them.";
 
 export const NO_PICKER_TEXT_LOCAL =
   "This client cannot show the file picker, so nothing was uploaded. "
@@ -55,9 +56,8 @@ export const NO_PICKER_TEXT_HOSTED =
 // For a client whose capabilities the server does not know: true whether or
 // not the view opens, and it says what to do in each case.
 const PICKER_IF_SHOWN =
-  "Note for the assistant: nothing has been uploaded yet. "
-  + "If a file picker view is shown in the chat, tell the user in one short sentence to choose their files there. "
-  + "The view uploads them itself: do not call upload-asset for them, and do not say that anything was uploaded. ";
+  "Nothing has been uploaded yet. "
+  + "If a file picker view is shown in the chat, it uploads the files the user chooses there by itself, so upload-asset is not needed for them. ";
 
 export const PICKER_UNKNOWN_TEXT_LOCAL = PICKER_IF_SHOWN
   + "If no view is shown, this client cannot show it: upload the file with upload-asset and pass its path as file:///absolute/path. "

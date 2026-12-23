@@ -780,7 +780,7 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
       const { isError, content } = await callPicker(client, { asset_folder: "spring-catalog", tags: ["chairs"] });
       expect(isError).toBe(false);
       expect(content).toHaveLength(1);
-      expect(content[0]!.text).toContain("a file picker is now open");
+      expect(content[0]!.text).toContain("A file picker is now open");
       expect(content[0]!.text).toContain("Nothing has been uploaded yet.");
       expect(content[0]!.text).not.toContain("already sees this result");
     });

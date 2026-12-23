@@ -551,7 +551,7 @@ export function mockToolCall(name, args, origin, options = {}) {
   if (name === "upload-asset") return mockUpload(args, origin);
   // The text a client with MCP Apps gets (PICKER_OPEN_TEXT on the server).
   if (name === PICKER_TOOL) {
-    return { content: [{ type: "text", text: "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat." }] };
+    return { content: [{ type: "text", text: "A file picker is now open in an interactive Cloudinary view in the chat." }] };
   }
   if (name === "get-asset-details") {
     const found = Object.values(DETAILS).find((a) => a.asset_id === args.asset_id);

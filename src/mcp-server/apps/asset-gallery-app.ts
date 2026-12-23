@@ -110,7 +110,6 @@ html.superseded body { display: none; }
   width: 26px; height: 26px; fill: none; stroke: currentColor;
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
-.thumb.link:hover { opacity: 0.9; }
 
 /* Selection checkbox */
 .card-check {
@@ -138,10 +137,6 @@ html.superseded body { display: none; }
   outline: 2px solid var(--cld-accent); outline-offset: 2px;
 }
 .playable:focus-visible { outline-offset: -4px; }
-.sr-only {
-  position: absolute; width: 1px; height: 1px; overflow: hidden;
-  clip: rect(0 0 0 0); white-space: nowrap;
-}
 .tool-btn {
   width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
@@ -289,17 +284,6 @@ html.superseded body { display: none; }
 .share-copy.btn-icon:hover, .share-copy.btn-icon:focus-visible { background: var(--app-bg); color: var(--app-text); }
 .share-copy.btn-icon svg.ic { width: 14px; height: 14px; }
 
-/* ── Skeleton loading ── */
-.skeleton {
-  background: linear-gradient(90deg, var(--app-sunken) 25%, var(--cld-bg4) 50%, var(--app-sunken) 75%);
-  background-size: 200% 100%; animation: shimmer 1.4s infinite;
-  border-radius: var(--cld-radius); aspect-ratio: 4/3;
-}
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
 /* ── Multi-select bar ── */
 /* Wrapper takes layout space ONLY when a selection is active. When idle
  * it's display:none so it contributes 0 to scrollHeight (no phantom
@@ -441,7 +425,6 @@ onHostContext = function(ctx) {
   if (ctx.displayMode) applyDisplayMode(ctx.displayMode);
 };
 
-IC.copy = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 IC.list = '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3.5" y1="6" x2="3.51" y2="6"/><line x1="3.5" y1="12" x2="3.51" y2="12"/><line x1="3.5" y1="18" x2="3.51" y2="18"/></svg>';
 IC.grid = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
@@ -688,9 +671,6 @@ function unwrapApiError(raw) {
   return msg;
 }
 
-// ── Send to chat ──
-// The message is text only and visible to the user. It carries each asset's
-// own delivery URL and details, never a thumbnail URL.
 // ── What the assistant reads about a selected asset ──
 // A name, a public ID and a URL are written by whoever uploaded the asset,
 // and the assistant reads them. So every value is cleaned first: control
@@ -718,13 +698,11 @@ function assetData(r) {
   return d;
 }
 
-var CONTEXT_DATA_NOTE = MODEL_DATA_NOTE;
-
-// The selection for the model context: a sentence, the note above, and the
+// The selection for the model context: a sentence, the data note, and the
 // assets as one JSON array.
 function buildSelectionContext(indices) {
   var n = indices.length;
-  var head = "The user selected " + (n === 1 ? "this asset" : "these " + n + " assets") + " in the Cloudinary gallery. " + CONTEXT_DATA_NOTE;
+  var head = "The user selected " + (n === 1 ? "this asset" : "these " + n + " assets") + " in the Cloudinary gallery. " + MODEL_DATA_NOTE;
   var list = [], size = head.length + 4;
   for (var k = 0; k < n && list.length < MAX_MESSAGE_ASSETS; k++) {
     var r = allResources[indices[k]];
@@ -740,6 +718,9 @@ function buildSelectionContext(indices) {
   return text;
 }
 
+// ── Send to chat ──
+// The message is text only and visible to the user. It carries each asset's
+// own delivery URL and details, never a thumbnail URL.
 // One asset in the visible "Send to chat" message: a list the user can read.
 function assetEntry(r, n) {
   var bits = [];
@@ -967,13 +948,6 @@ function playMedia(idx) {
   watcher.observe(document.body, { childList: true });
 }
 
-// ── Action menu ──
-// Only actions that run right away and change nothing: open, download, copy.
-// Edits, organizing and delete are not here: the user asks for them in the
-// conversation, with "Send to chat" to hand over the asset.
-// copyOnly is the selection bar's "Copy" button: the two URL choices, for
-// one asset or many. The bar has its own Download, and Open in Console is on
-// the card.
 // ── Keyboard and screen reader support ──
 // What a screen reader says for a card: the name, then the same details the
 // card shows.
@@ -1225,6 +1199,13 @@ function copyFromShare(btn) {
   });
 }
 
+// ── Action menu ──
+// Only actions that run right away and change nothing: open, download, copy.
+// Edits, organizing and delete are not here: the user asks for them in the
+// conversation, with "Send to chat" to hand over the asset.
+// copyOnly is the selection bar's "Copy" button: the two URL choices, for
+// one asset or many. The bar has its own Download, and Open in Console is on
+// the card.
 function menuGroups(indices, copyOnly) {
   // off greys the item: no asset it would act on has a link that works.
   function item(id, label, off) { return { id: id, label: label, off: !!off }; }
@@ -1365,7 +1346,6 @@ document.addEventListener("click", function(e) {
 // The host owns the full-screen control. The app only records the mode.
 function applyDisplayMode(mode) {
   displayMode = mode;
-  document.documentElement.setAttribute("data-display", mode);
 }
 
 // ── Grid or list ──
@@ -2008,6 +1988,11 @@ function showFirstPage(data) {
   singleView.closeMenu();
   render(); attachEvents();
   if (_restoring) restorePages();
+  // Every way a first page arrives (the host's result, Fetch Directly) takes
+  // part in the step-aside of an empty view, below.
+  noteFirstSeen(allResources.length === 0);
+  if (allResources.length) announceResults();
+  else if (_savedHidden) stepAside();
 }
 
 // ── An empty result that a later search replaced ──
@@ -2102,9 +2087,6 @@ app.ontoolresult = function(result) {
   if (data && data.resources) {
     console.log(LOG_PREFIX, "host result:", data.resources.length, "resources");
     showFirstPage(data);
-    noteFirstSeen(data.resources.length === 0);
-    if (data.resources.length) announceResults();
-    else if (_savedHidden) stepAside();
     return;
   }
 

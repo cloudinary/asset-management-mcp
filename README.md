@@ -262,7 +262,8 @@ The asset gallery, asset details and asset upload apps send anonymous usage even
 
 Each event holds:
 
-- the event type (`rendered`, `action`, `page_loaded`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`; when you open a section of the asset details screen, the section's name (`links`, `metadata`, `analysis`, `versions` or `json`)
+- the event type (`rendered`, `action`, `page_loaded`, `pages_restored`, `error`) and, for an action, its name from a fixed list such as `load_more` or `copy_url`; when you open a section of the asset details screen, the section's name (`links`, `analysis` or `versions`)
+- from the upload app: which screen opened (`screen`: the file picker or a result), whether the upload came from the picker (`flow`), the kind of file (`kind`: `image`, `video`, `audio` or `file`), a file size bucket (`size_bucket`: under 1 MB, 1 to 10 MB, above 10 MB, or over the 100 MB cap), how the files were added (`source`: browsed or dropped), whether Cloudinary queued the upload (`queued`), and for a failed upload a reason from a fixed list (`reason`). Never a file name
 - the app name, the tool that opened it, and the server version
 - the host (`claude`, `chatgpt`, `cursor`, `vscode`, `copilot`, `gemini`, `goose`, `mistral` or `other`), the theme and the display mode
 - your cloud name. A local server takes it from its settings. On a hosted server the app gets it from your sign-in or from your assets' delivery URLs, and keeps the last one in its browser storage for a later view that has none

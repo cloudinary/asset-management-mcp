@@ -15,7 +15,6 @@ export const SHARED_CSS_TOKENS = /* css */ `
   --cld-bg: #ffffff;
   --cld-bg2: #f9fafb;
   --cld-bg3: #f3f4f7;
-  --cld-bg4: #edeef3;
   --cld-text: #0a0c0f;
   --cld-text2: #333b4c;
   --cld-text3: #90a0b3;
@@ -29,12 +28,10 @@ export const SHARED_CSS_TOKENS = /* css */ `
   --cld-radius-lg: 16px;
   --cld-shadow-md: 0 4px 5px 0 rgba(0,0,0,0.2), 0 3px 14px 3px rgba(0,0,0,0.12), 0 8px 10px 1px rgba(0,0,0,0.14);
   --cld-shadow-lg: 0 24px 24px 0 rgba(0,0,0,0.3), 0 0 24px 0 rgba(0,0,0,0.22);
-  --cld-sp-xxs: 0.25rem;
   --cld-sp-xs: 0.5rem;
   --cld-sp-sm: 0.75rem;
   --cld-sp-md: 1rem;
   --cld-sp-lg: 1.25rem;
-  --cld-sp-xl: 2rem;
   --cld-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --cld-font-xxs: 0.75rem;
   --cld-font-xs: 0.875rem;
@@ -42,13 +39,12 @@ export const SHARED_CSS_TOKENS = /* css */ `
   --cld-chip-tag-fg: #3448c5;
 }
 
-[data-theme="dark"], .dark {
+[data-theme="dark"] {
   --cld-primary: #0D9AFF;
   --cld-primary-light: #51a3ff;
   --cld-bg: #1f242e;
   --cld-bg2: #14181e;
   --cld-bg3: #090c0f;
-  --cld-bg4: #000000;
   --cld-text: #ffffff;
   --cld-text2: #d1d6e0;
   --cld-text3: #90a0b3;
@@ -87,9 +83,6 @@ body {
 
 // ── CSS: Shared component styles ────────────────────────────────────
 export const SHARED_CSS_COMPONENTS = /* css */ `
-.link { cursor: pointer; }
-.link:hover { color: var(--cld-accent); text-decoration: underline; }
-
 /* Modal — positioned absolutely so it can be placed in the part of the
  * iframe that is currently visible in the host's viewport (since position:fixed
  * inside a tall iframe anchors to iframe-center, not the user's visible area). */
@@ -131,20 +124,10 @@ export const SHARED_CSS_COMPONENTS = /* css */ `
 }
 .modal-close:hover { background: var(--cld-border); }
 .modal-body { overflow-y: auto; padding: 0; }
-.modal-loading { text-align: center; padding: 48px 20px; color: var(--cld-text2); font-size: 13px; }
-.modal-loading .spinner {
-  display: inline-block; width: 24px; height: 24px;
-  border: 2.5px solid var(--cld-border); border-top-color: var(--cld-accent);
-  border-radius: 50%; animation: spin 0.6s linear infinite; margin-bottom: 10px;
-}
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* Error */
-.modal-error { text-align: center; padding: 32px 20px; color: var(--cld-text2); font-size: 13px; }
 
 /* Status / loading */
 .status { text-align: center; padding: 48px 16px; color: var(--cld-text2); font-size: 14px; }
-.status .icon { font-size: 32px; margin-bottom: 8px; }
 
 /* Fetch prompt */
 .prompt { text-align: center; padding: 48px 24px; color: var(--cld-text2); }
@@ -257,7 +240,6 @@ body {
 export const SHARED_JS_ICONS = /* js */ `
 var IC = {
   chevronRight:'<svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>',
-  chevronDown:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
   more:       '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>',
   lock:       '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   arrowDown:  '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>',
@@ -565,14 +547,6 @@ function ingestResult(params) {
     return { _parseError: true, _message: "JSON parse failed (length " + (raw || "").length + ")" };
   }
 }
-
-function renderModalError(title, detail) {
-  return '<div class="modal-error" style="padding:40px 20px;text-align:center;">'
-    + '<div style="font-size:28px;margin-bottom:8px;">\\u26A0\\uFE0F</div>'
-    + '<div style="font-weight:600;font-size:14px;color:var(--cld-text);margin-bottom:6px;">' + esc(title) + "</div>"
-    + '<div style="font-size:12px;color:var(--cld-text3);max-width:400px;margin:0 auto;">' + esc(detail) + "</div>"
-    + "</div>";
-}
 `;
 
 // ── JS: Modal system ────────────────────────────────────────────────
@@ -600,7 +574,6 @@ function positionModalInVisibleArea(overlay) {
       try {
         var entry = entries[0];
         var rect = entry.intersectionRect;
-        var rootRect = entry.rootBounds || entry.boundingClientRect;
         // intersectionRect.top is in viewport coords; visible band of the
         // document is from (probe.top + rect.top) to (probe.top + rect.bottom).
         var probeTop = entry.boundingClientRect.top; // viewport-relative
@@ -1167,7 +1140,7 @@ export const SHARED_CSS_DETAILS = /* css */ `
 [data-theme="dark"] { --app-link: var(--cld-primary-light); --app-on-accent: #06121f; }
 button { font: inherit; cursor: pointer; }
 a { color: var(--app-link); }
-button:focus-visible, a:focus-visible, .json:focus-visible {
+button:focus-visible, a:focus-visible {
   outline: 2px solid var(--cld-accent); outline-offset: 2px;
 }
 svg.ic {
@@ -1202,11 +1175,6 @@ svg.ic {
   background: var(--cld-accent); color: var(--app-on-accent);
 }
 .btn-primary:hover { background: var(--cld-primary-light); }
-.btn-icon {
-  width: 40px; padding: 0; border: 1px solid var(--app-border);
-  background: transparent; color: var(--app-text);
-}
-.btn-icon:hover, .btn-icon[aria-expanded="true"] { background: var(--app-sunken); }
 .btn-small {
   height: 32px; padding: 0 var(--cld-sp-sm); border-radius: var(--cld-radius);
   border: 1px solid var(--app-border); background: transparent;
@@ -1214,7 +1182,11 @@ svg.ic {
 }
 .btn-small:hover { background: var(--app-sunken); }
 /* A button that is only an icon; its title says what it does. */
-.btn-icon { display: flex; align-items: center; justify-content: center; width: 32px; padding: 0; flex: none; }
+.btn-icon {
+  display: flex; align-items: center; justify-content: center; width: 32px; padding: 0; flex: none;
+  border: 1px solid var(--app-border); background: transparent; color: var(--app-text);
+}
+.btn-icon:hover, .btn-icon[aria-expanded="true"] { background: var(--app-sunken); }
 .btn-icon svg.ic { width: 16px; height: 16px; }
 
 /* ── Preview and facts ── */

@@ -43,18 +43,16 @@ const REFUSAL_KNOWN = "This is a file on the user's computer. "
 const REFUSAL_UNKNOWN = "This is a file on the user's computer, which this server cannot read. "
   + "Call upload-from-computer, and if no file picker view appears, ask the user for a public HTTPS URL of the file. "
   + "Do not retry upload-asset with this path.";
-const PICKER_IF_SHOWN = "Note for the assistant: nothing has been uploaded yet. "
-  + "If a file picker view is shown in the chat, tell the user in one short sentence to choose their files there. "
-  + "The view uploads them itself: do not call upload-asset for them, and do not say that anything was uploaded. ";
+const PICKER_IF_SHOWN = "Nothing has been uploaded yet. "
+  + "If a file picker view is shown in the chat, it uploads the files the user chooses there by itself, so upload-asset is not needed for them. ";
 const PICKER_UNKNOWN_HOSTED = PICKER_IF_SHOWN
   + "If no view is shown, this client cannot show it, and this server cannot read files on the user's computer: "
   + "ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 const PICKER_UNKNOWN_LOCAL = PICKER_IF_SHOWN
   + "If no view is shown, this client cannot show it: upload the file with upload-asset and pass its path as file:///absolute/path. "
   + "Ask the user for the path if you do not have it.";
-const PICKER_OPEN = "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
-  + "Tell the user, in one short sentence, to choose or drop their files in that view. "
-  + "The view uploads the files itself: do not call upload-asset for them, and do not say that anything was uploaded.";
+const PICKER_OPEN = "A file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
+  + "The view uploads the files the user chooses there by itself, so upload-asset is not needed for them.";
 const NO_PICKER_HOSTED = "This client cannot show the file picker, and this server cannot read files on the user's computer, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 const HINT = "The user sees this result in an interactive Cloudinary view in the chat.";

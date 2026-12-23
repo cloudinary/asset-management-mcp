@@ -82,10 +82,18 @@ export function registerMCPExtensions(
     );
 
     // Tell the model when an app already shows a tool result to the user.
-    attachAppShownHint(server, appToolNames(enabledApps));
+    // The tools whose result really opens in a view: their app is on and the
+    // server lists them. --tool or the scopes can leave one out, and dynamic
+    // mode lists none (toolInputSchemaJson is undefined for those).
+    const viewTools = new Set(
+      [...appToolNames(enabledApps)].filter((name) =>
+        server.toolInputSchemaJson(name) !== undefined
+      ),
+    );
+    attachAppShownHint(server, viewTools);
 
     // Ask for one inviting sentence with a next step after a result.
-    attachReplyGuidance(server);
+    attachReplyGuidance(server, viewTools);
 
     // A file on the user's computer goes through upload-from-computer
     // whenever the server lists it. register.tool leaves it out when --tool,
@@ -96,7 +104,7 @@ export function registerMCPExtensions(
       server.toolInputSchemaJson(UPLOAD_FROM_COMPUTER_TOOL) !== undefined;
     attachInstructions(
       server,
-      buildInstructions({ uploadFromComputer: pickerListed }),
+      buildInstructions({ uploadFromComputer: pickerListed, viewTools }),
     );
     if (pickerListed) {
       attachLocalFileGuard(server);

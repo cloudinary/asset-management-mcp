@@ -125,7 +125,7 @@ var displayMode = "inline";
 // The tool that opened the app decides the mode: a file picker for
 // upload-from-computer, the result of the assistant's upload otherwise.
 var pickerMode = window.__MCP_TOOL_NAME__ === PICKER_TOOL;
-var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL, args: null };
+var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL };
 // The picker is on screen before its own tool result arrives, and on a hosted
 // server that result brings the cloud name. Its first events wait for it,
 // for this long at most.
@@ -205,7 +205,7 @@ function errorReason(raw) {
   if (/failed to read file/i.test(s)) return "file_unreadable";
   if (/invalid arguments|input validation/i.test(s)) return "invalid_arguments";
   if (/\\b413\\b|payload too large|request entity too large/i.test(s)) return "request_too_large";
-  if (/file size too large|too large/i.test(s)) return "too_large";
+  if (/too large/i.test(s)) return "too_large";
   if (isRateLimit(s, 0)) return "rate_limited";
   if (STALE_REQUEST.test(s)) return "stale_request";
   return "server_error";
@@ -806,10 +806,8 @@ function announceUploads() {
   });
 }
 
-var _lastSettled = 0;           // the item count at the last settle
 function allSettled() {
-  if (!items.length || items.length === _lastSettled) return;
-  _lastSettled = items.length;
+  if (!items.length) return;
   tellModel();
   announceUploads();
   // One file, uploaded: the details view, as for the assistant's own upload.
@@ -895,7 +893,6 @@ if (pickerMode) attachPickerEvents();
 app.ontoolinput = function(params) {
   var args = params && params.arguments;
   if (!args) return;
-  pendingCall.args = args;
   if (!pickerMode) return;
   pickerOptions = {
     asset_folder: typeof args.asset_folder === "string" ? args.asset_folder.trim() : "",

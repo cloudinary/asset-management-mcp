@@ -179,8 +179,10 @@ for (const hosted of [false, true]) {
       expect(text, label).toContain(`For a file on the user's computer, call ${PICKER_TOOL}`);
     }
 
-    // Every other line is still there, in the same order.
-    const keep = (text: string, drop: string) => text.split("\n").filter((l) => l !== drop && l !== "");
+    // Every other line is still there, in the same order. The reply guidance
+    // is left out: it is worded for a server with the view or without it.
+    const keep = (text: string, drop: string) => text.split("\n")
+      .filter((l) => l !== drop && l !== "" && !l.startsWith("Replying to the user:"));
     const rest = (text: string, lines: string[]) => {
       let at = 0;
       for (const line of lines) {
