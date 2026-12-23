@@ -9,7 +9,8 @@
  * (clientAppSupport in src/mcp-server/apps/ui-hint.ts). Then upload-asset
  * still refuses a file on the user's computer, which a hosted server can
  * never read, upload-from-computer answers with a text that is true whether
- * or not its view opens, and no "already shown" note is added.
+ * or not its view opens, and the note on a list or an asset says what to do in
+ * each case.
  *
  * Each test starts the built server: `serve` over HTTP with the variable a
  * hosted deployment sets, or `start` over stdio for local mode. The 2025-era
@@ -43,8 +44,10 @@ const REFUSAL_KNOWN = "This is a file on the user's computer. "
 const REFUSAL_UNKNOWN = "This is a file on the user's computer, which this server cannot read. "
   + "Call upload-from-computer, and if no file picker view appears, ask the user for a public HTTPS URL of the file. "
   + "Do not retry upload-asset with this path.";
+const AFTER_UPLOAD_OFFER = "In the same sentence, name one or two things you can do with the files once they are uploaded, chosen from what this user did or asked for in this conversation, or else transform, tag or share them. ";
 const PICKER_IF_SHOWN = "Note for the assistant: nothing has been uploaded yet. "
   + "If a file picker view is shown in the chat, tell the user in one short sentence to choose their files there. "
+  + AFTER_UPLOAD_OFFER
   + "The view uploads them itself: do not call upload-asset for them, and do not say that anything was uploaded. ";
 const PICKER_UNKNOWN_HOSTED = PICKER_IF_SHOWN
   + "If no view is shown, this client cannot show it, and this server cannot read files on the user's computer: "
@@ -54,10 +57,12 @@ const PICKER_UNKNOWN_LOCAL = PICKER_IF_SHOWN
   + "Ask the user for the path if you do not have it.";
 const PICKER_OPEN = "Note for the assistant: a file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
   + "Tell the user, in one short sentence, to choose or drop their files in that view. "
+  + AFTER_UPLOAD_OFFER
   + "The view uploads the files itself: do not call upload-asset for them, and do not say that anything was uploaded.";
 const NO_PICKER_HOSTED = "This client cannot show the file picker, and this server cannot read files on the user's computer, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 const HINT = /^Note for the assistant \(not part of the data\): the user already sees this result/;
+const MAYBE_HINT = /^Note for the assistant \(not part of the data\): if an interactive Cloudinary view in the chat shows this result, .*If no view is shown, present the result as usual\. Then ask one short question/;
 const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's computer";
 
 const LOCAL_REFERENCES = [
@@ -261,12 +266,15 @@ test.describe("Hosted server", () => {
       expect(texts(result)[0]).not.toContain("file://");
     });
 
-    test("list-images gets the data alone, without the note", async () => {
+    test("list-images gets the note for both kinds of client, and it claims no open view", async () => {
       const { cloud } = newCloud();
       const { call } = await legacyClient(cloud, UI_CAPABILITY);
       const result = await call("list-images", {});
       expect(result.isError === true).toBe(false);
-      expect(texts(result)).toEqual([API_REPLY]);
+      expect(result.content).toHaveLength(2);
+      expect(texts(result)[0]).toBe(API_REPLY);
+      expect(texts(result)[1]).toMatch(MAYBE_HINT);
+      expect(texts(result)[1]).not.toContain("already sees");
     });
   });
 
@@ -348,7 +356,10 @@ test("local mode, a request before initialize: upload-from-computer gives the lo
     const upload = await call("upload-asset", uploadArgs(`file://${photo}`));
     expect(upload.isError === true, texts(upload).join("\n")).toBe(false);
     expect(sent().map((r) => r.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
-    expect(texts(await call("list-images", {}))).toEqual([API_REPLY]);
+    const list = texts(await call("list-images", {}));
+    expect(list).toHaveLength(2);
+    expect(list[0]).toBe(API_REPLY);
+    expect(list[1]).toMatch(MAYBE_HINT);
   } finally {
     server.kill();
   }
