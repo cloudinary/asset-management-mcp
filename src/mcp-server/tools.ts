@@ -142,11 +142,14 @@ export async function formatResult(
 /**
  * The _meta a tool is listed with.
  *
- * A tool that can delete or overwrite is marked for the model only (MCP Apps
- * 2026-01-26, _meta.ui.visibility): a host then refuses a call to it that
- * comes from an app, so a view can never delete or change an asset behind
- * the user's back. The apps call list, search and details tools and their
- * own app-only tools, none of which is destructive.
+ * Every tool is marked for the model only (MCP Apps 2026-01-26,
+ * _meta.ui.visibility), except the ones an app calls: a host then refuses a
+ * call to it that comes from an app, so a view can never delete, change,
+ * publish or generate anything behind the user's back. An app calls the
+ * tool whose result it shows (it has a ui.resourceUri: the list, search and
+ * details tools) and its own app-only tools. A tool that can delete or
+ * overwrite is for the model only even when an app shows its result
+ * (upload-asset).
  */
 export function listedToolMeta(
   tool: {
@@ -158,7 +161,12 @@ export function listedToolMeta(
   const meta = shouldForwardToolMeta(tool._meta, enabledUris)
     ? tool._meta
     : undefined;
-  if (!tool.annotations.destructiveHint || isAppOnlyTool(tool._meta)) {
+  const shownByApp = typeof (tool._meta?.["ui"] as { resourceUri?: unknown }
+    | undefined)?.resourceUri === "string";
+  if (
+    isAppOnlyTool(tool._meta)
+    || (shownByApp && !tool.annotations.destructiveHint)
+  ) {
     return meta ? { _meta: meta } : {};
   }
   const ui = (meta?.["ui"] ?? {}) as Record<string, unknown>;

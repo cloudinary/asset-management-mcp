@@ -25,14 +25,18 @@
  * A stored ZIP is a copy of its assets, so it must not be easier to reach
  * than they are:
  * - Its name ends in a random UUID, so its delivery URL can't be guessed.
- * - A selection with a restricted asset (authenticated or private) is stored
- *   as an authenticated ZIP, which only a signed link downloads. Without the
- *   secret (case 3) there is no such link, so the answer is "restricted" and
+ * - With the secret (case 2) it is always stored as an authenticated ZIP,
+ *   which only a signed link downloads. That also covers an asset of the
+ *   upload type whose access is restricted in a way this tool can't see.
+ * - Without the secret (case 3) there is no signed link, so a selection with
+ *   an authenticated or private asset gets the answer "restricted" and
  *   nothing is stored.
+ * - Its public ID travels in _meta, like the link, never in the content: with
+ *   the cloud name it is the ZIP's delivery URL.
  * - It is deleted: at once when the account refuses to deliver it, else five
  *   minutes after the app says the link was opened (download_started), which
- *   starts the wait again. A ZIP whose link is never opened goes five minutes
- *   after it was made. The
+ *   starts the wait again, once. A ZIP whose link is never opened goes five
+ *   minutes after it was made. The
  *   delete is a timer in this process, so a ZIP outlives a server that stops
  *   before then.
  *
@@ -53,6 +57,8 @@ export const ARCHIVE_DOWNLOAD_TOOL = "get-archive-download";
 
 /** Where the link is in the tool result's _meta. */
 export const ARCHIVE_URL_META_KEY = "cloudinary/archiveUrl";
+/** Where the public ID of a stored ZIP is in the tool result's _meta. */
+export const ARCHIVE_ID_META_KEY = "cloudinary/archiveId";
 
 // The API's limit of assets in one archive.
 const MAX_ASSETS = 1000;
@@ -187,39 +193,61 @@ export async function deleteStoredArchive(
   }
 }
 
-// The stored ZIPs of this process that wait for their delete, by public ID.
+// The stored ZIPs of this process that wait for their delete, by cloud name
+// and public ID, so one account's call never reaches another account's ZIP.
 const waiting = new Map<string, {
   client: CloudinaryAssetMgmtCore;
   type: StoredType;
   timer: ReturnType<typeof setTimeout>;
+  restarted: boolean;
 }>();
+
+function waitingKey(client: CloudinaryAssetMgmtCore, publicId: string): string {
+  return `${client._options.cloud_name ?? ""}\n${publicId}`;
+}
 
 function deleteStoredArchiveLater(
   client: CloudinaryAssetMgmtCore,
   publicId: string,
   type: StoredType,
+  restarted = false,
 ): void {
-  const before = waiting.get(publicId);
+  const key = waitingKey(client, publicId);
+  const before = waiting.get(key);
   if (before) clearTimeout(before.timer);
   const timer = setTimeout(() => {
-    waiting.delete(publicId);
+    waiting.delete(key);
     void deleteStoredArchive(client, publicId, type);
   }, STORED_TTL_MS);
   // unref: a pending delete never keeps the server running.
   timer.unref();
-  waiting.set(publicId, { client, type, timer });
+  waiting.set(key, { client, type, timer, restarted });
 }
 
 /**
  * The download of a stored ZIP has started: its delete waits the full time
- * again. It acts only on a ZIP this process stored and has not deleted yet,
- * with the client that stored it, so the call can delete nothing else.
+ * again, once, so a ZIP lives ten minutes at most. It acts only on a ZIP
+ * this process stored for the caller's account and has not deleted yet, with
+ * the client that stored it, so the call can delete nothing else.
  */
-export function restartStoredArchiveTimer(publicId: string): boolean {
-  const entry = waiting.get(publicId);
-  if (!entry) return false;
-  deleteStoredArchiveLater(entry.client, publicId, entry.type);
+export function restartStoredArchiveTimer(
+  caller: CloudinaryAssetMgmtCore,
+  publicId: string,
+): boolean {
+  const entry = waiting.get(waitingKey(caller, publicId));
+  if (!entry || entry.restarted) return false;
+  deleteStoredArchiveLater(entry.client, publicId, entry.type, true);
   return true;
+}
+
+// The host a stored ZIP is delivered from.
+function isCloudinaryHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "cloudinary.com" || host.endsWith(".cloudinary.com");
+  } catch {
+    return false;
+  }
 }
 
 /** An asset whose delivery needs a signature or a token. */
@@ -254,19 +282,20 @@ async function isDelivered(
 
 type ArchiveStatus = "download" | "stored" | "blocked" | "restricted";
 
-// The content is all the model could ever see: no link in it.
+// The content is all the model could ever see: no link in it, and no public
+// ID of a stored ZIP.
 function answer(
   status: ArchiveStatus,
   url: string | null,
   storedPublicId?: string,
 ) {
-  const body = {
-    status,
-    ...(storedPublicId ? { stored_public_id: storedPublicId } : {}),
+  const meta = {
+    ...(url ? { [ARCHIVE_URL_META_KEY]: url } : {}),
+    ...(storedPublicId ? { [ARCHIVE_ID_META_KEY]: storedPublicId } : {}),
   };
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(body) }],
-    ...(url ? { _meta: { [ARCHIVE_URL_META_KEY]: url } } : {}),
+    content: [{ type: "text" as const, text: JSON.stringify({ status }) }],
+    ...(Object.keys(meta).length ? { _meta: meta } : {}),
   };
 }
 
@@ -279,7 +308,7 @@ const archiveArgs = {
     "Assets as the list or search result returned them",
   ),
   download_started: z.string().max(200).optional().describe(
-    "The stored_public_id of an earlier answer, sent alone when its link was opened",
+    "The archive ID of an earlier answer, sent alone when its link was opened",
   ),
 };
 
@@ -303,7 +332,7 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args, ctx) => {
     if (args.download_started !== undefined) {
-      restartStoredArchiveTimer(args.download_started);
+      restartStoredArchiveTimer(client, args.download_started);
       return { content: [{ type: "text" as const, text: JSON.stringify({ status: "noted" }) }] };
     }
     const assets = args.assets;
@@ -329,12 +358,14 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     // Without the secret a stored ZIP is reached by its delivery URL alone,
     // which would hand out restricted assets unsigned.
     if (restricted && !creds) return answer("restricted", null);
-    const storedType: StoredType = restricted ? "authenticated" : "upload";
+    // With the secret the ZIP is always behind a signed link.
+    const storedType: StoredType = creds ? "authenticated" : "upload";
+    const targetId = STORED_PREFIX + randomUUID();
 
     const [result] = await assetsGenerateArchive(client, "all", {
       mode: "create",
       target_format: "zip",
-      target_public_id: STORED_PREFIX + randomUUID(),
+      target_public_id: targetId,
       type: storedType,
       fully_qualified_public_ids: fullyQualifiedIds(assets),
     }, { fetchOptions: { signal: ctx.signal } }).$inspect();
@@ -345,13 +376,28 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
 
     let publicId = "";
     let deliveryUrl = "";
+    let answeredType = "";
     try {
       const stored = JSON.parse(text);
       if (typeof stored?.public_id === "string") publicId = stored.public_id;
       if (typeof stored?.secure_url === "string") deliveryUrl = stored.secure_url;
+      if (typeof stored?.type === "string") answeredType = stored.type;
     } catch { /* handled below */ }
-    if (!publicId || !deliveryUrl.startsWith("https://")) {
+    // The answer must name the ZIP this call asked for, on a Cloudinary host:
+    // the ID is deleted later and the URL is requested by this server.
+    if (
+      !publicId.startsWith(targetId) || !deliveryUrl.startsWith("https://")
+      || !isCloudinaryHost(deliveryUrl)
+    ) {
       return failure("The archive was created, but the answer has no URL.");
+    }
+    // Stored under another delivery type than asked: it is not protected as
+    // meant, so it goes now and no link is handed over.
+    if (answeredType && answeredType !== storedType) {
+      if (answeredType === "upload" || answeredType === "authenticated") {
+        await deleteStoredArchive(client, publicId, answeredType);
+      }
+      return failure("The archive could not be stored safely.");
     }
 
     if (creds) {

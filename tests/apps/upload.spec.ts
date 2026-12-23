@@ -863,15 +863,21 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
   });
 
   // A host refuses an app's call to a tool marked for the model only.
-  test("every tool that can delete or overwrite is marked for the model only, and no other tool is", async () => {
+  test("every tool is marked for the model only, except the ones an app calls", async () => {
     const client = await connect({ capabilities: UI_CAPABILITY });
     const { tools } = await client.listTools();
     const visibility = (t: (typeof tools)[number]) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
     const destructive = tools.filter((t) => t.annotations?.destructiveHint === true);
     expect(destructive.map((t) => t.name)).toEqual(expect.arrayContaining(["delete-asset", "asset-rename", "asset-update", "delete-folder", "upload-asset"]));
     for (const t of destructive) expect(visibility(t), t.name).toEqual(["model"]);
-    for (const t of tools.filter((t) => t.annotations?.destructiveHint !== true)) {
-      expect(visibility(t) ?? ["app"], t.name).toEqual(["app"]);
+    // So is every other tool, except the ones an app calls: the tools whose
+    // result an app shows, and the app-only tools.
+    const open = tools.filter((t) => visibility(t) === undefined).map((t) => t.name).sort();
+    expect(open).toEqual(["get-asset-details", "list-files", "list-images", "list-videos", "search-assets", "upload-from-computer"]);
+    const appOnly = tools.filter((t) => String(visibility(t)) === "app").map((t) => t.name).sort();
+    expect(appOnly).toEqual(["get-archive-download", "get-signed-thumbnails", "sign-upload"]);
+    for (const name of ["generate-archive", "generate-image", "publish-collection", "move-folder"]) {
+      expect(visibility(tools.find((t) => t.name === name)!), name).toEqual(["model"]);
     }
     // upload-asset still opens its view.
     const upload = tools.find((t) => t.name === "upload-asset")!;
@@ -904,6 +910,19 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     expect(urls[0]).toMatch(/\/image\/authenticated\/s--[\w-]{8}--\/.+\.png$/);
     expect(urls[1]).toBeNull();
     expect(urls[2]).toBeNull();
+
+    // An extension inside the public ID, or no format at all, gets past that
+    // check. So every signed image is a fixed still format, never f_auto: the
+    // same path under /video/ is one frame at most.
+    const sneaky = await client.callTool({ name: SIGN_TOOL, arguments: { assets: [
+      { ...asset, public_id: "spring-catalog/walnut-chair-spin.mp4", resource_type: "image" },
+      { ...asset, resource_type: "image" },
+      { ...asset, resource_type: "image", format: "gif" },
+      { ...asset, resource_type: "image", format: "pdf" },
+    ] } });
+    const stills: string[] = JSON.parse((sneaky.content as { text: string }[])[0]!.text).urls;
+    expect(stills.map((u) => /,(f_\w+),q_auto\/v/.exec(u)?.[1])).toEqual(["f_jpg", "f_jpg", "f_png", "f_jpg"]);
+    expect(stills.join()).not.toContain("f_auto");
     // A video is signed as a single frame (so_auto, f_jpg), never as a video.
     expect(urls[3]).toMatch(/\/video\/authenticated\/s--[\w-]{8}--\/.*so_auto,f_jpg/);
   });

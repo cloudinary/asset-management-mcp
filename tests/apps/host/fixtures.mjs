@@ -517,9 +517,9 @@ export const ARCHIVE_FAILS_BY = `${CATALOG_TAG}/store-jingle`;
 
 function mockArchiveDownload(args) {
   const ids = (args.assets || []).map((a) => a.public_id);
-  const answer = (body, url) => ({
+  const answer = (body, url, storedId) => ({
     content: [{ type: "text", text: JSON.stringify(body) }],
-    ...(url ? { _meta: { [ARCHIVE_URL_KEY]: url } } : {}),
+    ...(url ? { _meta: { [ARCHIVE_URL_KEY]: url, ...(storedId ? { "cloudinary/archiveId": storedId } : {}) } } : {}),
   });
   if (args.download_started) return answer({ status: "noted" });
   if (ids.includes(ARCHIVE_FAILS_BY)) {
@@ -528,8 +528,9 @@ function mockArchiveDownload(args) {
   if (ids.includes(ARCHIVE_BLOCKED_BY)) return answer({ status: "blocked" });
   if (ids.includes(ARCHIVE_STORED_BY)) {
     return answer(
-      { status: "stored", stored_public_id: ARCHIVE_STORED_ID },
+      { status: "stored" },
       `https://res.cloudinary.com/${CLOUD}/raw/upload/v1767225600/${ARCHIVE_STORED_ID}`,
+      ARCHIVE_STORED_ID,
     );
   }
   return answer({ status: "download" }, ARCHIVE_SIGNED_URL);

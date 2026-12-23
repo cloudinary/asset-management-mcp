@@ -612,6 +612,7 @@ function downloadOne(idx, skipped) {
 // clipboard or sent to the chat.
 var ARCHIVE_TOOL = "get-archive-download";
 var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
+var ARCHIVE_ID_KEY = "cloudinary/archiveId";
 var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download again.";
 
 async function downloadAssets(indices, skipped) {
@@ -661,8 +662,9 @@ async function downloadAssets(indices, skipped) {
       return;
     }
     // A stored ZIP is deleted a few minutes after its download starts: say it has.
-    if (data.stored_public_id) {
-      app.callServerTool({ name: ARCHIVE_TOOL, arguments: { download_started: String(data.stored_public_id) } }, { timeout: RPC_TIMEOUT_MS })
+    var storedId = res && res._meta && res._meta[ARCHIVE_ID_KEY];
+    if (typeof storedId === "string" && storedId) {
+      app.callServerTool({ name: ARCHIVE_TOOL, arguments: { download_started: storedId } }, { timeout: RPC_TIMEOUT_MS })
         .catch(function() {});
     }
     var msg = "Downloading " + picks.length + " assets as a ZIP";

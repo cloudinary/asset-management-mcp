@@ -80,9 +80,25 @@ function encodePublicId(publicId: string): string {
     );
 }
 
+// Formats that can be transparent: their still is a PNG, the rest a JPEG.
+const ALPHA_FORMATS: ReadonlySet<string> = new Set([
+  "png", "gif", "webp", "avif", "svg", "ico", "tiff", "tif", "psd", "ai", "eps",
+]);
+
 /**
- * The transformation of the gallery card thumbnail. Keep it in step with
- * thumbUrl in app-shared.ts.
+ * The delivery format of a signed image: always a fixed still format, never
+ * f_auto. A signature covers the path after it, not the resource type before
+ * it, so the same signed path also works under /video/. With f_auto that
+ * could deliver a whole video; with f_jpg or f_png it is one frame at most,
+ * whatever the public ID and the extension say.
+ */
+function stillFormat(format: string): string {
+  return ALPHA_FORMATS.has(format) ? "f_png" : "f_jpg";
+}
+
+/**
+ * The transformation of the gallery card thumbnail: thumbUrl in app-shared.ts
+ * with a fixed still format in place of f_auto.
  */
 function thumbnailTransformation(asset: ThumbAsset, format: string): string | null {
   const size = `w_${THUMB_W},h_${THUMB_H}`;
@@ -90,15 +106,15 @@ function thumbnailTransformation(asset: ThumbAsset, format: string): string | nu
     return `c_scale,${size}/fl_waveform,b_transparent,co_rgb:3448c5`;
   }
   if (asset.resource_type === "video") return `c_fill,g_auto,${size},so_auto,f_jpg,q_auto`;
-  if (asset.resource_type === "image" && format === "pdf") return `c_fill,${size},pg_1,f_auto,q_auto`;
-  if (asset.resource_type === "image") return `c_fill,g_auto,${size},f_auto,q_auto`;
+  if (asset.resource_type === "image" && format === "pdf") return `c_fill,${size},pg_1,f_jpg,q_auto`;
+  if (asset.resource_type === "image") return `c_fill,g_auto,${size},${stillFormat(format)},q_auto`;
   return null;
 }
 
 /**
  * The transformation of the details view's preview: the whole asset within
- * a fixed box, never cropped. Keep it in step with previewUrl in
- * SHARED_JS_DETAILS_VIEW (app-shared.ts).
+ * a fixed box, never cropped: previewUrl in SHARED_JS_DETAILS_VIEW
+ * (app-shared.ts) with a fixed still format in place of f_auto.
  */
 function previewTransformation(asset: ThumbAsset, format: string): string | null {
   const limit = `c_limit,w_${PREVIEW_MAX},h_${PREVIEW_MAX}`;
@@ -106,8 +122,8 @@ function previewTransformation(asset: ThumbAsset, format: string): string | null
     return `c_scale,w_${WAVEFORM_W},h_${WAVEFORM_H}/fl_waveform,b_transparent,co_rgb:3448c5`;
   }
   if (asset.resource_type === "video") return `${limit},so_auto,f_jpg,q_auto`;
-  if (asset.resource_type === "image" && format === "pdf") return `${limit},pg_1,f_auto,q_auto`;
-  if (asset.resource_type === "image") return `${limit},f_auto,q_auto`;
+  if (asset.resource_type === "image" && format === "pdf") return `${limit},pg_1,f_jpg,q_auto`;
+  if (asset.resource_type === "image") return `${limit},${stillFormat(format)},q_auto`;
   return null;
 }
 
