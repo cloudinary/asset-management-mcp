@@ -15,9 +15,12 @@
  * app reads both answers with one code path. This one is registered only in
  * local mode (server.extensions.ts).
  *
- * A signature covers exactly the parameters it signs and is valid for one
- * hour from its timestamp
- * (https://cloudinary.com/documentation/authentication_signatures).
+ * A signature covers the parameters it signs, not the endpoint, and is valid
+ * for one hour from its timestamp
+ * (https://cloudinary.com/documentation/authentication_signatures). So the
+ * tool signs only parameters that mean nothing outside an upload: never
+ * public_id, which with the timestamp alone is also a valid request to
+ * delete that asset or to download it.
  */
 
 import { z } from "zod";
@@ -46,19 +49,18 @@ const DEFAULT_API_HOST = "api.cloudinary.com";
 // The picker signs one file per call; this leaves room for a whole pick.
 const MAX_UPLOADS = 20;
 
-// The parameters the picker uses, and a few more that are safe to sign.
-// Strict: file, resource_type, api_key and signature are refused. The file
-// goes in the upload itself, resource_type is part of the upload URL, and the
-// other two are added by this tool.
+// The parameters the picker uses, and no others.
+// Strict: anything else is refused. public_id and overwrite are left out on
+// purpose (see above; the picker names an asset by its file name and never
+// replaces one). file goes in the upload itself, resource_type is part of the
+// upload URL, and api_key and signature are added by this tool.
 const uploadSchema = z.strictObject({
-  public_id: z.string().min(1).optional(),
   asset_folder: z.string().optional(),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
   use_filename: z.boolean().optional(),
   unique_filename: z.boolean().optional(),
   display_name: z.string().optional(),
   filename_override: z.string().optional(),
-  overwrite: z.boolean().optional(),
 });
 
 type SignableUpload = z.infer<typeof uploadSchema>;

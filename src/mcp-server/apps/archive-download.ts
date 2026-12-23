@@ -75,11 +75,17 @@ export function fullyQualifiedIds(assets: ArchiveAsset[]): string[] {
  * https://cloudinary.com/documentation/authentication_signatures: the
  * parameters sorted by name and joined as name=value with &, a list joined
  * with commas, then the API secret, hashed with SHA-1 (the SDK default).
+ *
+ * An & inside a value is signed as %26, as the SDKs' current signature
+ * version does. Signed raw, a value such as "x&type=private" would read as
+ * a second parameter, and its signature would also be valid for a request
+ * that sends that parameter.
  */
 export function apiSignature(params: Params, apiSecret: string): string {
   const toSign = Object.keys(params).sort().map((k) => {
     const v = params[k];
-    return `${k}=${Array.isArray(v) ? v.join(",") : v}`;
+    const text = Array.isArray(v) ? v.join(",") : String(v);
+    return `${k}=${text.replace(/&/g, "%26")}`;
   }).join("&");
   return createHash("sha1").update(toSign + apiSecret).digest("hex");
 }

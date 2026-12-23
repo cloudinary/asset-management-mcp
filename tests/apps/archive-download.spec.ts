@@ -30,6 +30,9 @@ test("signs API parameters the documented way", () => {
   // A list is signed joined with commas.
   expect(apiSignature({ ids: ["a", "b"], mode: "download" }, "s"))
     .toBe(createHash("sha1").update("ids=a,b&mode=downloads").digest("hex"));
+  // An & inside a value is signed as %26, so it can't pass as another parameter.
+  expect(apiSignature({ ids: ["a&type=private", "b"], mode: "download" }, "s"))
+    .toBe(createHash("sha1").update("ids=a%26type=private,b&mode=downloads").digest("hex"));
 });
 
 test("the download link builds the ZIP on request, stores nothing and expires", () => {
