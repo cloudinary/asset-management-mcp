@@ -47,6 +47,13 @@ const assetSchema = z.object({
 
 type ThumbAsset = z.infer<typeof assetSchema>;
 
+// File extensions Cloudinary delivers as video or audio.
+const MEDIA_FORMATS: ReadonlySet<string> = new Set([
+  "3g2", "3gp", "avi", "flv", "m2ts", "m3u8", "m4v", "mkv", "mov", "mp4",
+  "mpd", "mpeg", "mpg", "mts", "mxf", "ogv", "ts", "webm", "wmv",
+  "aac", "aiff", "amr", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma",
+]);
+
 /**
  * A delivery URL signature, as documented in
  * https://cloudinary.com/documentation/delivery_url_signatures: the URL part
@@ -115,6 +122,11 @@ function signedPath(asset: ThumbAsset, variant: SignVariant): string | null {
   // carries a version, so an asset without one is not signed.
   if (asset.version == null) return null;
   const format = (asset.format ?? "").toLowerCase();
+  // A signature covers the path after it, not the resource type before it.
+  // An "image" with a video or audio extension would be signed with the
+  // image transformation, and that signature also opens the same path under
+  // /video/: the whole video, not a frame of it. So it is not signed.
+  if (asset.resource_type === "image" && MEDIA_FORMATS.has(format)) return null;
   const tx = variant === "preview"
     ? previewTransformation(asset, format)
     : thumbnailTransformation(asset, format);

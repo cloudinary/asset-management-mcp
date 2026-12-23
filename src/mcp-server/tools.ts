@@ -13,6 +13,7 @@ import {
   withCloudName,
   withViewId,
 } from "./apps/tool-hooks.js";
+import { isAppOnlyTool } from "./apps/app-only-guard.js";
 import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
 import { normalizeArgs, withInputCompat } from "./input-compat.js";
@@ -200,6 +201,12 @@ export function createRegisterTool(
       ) {
         return;
       }
+    }
+
+    // In dynamic mode every tool is reached through execute_tool, which the
+    // model calls. A tool that only an app may call is left out of it.
+    if (dynamic && isAppOnlyTool(tool._meta)) {
+      return;
     }
 
     toolMap.set(tool.name, tool as ToolDefinition<z.ZodRawShape | undefined>);

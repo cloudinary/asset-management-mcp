@@ -31,8 +31,11 @@ export function appUriPrefix(app: McpApp): string {
  * `window.__MCP_TOOL_NAME__` regardless of whether the host forwards _meta.
  */
 export function injectToolName(html: string, toolName?: string): string {
-  if (!toolName) return html;
+  // A tool name is letters, digits, - and _. Anything else is not written
+  // into the page.
+  if (!toolName || !/^[A-Za-z0-9_-]{1,64}$/.test(toolName)) return html;
   const inject =
     `<script>window.__MCP_TOOL_NAME__=${JSON.stringify(toolName)};</script>`;
-  return html.replace("</head>", `${inject}</head>`);
+  // A function, so that $ in the text is never read as a pattern.
+  return html.replace("</head>", () => `${inject}</head>`);
 }

@@ -9,11 +9,18 @@ import { formatResult } from "./tools.js";
 import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
-import { tool$getArchiveDownload } from "./apps/archive-download.js";
+import { attachAppOnlyGuard } from "./apps/app-only-guard.js";
+import {
+  ARCHIVE_DOWNLOAD_TOOL,
+  tool$getArchiveDownload,
+} from "./apps/archive-download.js";
 import { appToolNames, registerAppResources } from "./apps/extensions.js";
 import { attachAppShownHint } from "./apps/ui-hint.js";
-import { tool$getSignedThumbnails } from "./apps/signed-thumbnails.js";
-import { tool$signUpload } from "./apps/sign-upload.js";
+import {
+  SIGNED_THUMBNAILS_TOOL,
+  tool$getSignedThumbnails,
+} from "./apps/signed-thumbnails.js";
+import { SIGN_UPLOAD_TOOL, tool$signUpload } from "./apps/sign-upload.js";
 import { attachLocalFileGuard } from "./apps/local-file-guard.js";
 import {
   tool$uploadFromComputer,
@@ -66,6 +73,13 @@ export function registerMCPExtensions(
   }
 
   if (server) {
+    // A client that shows no app gets no app-only tool: there the model
+    // would be the one to call it.
+    attachAppOnlyGuard(
+      server,
+      new Set([SIGNED_THUMBNAILS_TOOL, ARCHIVE_DOWNLOAD_TOOL, SIGN_UPLOAD_TOOL]),
+    );
+
     // Tell the model when an app already shows a tool result to the user.
     attachAppShownHint(server, appToolNames(enabledApps));
 

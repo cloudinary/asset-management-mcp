@@ -759,17 +759,18 @@ function uploadNext() {
     });
 }
 
-// Tells the model what was uploaded: names and links only.
+// Tells the model what was uploaded: names and links only, as cleaned data
+// (a file name is written by whoever made the file).
 function tellModel() {
   if (!(app.getHostCapabilities() || {}).updateModelContext) return;
   var done = items.filter(function(i) { return i.state === "done" && i.result; });
   if (!done.length) return;
-  var lines = done.slice(-MAX_FILES_PER_PICK).map(function(i) {
-    return "- " + (i.result.public_id || i.name) + ": " + assetUrl(i.result);
+  var list = done.slice(-MAX_FILES_PER_PICK).map(function(i) {
+    return { name: cleanValue(i.result.public_id || i.name, 255), url: cleanValue(assetUrl(i.result), 1000) };
   });
   var failed = countState("failed");
   var text = "The user uploaded " + plural(done.length, "file") + " to Cloudinary from the upload view" +
-    (failed ? " (" + failed + " more did not upload)" : "") + ":\\n" + lines.join("\\n");
+    (failed ? " (" + failed + " more did not upload)" : "") + ". " + MODEL_DATA_NOTE + "\\n" + JSON.stringify(list);
   app.updateModelContext({ content: [{ type: "text", text: text }] }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
     console.warn(LOG_PREFIX, "update-model-context failed:", e && e.message ? e.message : e);
   });
