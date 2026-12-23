@@ -844,7 +844,7 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     const client = await connect();
     const before = Math.floor(Date.now() / 1000);
     const { isError, text } = await signUpload(client, [
-      { public_id: "spring-catalog/walnut-chair", tags: ["chairs", "oak"], use_filename: true, overwrite: false, display_name: "Walnut chair", asset_folder: "" },
+      { tags: ["chairs", "oak"], use_filename: true, unique_filename: false, display_name: "Walnut chair", asset_folder: "" },
       { filename_override: "care-notes.txt" },
     ]);
     expect(isError).toBe(false);
@@ -854,7 +854,7 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     const [first, second] = uploads;
     // Every value as text, a list joined with commas, an empty one left out.
     expect(first.upload_params).toEqual({
-      public_id: "spring-catalog/walnut-chair", tags: "chairs,oak", use_filename: "true", overwrite: "false",
+      tags: "chairs,oak", use_filename: "true", unique_filename: "false",
       display_name: "Walnut chair", timestamp: expect.stringMatching(/^\d+$/),
     });
     const ts = Number(first.upload_params.timestamp);
@@ -874,7 +874,26 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     expect(JSON.parse((await signUpload(eu, [{ use_filename: true }])).text).uploads[0].host).toBe("api-eu.cloudinary.com");
   });
 
-  for (const field of ["file", "resource_type", "api_key", "signature"]) {
+  test("local mode: an & in a value is signed as %26, so it can't add a parameter", async () => {
+    const client = await connect();
+    const { isError, text } = await signUpload(client, [
+      { display_name: "x&type=private&public_id=spring-catalog/walnut-chair", tags: ["a&notification_url=https://example.test"] },
+    ]);
+    expect(isError).toBe(false);
+    const [upload] = JSON.parse(text).uploads;
+    // The values go to the Upload API as they are.
+    expect(upload.upload_params.display_name).toBe("x&type=private&public_id=spring-catalog/walnut-chair");
+    const ts = upload.upload_params.timestamp;
+    const escaped = "display_name=x%26type=private%26public_id=spring-catalog/walnut-chair"
+      + "&tags=a%26notification_url=https://example.test&timestamp=" + ts;
+    expect(upload.signature).toBe(createHash("sha1").update(escaped + TEST_SECRET).digest("hex"));
+    // Signed raw, the same text would also sign these as parameters of their own.
+    expect(upload.signature).not.toBe(referenceSignature(upload.upload_params, TEST_SECRET));
+  });
+
+  // public_id with the timestamp alone is also a valid request to delete or
+  // download that asset, so the tool never signs it.
+  for (const field of ["file", "resource_type", "api_key", "signature", "public_id", "overwrite", "type", "notification_url", "upload_preset", "access_control"]) {
     test(`local mode: sign-upload refuses to sign ${field}`, async () => {
       const client = await connect();
       const { isError, text } = await signUpload(client, [{ use_filename: true, [field]: "x" }]);
