@@ -36,8 +36,12 @@ const TOKEN_PATH = "/v2605/media/thumbnails/token";
 // query parameter of every image URL.
 const THUMBNAILS_PATH = "/v2605/media/thumbnails";
 
-// The lifetime asked for, in seconds. The gateway's answer says what it gave.
-const REQUESTED_LIFETIME_S = 3600;
+// The lifetime asked for, in seconds, and the longest one this server hands
+// to an app. The gateway's answer says what it gave: a token that lasts
+// longer is dropped, so the app shows the lock instead of holding it. The
+// token can't be revoked, so its lifetime is the only limit on a copy of it.
+export const MAX_LIFETIME_S = 3600;
+const REQUESTED_LIFETIME_S = MAX_LIFETIME_S;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const ON_VALUES = new Set(["on", "true", "1", "yes"]);
@@ -130,7 +134,10 @@ export type ThumbnailAccess = {
   expires_at: string;
 };
 
-/** Asks the gateway for a thumbnail token. Null on any failure. */
+/**
+ * Asks the gateway for a thumbnail token. Null on any failure, and when the
+ * token would last longer than MAX_LIFETIME_S.
+ */
 export async function requestThumbnailAccess(
   client: CloudinaryAssetMgmtCore,
   signal?: AbortSignal,
@@ -168,6 +175,7 @@ export async function requestThumbnailAccess(
   const token = typeof data?.token === "string" ? data.token : "";
   const validFor = Number(data?.valid_for);
   if (!token || !Number.isFinite(validFor) || validFor <= 0) return null;
+  if (validFor > MAX_LIFETIME_S) return null;
 
   return {
     token,
