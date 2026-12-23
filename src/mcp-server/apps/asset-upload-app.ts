@@ -782,20 +782,15 @@ function tellModel() {
 // Rules as for the gallery's "Send to chat": text only, no retry, and the
 // host may wait for the user to send the message, so no answer is expected.
 var MESSAGE_TIMEOUT_MS = 60000;
-var MAX_MESSAGE_NAMES = 5;
 var _announced = 0;             // how many uploaded files the chat was told of
 function announceUploads() {
   var done = items.filter(function(i) { return i.state === "done" && i.result; });
   var fresh = done.slice(_announced);
   if (!fresh.length) return;
   _announced = done.length;
-  var names = fresh.slice(0, MAX_MESSAGE_NAMES).map(function(i) {
-    return cleanValue(i.result.public_id || i.name, 120);
-  });
-  var more = fresh.length - names.length;
-  // Sent as the user's own words, so it says which part is account data.
-  var text = "I uploaded " + plural(fresh.length, "file") + " to Cloudinary from the upload view." +
-    "\\n" + MESSAGE_DATA_NOTE + "\\n" + names.join("\\n") + (more > 0 ? "\\nand " + more + " more" : "");
+  // Sent as the user's own words, so it is fixed text and a count: a file
+  // name is somebody else's text. The model context has the names.
+  var text = "I uploaded " + plural(fresh.length, "file") + " to Cloudinary from the upload view.";
   app.sendMessage({ role: "user", content: [{ type: "text", text: text }] }, { timeout: MESSAGE_TIMEOUT_MS }).then(function(res) {
     if (res && res.isError) track("error", { error_code: "message_rejected" });
   }).catch(function(e) {

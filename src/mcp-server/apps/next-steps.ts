@@ -4,8 +4,7 @@
  *
  * This is said in the tools' descriptions (and in the server instructions),
  * not in their results. A result is data, and a model is right to distrust
- * orders it finds there: Claude told the user it was ignoring such a note
- * (seen in Claude Desktop, 2026-12-23).
+ * orders it finds there.
  *
  * The offers follow the user: the assistant takes them from the conversation
  * and from what it already knows. This server keeps nothing about a user, so
