@@ -28,6 +28,7 @@ import {
 } from "./app-shared.js";
 import { UploadRequest$zodSchema } from "../../models/uploadrequest.js";
 import { UploadResourceType$zodSchema } from "../../models/uploadresourcetype.js";
+import { LOCAL_PATH } from "../../hooks/cloudinaryAuthHook.js";
 import { injectToolName } from "./uri.js";
 
 export function getAssetUploadHtml(toolName?: string): string {
@@ -1011,13 +1012,14 @@ app.ontoolinput = function(params) {
     if (file) {
       uploadOrigin = "host";
       var hint = req.display_name || "";
-      if (!hint && file.indexOf("://") !== -1) {
-        var parts = file.split("?")[0].split("/");
+      var isLocalPath = ${LOCAL_PATH}.test(file);
+      if (!hint && (isLocalPath || file.indexOf("://") !== -1)) {
+        var parts = file.split("?")[0].split(/[\\\\/]/);
         hint = parts[parts.length - 1] || file;
         try { hint = decodeURIComponent(hint); } catch (e) {}
       }
       if (!hint) hint = "File";
-      pendingLocalFile = (file.indexOf("file://") === 0) ? hint : null;
+      pendingLocalFile = isLocalPath ? hint : null;
       renderUploading(hint, "Uploading via server\u2026");
     }
   }
