@@ -368,22 +368,42 @@ function isAudioResource(r) {
 // name comes only from the server, never from a URL or from storage.
 var _trustedCloud = validCloudName(window.__MCP_CLOUD_NAME__);
 
+// The name next to a result is the caller's own account, so it wins over
+// the one in the page.
 function trustCloudFrom(result) {
-  if (_trustedCloud) return;
   try {
     var meta = ((result && (result.result || result)) || {})._meta || {};
-    _trustedCloud = validCloudName(meta[CLOUD_NAME_META_KEY]);
+    var named = validCloudName(meta[CLOUD_NAME_META_KEY]);
+    if (named) _trustedCloud = named;
   } catch (e) { /* no cloud name: URLs stay as they are */ }
 }
+
+// Where the last moved URL came from: [the shared prefix it has now, its own origin].
+var _movedFrom = null;
 
 function loadableUrl(url) {
   var u;
   try { u = new URL(String(url)); } catch (e) { return url; }
   if (u.protocol !== "https:" || !_trustedCloud) return url;
   if (/^([a-z0-9_-]+-)?res\\.cloudinary\\.com$/.test(u.hostname)) return url;
-  var path = u.pathname.indexOf("/" + _trustedCloud + "/") === 0 ? u.pathname : "/" + _trustedCloud + u.pathname;
-  return "https://res.cloudinary.com" + path + u.search;
+  var named = u.pathname.indexOf("/" + _trustedCloud + "/") === 0;
+  var shared = "https://res.cloudinary.com" + (named ? "" : "/" + _trustedCloud);
+  _movedFrom = [shared, u.origin];
+  return shared + u.pathname + u.search;
 }
+
+// An account may not serve its assets from the shared host. Media that fails
+// there is tried once more at its own URL, before the app shows a placeholder.
+document.addEventListener("error", function(e) {
+  var el = e.target;
+  if (!_movedFrom || !el || !/^(IMG|VIDEO|AUDIO|SOURCE)$/.test(el.tagName || "")) return;
+  var src = el.getAttribute("src") || "";
+  if (el.hasAttribute("data-own-url") || src.indexOf(_movedFrom[0] + "/") !== 0) return;
+  e.stopPropagation();
+  el.setAttribute("data-own-url", "1");
+  el.setAttribute("src", _movedFrom[1] + src.slice(_movedFrom[0].length));
+  if (el.tagName === "SOURCE" && el.parentElement && el.parentElement.load) el.parentElement.load();
+}, true);
 
 function insertTransformation(url, tx, resource) {
   var rt = (resource && resource.resource_type) || "";
