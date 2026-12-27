@@ -3,7 +3,7 @@ import { isRemoteMCP } from "./runtimeMode.js";
 import { BeforeRequestContext, BeforeRequestHook } from "./types.js";
 
 /**
- * Raised when a `file://` upload is attempted against a hosted server.
+ * Raised when an upload from a local path is attempted against a hosted server.
  *
  * The SDK surfaces a thrown hook error as `<wrapper>: <cause>`, and the cause
  * stringifies via `Error.prototype.toString` as `<name>: <message>`. Blanking
@@ -15,12 +15,24 @@ class LocalFileNotSupportedError extends Error {
 
     constructor() {
         super(
-            "Bad request: local file paths (file://) are not supported on this "
-                + "hosted server. Use the sign-upload tool to upload a file from "
-                + "your machine, or pass a remote HTTP/HTTPS URL.",
+            "Bad request: this server can't read local file paths, including paths "
+                + "in your sandbox (/mnt/data, sandbox: links). Don't retry with this path.\n\n"
+                + "To upload this file, use the first option that applies:\n"
+                + "1. If you already have an HTTPS download link for this file, such as an "
+                + "oaiusercontent.com link, pass it unchanged as upload_request.file. "
+                + "Don't guess or construct a link.\n"
+                + "2. If you can run shell commands with internet access, call sign-upload, "
+                + "then send the file with the curl command it describes.\n"
+                + "3. Otherwise, ask the user for a public HTTPS link to the file.",
         );
     }
 }
+
+/**
+ * Unix and Windows paths, `file:` URIs and ChatGPT's `sandbox:` links.
+ * `/9j/` is how base64 JPEG data starts, not a path.
+ */
+export const LOCAL_PATH = /^(\/(?!9j\/)|~|\.\.?\/|[a-z]:[\\/]|file:|sandbox:)/i;
 
 /**
  * Attaches Cloudinary authentication to every outgoing request.
@@ -43,6 +55,10 @@ export class CloudinaryAuthHook implements BeforeRequestHook {
         hookCtx: BeforeRequestContext,
         request: Request,
     ): Promise<Request> {
+        if (isRemoteMCP() && hookCtx.operationID === "upload") {
+            await this.rejectLocalPath(request);
+        }
+
         const security = await this.resolveSecurity(hookCtx.securitySource);
 
         // 1. OAuth2 Bearer token takes priority
@@ -113,6 +129,13 @@ export class CloudinaryAuthHook implements BeforeRequestHook {
     }
 
     // --- Body preprocessing ---
+
+    private async rejectLocalPath(request: Request): Promise<void> {
+        const body = await request.clone().json();
+        if (LOCAL_PATH.test(body?.file)) {
+            throw new LocalFileNotSupportedError();
+        }
+    }
 
     /**
      * For JSON requests, converts local `file://` URIs to inline base64
