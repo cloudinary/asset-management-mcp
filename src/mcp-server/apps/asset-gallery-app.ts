@@ -836,7 +836,7 @@ function contextImage(r) {
     var url = assetUrl(r);
     var src = "";
     if (url && !isAudioResource(r)) {
-      if (r.resource_type === "image") src = insertTransformation(url, "c_limit,w_1024,h_1024,f_jpg,q_auto", r);
+      if (r.resource_type === "image") src = insertTransformation(loadableUrl(url), "c_limit,w_1024,h_1024,f_jpg,q_auto", r);
       else if (r.resource_type === "video") src = thumbUrl(url, 800, 600, r);
     }
     if (!src) { resolve(null); return; }
@@ -910,7 +910,7 @@ function playMedia(idx) {
   // An authenticated asset's own URL carries its signature, and an added
   // transformation would break it: play it as is, with the signed thumbnail.
   var auth = needsSignedThumb(r);
-  var src = auth ? url : mediaUrl(url, r);
+  var src = auth ? loadableUrl(url) : mediaUrl(url, r);
   var body = "";
   if (isAudioResource(r)) {
     var waveform = auth ? "" : thumbUrl(url, 560, 100, r);
