@@ -363,17 +363,9 @@ function isAudioResource(r) {
   return r.is_audio === true || (r.resource_type === "video" && !r.width && !r.height);
 }
 
-// ── Media on a custom delivery domain ──
-// The page may load media only from Cloudinary's own delivery hosts, so the
-// URL of an account that delivers from its own domain is blocked and the
-// thumbnail stays empty. The same asset is served from the shared host under
-// the account's cloud name, and the apps load it from there. Only what the
-// page loads changes: a link the user copies or downloads keeps the
-// account's domain.
-// The cloud name is the one the server wrote into this page (a local server)
-// or sent next to a result (a hosted server). It is never read from a URL or
-// from storage: a wrong name would show another account's asset. Without
-// one, the URL stays as it is.
+// The page may load media only from Cloudinary's delivery hosts, so media on
+// an account's own domain is loaded from the shared host instead. The cloud
+// name comes only from the server, never from a URL or from storage.
 var _trustedCloud = validCloudName(window.__MCP_CLOUD_NAME__);
 
 function trustCloudFrom(result) {

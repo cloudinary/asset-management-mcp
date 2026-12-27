@@ -1,9 +1,6 @@
 /**
- * An account that delivers from its own domain returns asset URLs on that
- * domain. The page may load media only from Cloudinary's delivery hosts, so
- * the apps load the same asset from the shared host, under the cloud name
- * the server gave them. The links a user takes away keep the account's
- * domain.
+ * Media on an account's own delivery domain loads from the shared host.
+ * The links a user takes away keep the account's domain.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CLOUD, DELIVERY_BASES, DETAILS } from "./host/fixtures.mjs";
