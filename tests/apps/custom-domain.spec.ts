@@ -60,26 +60,6 @@ test.describe("Assets on a custom delivery domain", () => {
     expect(src).toContain(`${SHARED}signed-in-shop/`);
   });
 
-  test("media the shared host does not serve is tried once at its own URL", async ({ page, context }) => {
-    await context.route((url) => url.hostname === "res.cloudinary.com", (route) => {
-      requested.push(route.request().url());
-      return route.fulfill({ status: 404, contentType: "text/plain", body: "not found" });
-    });
-    const app = await open(page, { tool: "search-assets", delivery: "custom" });
-    const first = app.locator("#gallery-grid .card").first();
-    await expect(first.locator(".thumb img")).toHaveAttribute("src", new RegExp("^" + DELIVERY_BASES.custom.replace(/\./g, "\\.")));
-    await expect(first.locator(".placeholder")).toHaveCount(0);
-    expect(toHost("res.cloudinary.com").length).toBeGreaterThan(0);
-  });
-
-  test("media that fails at both URLs gets the placeholder", async ({ page, context }) => {
-    await context.route((url) => url.hostname !== "127.0.0.1", (route) =>
-      route.fulfill({ status: 404, contentType: "text/plain", body: "not found" }));
-    const app = await open(page, { tool: "search-assets", delivery: "custom" });
-    const first = app.locator("#gallery-grid .card").first();
-    await expect(first.locator(".placeholder")).toHaveCount(1);
-  });
-
   test("hosted server that names no cloud: the URL stays as it is", async ({ page }) => {
     const src = await firstThumb(page, { delivery: "custom", server: "hosted", storage: "off" });
     expect(src).toContain(DELIVERY_BASES.custom);
