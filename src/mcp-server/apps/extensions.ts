@@ -134,7 +134,7 @@ function appResourceContent(
       _meta: {
         ui: {
           csp: {
-            resourceDomains: cspResourceDomains(cloudName),
+            resourceDomains: cspResourceDomains(configuredCloudName(cloudName)),
             ...(connectDomains.length ? { connectDomains } : {}),
           },
           permissions: { clipboardWrite: {} },
