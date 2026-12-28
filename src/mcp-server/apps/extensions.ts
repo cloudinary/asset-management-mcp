@@ -33,7 +33,8 @@ import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 // - <cloud_name>-res.cloudinary.com: the delivery host of an account with a
 //   private CDN distribution. The apps load secure_url as the API returns it,
 //   so this host has to be listed for those accounts.
-// A custom delivery hostname (CNAME) is not covered, as before.
+// A custom delivery hostname (CNAME) is not listed. The apps load its media
+// from the shared CDN instead (loadableUrl in app-shared.ts).
 const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
 
 export function cspResourceDomains(cloudName: string | undefined): string[] {
@@ -133,7 +134,7 @@ function appResourceContent(
       _meta: {
         ui: {
           csp: {
-            resourceDomains: cspResourceDomains(cloudName),
+            resourceDomains: cspResourceDomains(configuredCloudName(cloudName)),
             ...(connectDomains.length ? { connectDomains } : {}),
           },
           permissions: { clipboardWrite: {} },

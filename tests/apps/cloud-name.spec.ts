@@ -338,6 +338,28 @@ test("local mode with an API key: no cloud name next to the result, and the HTML
   }
 });
 
+test("local mode with CLOUDINARY_URL: the page may load media from the account's private host", async () => {
+  const client = new Client({ name: "cloud-name-test", version: "0.0.1" }, { capabilities: UI_CAPABILITY });
+  clients.push(client);
+  const env = cleanEnv();
+  env["CLOUDINARY_URL"] = "cloudinary://test-key:test-secret@demo-env";
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [serverBin, "start"],
+    env,
+    stderr: "inherit",
+  }));
+  const page = (await client.readResource({ uri: "ui://cloudinary/asset-gallery/list-images.html" })).contents[0] as {
+    text: string;
+    _meta: { ui: { csp: { resourceDomains: string[] } } };
+  };
+  expect(page.text).toContain('"cloudName":"demo-env"');
+  expect(page._meta.ui.csp.resourceDomains).toEqual([
+    "https://res.cloudinary.com",
+    "https://demo-env-res.cloudinary.com",
+  ]);
+});
+
 // ── The apps ───────────────────────────────────────────────────────
 test.describe("The apps on a hosted server", () => {
   for (const tool of ["search-assets", "get-asset-details", "upload-asset", "upload-from-computer"]) {

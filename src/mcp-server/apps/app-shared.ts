@@ -363,6 +363,30 @@ function isAudioResource(r) {
   return r.is_audio === true || (r.resource_type === "video" && !r.width && !r.height);
 }
 
+// The page may load media only from Cloudinary's delivery hosts, so media on
+// an account's own domain is loaded from the shared host instead. The cloud
+// name comes only from the server, never from a URL or from storage.
+var _trustedCloud = validCloudName(window.__MCP_CLOUD_NAME__);
+
+// The name next to a result is the caller's own account, so it wins over
+// the one in the page.
+function trustCloudFrom(result) {
+  try {
+    var meta = ((result && (result.result || result)) || {})._meta || {};
+    var named = validCloudName(meta[CLOUD_NAME_META_KEY]);
+    if (named) _trustedCloud = named;
+  } catch (e) { /* no cloud name: URLs stay as they are */ }
+}
+
+function loadableUrl(url) {
+  var u;
+  try { u = new URL(String(url)); } catch (e) { return url; }
+  if (u.protocol !== "https:" || !_trustedCloud) return url;
+  if (/^([a-z0-9_-]+-)?res\\.cloudinary\\.com$/.test(u.hostname)) return url;
+  var path = u.pathname.indexOf("/" + _trustedCloud + "/") === 0 ? u.pathname : "/" + _trustedCloud + u.pathname;
+  return "https://res.cloudinary.com" + path + u.search;
+}
+
 function insertTransformation(url, tx, resource) {
   var rt = (resource && resource.resource_type) || "";
   var pattern = new RegExp("/(" + (rt || "image|video|raw") + ")/([^/]+)/");
@@ -378,6 +402,7 @@ function insertTransformation(url, tx, resource) {
 
 function thumbUrl(url, w, h, resource) {
   if (!url) return "";
+  url = loadableUrl(url);
   w = w || 300; h = h || 225;
   var rt = (resource && resource.resource_type) || "";
   var fmt = (resource && resource.format || "").toLowerCase();
@@ -402,6 +427,7 @@ function thumbUrl(url, w, h, resource) {
 
 function mediaUrl(url, resource) {
   if (!url) return "";
+  url = loadableUrl(url);
   var rt = (resource && resource.resource_type) || "";
   if (rt !== "video") return url;
   return insertTransformation(url, "q_auto", resource) || url;
@@ -892,6 +918,7 @@ function firstDeliveryUrl(data) {
 // tool result as the host or callServerTool gave it, data its parsed JSON
 // (ingestResult) or null. Sends the events that waited for it.
 function resolveCloudName(result, data) {
+  trustCloudFrom(result);
   if (TELEMETRY && !BAKED_CLOUD_NAME) {
     try {
       var meta = ((result && (result.result || result)) || {})._meta || {};
@@ -1386,7 +1413,7 @@ function factsHtml(r) {
 // signs the same URL for authenticated assets.
 var PREVIEW_MAX = 1000;
 function previewUrl(r) {
-  var url = assetUrl(r);
+  var url = loadableUrl(assetUrl(r));
   if (!url || r.resource_type === "raw") return "";
   var limit = "c_limit,w_" + PREVIEW_MAX + ",h_" + PREVIEW_MAX;
   if (isAudioResource(r)) {
@@ -1417,7 +1444,7 @@ function previewHtml(r) {
   // own URL carries a signature, so the player uses it as is.
   var auth = needsSignedThumb(r);
   var still = auth ? "" : previewUrl(r);
-  var media = auth ? url : mediaUrl(url, r);
+  var media = auth ? loadableUrl(url) : mediaUrl(url, r);
   if (isAudioResource(r)) {
     var h = '<div class="audio-wrap">';
     h += '<img id="preview-still" alt=""' + (still ? ' src="' + esc(still) + '"' : ' hidden') + '>';
