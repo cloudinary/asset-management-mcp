@@ -44,6 +44,10 @@ test.afterEach(() => {
   expect(leaks, "requests that tried to leave the machine").toEqual([]);
 });
 
+// The host shows the app in full screen: the full grid and the full list.
+// Without it the app is in the chat, where the cards scroll sideways.
+const FULL = { display: "fullscreen" };
+
 async function openGallery(page: Page, params: Record<string, string> = {}) {
   await page.goto("/?" + new URLSearchParams(params).toString());
   const app = page.locator("#app").contentFrame();
@@ -230,7 +234,7 @@ test.describe("A reloaded frame", () => {
   });
 
   test("when the pages can't be loaded again it shows the first page, and the frame shrinks to it", async ({ page }) => {
-    const app = await open(page);
+    const app = await open(page, FULL);
     await app.locator("#load-more-btn").click();
     await expect(cards(app)).toHaveCount(32);
     await expect.poll(async () => (await heights(page, app)).emptyBelow).toBeLessThan(2);
@@ -378,7 +382,7 @@ test.describe("Refresh", () => {
 
   test("shows what changed, keeps the selection of an asset still there and drops the rest", async ({ page }) => {
     const original = DEFAULT_ARGS["search-assets"];
-    const app = await openGallery(page);
+    const app = await openGallery(page, FULL);
     const refresh = refreshButton(app);
     await expect(refresh).toHaveAttribute("title", "Refresh");
     await app.locator("#load-more-btn").click();
@@ -434,7 +438,7 @@ test.describe("Refresh", () => {
   });
 
   test("a failed Refresh keeps the cards and the selection and shows the error", async ({ page }) => {
-    const app = await openGallery(page);
+    const app = await openGallery(page, FULL);
     await card(app, "Blue ceramic mug").locator(".name").click();
     await page.evaluate(() => { window.testHostChanged = true; });
     await page.route(toolCall, (route) =>
@@ -1031,7 +1035,7 @@ test.describe("Selection and the host", () => {
 });
 
 test("keyboard: arrows move between cards, one Tab stop, Shift+F10 opens the menu", async ({ page }) => {
-  const app = await openGallery(page);
+  const app = await openGallery(page, FULL);
   const activeCards = app.locator('#gallery-grid .card[tabindex="0"]');
   await expect(activeCards).toHaveCount(1);
 
@@ -1097,7 +1101,7 @@ test.describe("Grid and list", () => {
   };
 
   test("the button switches to rows with the card's details, and back", async ({ page }) => {
-    const app = await openGallery(page);
+    const app = await openGallery(page, FULL);
     expect(await perLine(app)).toBeGreaterThan(1);
     // The label says the view the button switches to.
     await expect(toggle(app)).toHaveAccessibleName("List view");
@@ -1150,7 +1154,7 @@ test.describe("Grid and list", () => {
   });
 
   test("the selection is carried across the switch, and rows select like cards", async ({ page }) => {
-    const app = await openGallery(page);
+    const app = await openGallery(page, FULL);
     await card(app, "Blue ceramic mug").locator(".name").click();
     await expect.poll(() => lastContext(page)).toContain("blue-ceramic-mug");
 
@@ -1182,7 +1186,7 @@ test.describe("Grid and list", () => {
   });
 
   test("the list stays after Load more and after Refresh", async ({ page }) => {
-    const app = await openGallery(page);
+    const app = await openGallery(page, FULL);
     await toggle(app).click();
     await card(app, "Blue ceramic mug").locator(".name").click();
 
@@ -1236,7 +1240,7 @@ test.describe("Grid and list", () => {
     // The frame is the page less the host's side panel: about 340px wide.
     await page.setViewportSize({ width: 770, height: 900 });
     for (const theme of ["light", "dark"]) {
-      const app = await openGallery(page, { theme });
+      const app = await openGallery(page, { theme, ...FULL });
       const frame = (await page.locator("#app").boundingBox())!;
       expect(frame.width).toBeLessThan(400);
       const inFrame = async (what: ReturnType<FrameLocator["locator"]>) => {
@@ -1329,7 +1333,7 @@ test("gallery layout matches the light-theme snapshot", async ({ page }) => {
   // Fonts render differently on each system and only a macOS snapshot is
   // stored, so the comparison would fail elsewhere for no real reason.
   test.skip(process.platform !== "darwin", "layout snapshot exists for macOS only");
-  const app = await openGallery(page, { theme: "light" });
+  const app = await openGallery(page, { theme: "light", ...FULL });
   await expect(card(app, "Unreleased desk lamp").locator(".lock-placeholder")).toBeVisible();
   await expect(card(app, "Linen tote bag").locator(".placeholder")).toBeVisible();
   // Every thumbnail in view has finished loading or failing.
@@ -1386,5 +1390,162 @@ test.describe("One result", () => {
     await expect(more.locator("#gallery-grid .card")).toHaveCount(1);
     await expect(more.locator(".details")).toHaveCount(0);
     await expect(more.locator("#load-more-btn")).toBeVisible();
+  });
+});
+
+test.describe("In the chat the cards scroll sideways", () => {
+  // 34 assets: 2 on the first page, 30 more on the second.
+  const many = { tool: "search-assets", args: JSON.stringify({ request: { max_results: 2 } }), tall: "1" };
+  const cards = (app: FrameLocator) => app.locator("#gallery-grid .card");
+  // The lines the cards sit on. offsetTop leaves out the lift of a card under
+  // the pointer.
+  const tops = (app: FrameLocator) => cards(app).evaluateAll((els) =>
+    [...new Set(els.map((el) => (el as HTMLElement).offsetTop))]);
+  const scrollLeft = (app: FrameLocator) => app.locator("#gallery-grid").evaluate((g) => g.scrollLeft);
+  const focusedCard = (app: FrameLocator) => app.locator("#gallery-grid").evaluate(() =>
+    document.activeElement && document.activeElement.id);
+  const reported = async (page: Page) => {
+    const sizes = await hostMessages(page, "ui/notifications/size-changed");
+    return sizes[sizes.length - 1]!.params.height as number;
+  };
+
+  test("the grid is one row, and Load more adds to it without a taller frame", async ({ page }) => {
+    const app = await openGallery(page, many);
+    await expect(app.locator("#gallery-grid.row")).toBeVisible();
+    await expect.poll(() => reported(page)).toBeGreaterThan(200);
+    const before = await reported(page);
+
+    // "Load more" is the last thing in the row.
+    await expect(app.locator("#gallery-grid > :last-child #load-more-btn")).toHaveCount(1);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    expect(await tops(app)).toHaveLength(1);
+    expect(await app.locator("#gallery-grid").evaluate((g) => g.scrollWidth > g.clientWidth)).toBe(true);
+    await expect.poll(() => reported(page)).toBe(before);
+  });
+
+  test("the row keeps its place when it is drawn again, and a switch of view starts from the active card", async ({ page }) => {
+    const app = await openGallery(page, many);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await app.locator("#gallery-grid").evaluate((g) => { g.scrollLeft = 900; });
+    const calls = (await hostMessages(page, "tools/call")).length;
+    await app.getByRole("button", { name: "Refresh" }).click();
+    await expect.poll(async () => (await hostMessages(page, "tools/call")).length).toBeGreaterThan(calls);
+    await expect(app.locator("#refresh-btn.busy")).toHaveCount(0);
+    expect(await scrollLeft(app)).toBe(900);
+
+    // The list is narrower per asset: the same pixels would be other assets.
+    await app.locator("#view-toggle-btn").click();
+    await expect(app.locator("#gallery-grid.list.row")).toBeVisible();
+    expect(await scrollLeft(app)).toBeLessThan(100);
+  });
+
+  test("keyboard in the chat: Left and Right walk the row; in the list they step a column", async ({ page }) => {
+    const app = await openGallery(page, many);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await app.locator("#card-0").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    expect(await focusedCard(app)).toBe("card-2");
+    await page.keyboard.press("ArrowLeft");
+    expect(await focusedCard(app)).toBe("card-1");
+    // A card past the edge comes into view.
+    await page.keyboard.press("End");
+    expect(await focusedCard(app)).toBe("card-31");
+    await expect(app.locator("#card-31")).toBeInViewport();
+
+    await app.locator("#view-toggle-btn").click();
+    await app.locator("#card-0").focus();
+    await page.keyboard.press("ArrowDown");
+    expect(await focusedCard(app)).toBe("card-1");
+    await page.keyboard.press("ArrowRight");
+    expect(await focusedCard(app)).toBe("card-5");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
+    expect(await focusedCard(app)).toBe("card-0");
+  });
+
+  test("a scroll of the row closes an open menu and gives the focus back to its button", async ({ page }) => {
+    const app = await openGallery(page, many);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    const more = app.locator("#card-0").getByRole("button", { name: "More actions" });
+    await app.locator("#card-0").hover();
+    await more.click();
+    await expect(app.getByRole("menu", { name: "Actions" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await app.locator("#gallery-grid").evaluate((g) => { g.scrollLeft = 60; });
+    await expect(app.getByRole("menu", { name: "Actions" })).toHaveCount(0);
+    await expect(more).toBeFocused();
+  });
+
+  for (const modelContext of ["1", "0"]) {
+    test("a narrow frame keeps the whole selection bar inside it" + (modelContext === "0" ? ", with Send to chat too" : ""), async ({ page }) => {
+      // The frame is the page less the host's side panel: about 340px wide.
+      await page.setViewportSize({ width: 770, height: 900 });
+      const app = await openGallery(page, { modelContext });
+      const frame = (await page.locator("#app").boundingBox())!;
+      expect(frame.width).toBeLessThan(400);
+      await card(app, "Blue ceramic mug").locator(".name").click();
+      await expect(app.locator("#select-count")).toHaveText("1 image selected");
+      const pill = (await app.locator("#select-bar").boundingBox())!;
+      for (const btn of await app.locator("#select-bar .bar-btn").all()) {
+        const box = (await btn.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(pill.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(pill.x + pill.width + 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+      }
+      expect(await app.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await app.locator("#bar-clear").click();
+      await expect(app.locator("#select-all-btn")).toBeVisible();
+    });
+  }
+
+  test("a selection shows its bar in the header's place and the frame keeps its height", async ({ page }) => {
+    const app = await openGallery(page);
+    await expect.poll(() => reported(page)).toBeGreaterThan(200);
+    const before = await reported(page);
+    const header = (await app.locator(".header").boundingBox())!;
+
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await expect(app.locator("#select-count")).toHaveText("1 image selected");
+    const bar = (await app.locator("#select-bar").boundingBox())!;
+    expect(bar.y).toBeGreaterThanOrEqual(header.y - 1);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(header.y + header.height + 1);
+    // The title and Refresh make room; "Select all" stays.
+    await expect(app.locator(".header-left")).toBeHidden();
+    await expect(app.getByRole("button", { name: "Refresh" })).toBeHidden();
+    await expect(app.locator("#select-all-btn")).toBeVisible();
+    // A new height would arrive a frame later: give it time to.
+    await page.waitForTimeout(200);
+    expect(await reported(page)).toBe(before);
+
+    await app.locator("#bar-clear").click();
+    await expect(app.locator(".header-left")).toBeVisible();
+    await expect(app.getByRole("button", { name: "Refresh" })).toBeVisible();
+    await page.waitForTimeout(200);
+    expect(await reported(page)).toBe(before);
+  });
+
+  test("the list is columns of four rows, all as wide as each other", async ({ page }) => {
+    const app = await openGallery(page, many);
+    await app.locator("#load-more-btn").click();
+    await expect(cards(app)).toHaveCount(32);
+    await app.locator("#view-toggle-btn").click();
+    await expect(app.locator("#gallery-grid.list.row")).toBeVisible();
+    expect(await tops(app)).toHaveLength(4);
+    const widths = await cards(app).evaluateAll((els) =>
+      [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().width)))]);
+    expect(widths).toEqual([380]);
+  });
+
+  test("full screen keeps the full grid and the floating bar", async ({ page }) => {
+    const app = await openGallery(page, FULL);
+    await expect(app.locator("#gallery-grid.row")).toHaveCount(0);
+    expect((await tops(app)).length).toBeGreaterThan(1);
+    await card(app, "Blue ceramic mug").locator(".name").click();
+    await expect(app.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 });

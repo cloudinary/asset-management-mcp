@@ -99,6 +99,8 @@ const config = {
   message: q.get("message") !== "0",
   telemetry: q.get("telemetry") === "off" ? "off" : "on",
   theme: q.get("theme") === "dark" ? "dark" : "light",
+  // "fullscreen" opens the app as a host does in full screen.
+  display: q.get("display") === "fullscreen" ? "fullscreen" : "inline",
   result: q.get("result") || "",
   viewState: q.get("viewState") === "1",
   viewId: q.get("viewId") !== "0",
@@ -153,8 +155,8 @@ function hostContext() {
   return {
     ...(config.viewState ? { viewState: savedViewState } : {}),
     theme: config.theme,
-    displayMode: "inline",
-    availableDisplayModes: ["inline"],
+    displayMode: config.display,
+    availableDisplayModes: ["inline", "fullscreen"],
     safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
     styles: { variables: {
       "--color-background-primary": "light-dark(#ffffff, #1f1e1d)",

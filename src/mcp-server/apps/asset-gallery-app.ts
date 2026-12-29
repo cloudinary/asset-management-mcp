@@ -74,6 +74,16 @@ html.superseded body { display: none; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 16px;
 }
+/* In the chat the grid is one row that scrolls sideways, so the frame stays
+ * as tall as one card however many assets there are (see rowMode). The
+ * padding leaves room for the hover lift and the focus ring. */
+.grid.row {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  padding: 4px 4px 12px; margin: -4px -4px 0;
+  overscroll-behavior-x: contain;
+}
+.grid.row .card { flex: 0 0 220px; }
+.grid.row .row-more { flex: 0 0 auto; display: flex; align-items: center; padding: 0 24px; }
 
 /* ── Card ── */
 .card {
@@ -232,6 +242,22 @@ html.superseded body { display: none; }
   }
   .grid.list .date { text-align: left; margin-top: 2px; }
 }
+/* The list in the chat: columns of four rows that scroll sideways, each row
+ * in its narrow form (the date under the details, no tags). */
+.grid.list.row {
+  display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto);
+  /* The grid view's own columns do not apply: every column is 380px. */
+  grid-template-columns: none; grid-auto-columns: 380px; gap: 4px 16px;
+}
+.grid.list.row .card {
+  column-gap: 8px;
+  grid-template-columns: 20px 56px minmax(0, 1fr) auto;
+  grid-template-areas: "check thumb main tools" "check thumb date tools";
+}
+.grid.list.row .tags { display: none; }
+.grid.list.row .date { text-align: left; margin-top: 2px; }
+/* "Load more" takes the next place in the list, like one more row. */
+.grid.list.row .row-more { padding: 0 8px; justify-content: center; }
 
 /* ── Action menu ── */
 .menu {
@@ -295,6 +321,37 @@ html.superseded body { display: none; }
   z-index: 100; height: 64px;
 }
 .select-bar-wrap.visible { display: flex; }
+/* In the chat the bar takes the header's place while assets are selected, so
+ * the frame has one height with or without a selection. "Select all" stays;
+ * the title, Refresh and the view button come back when the selection is
+ * cleared. Full screen keeps the floating bar. */
+#app.row-mode { position: relative; }
+#app.row-mode .header { min-height: 36px; }
+#app.row-mode.selecting .header-left,
+#app.row-mode.selecting #refresh-btn,
+#app.row-mode.selecting #view-toggle-btn { visibility: hidden; }
+#app.row-mode .select-bar-wrap {
+  position: absolute; top: 0; left: 0; right: 0; bottom: auto;
+  height: 36px; justify-content: flex-start;
+}
+#app.row-mode .select-bar {
+  position: static; height: 36px; padding: 0 2px 0 14px; box-shadow: none;
+  transform: none; transition: opacity 0.15s;
+  max-width: calc(100% - 190px);
+}
+#app.row-mode .bar-btn { height: 28px; padding: 0 12px; }
+#app.row-mode .bar-btn.bar-ghost { padding: 0 8px; }
+/* A narrower frame: the bar takes the whole header, then its buttons keep
+ * their icons only and the note leaves. */
+@media (max-width: 760px) {
+  #app.row-mode.selecting #select-all-btn { visibility: hidden; }
+  #app.row-mode .select-bar { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  #app.row-mode .select-note, #app.row-mode .bar-divider { display: none; }
+  #app.row-mode .bar-btn { font-size: 0; gap: 0; padding: 0 9px; }
+  #app.row-mode .select-count { font-size: 12px; margin-right: 6px; }
+}
 .select-bar {
   position: absolute; bottom: 8px;
   transform: translateY(80px);
@@ -470,7 +527,12 @@ function updateSelectBar() {
   syncSelectionContext();
   var wrap = document.getElementById("select-bar-wrap");
   var countEl = document.getElementById("select-count");
-  if (!wrap || !countEl) return;
+  var appRoot = document.getElementById("app");
+  if (!wrap || !countEl) {
+    // No bar on this screen (one asset, the empty line): nothing is hidden for it.
+    appRoot.classList.remove("row-mode", "selecting");
+    return;
+  }
   var indices = selectedIndices();
   var n = indices.length;
   var label = n + " " + assetNoun(indices) + " selected";
@@ -479,6 +541,8 @@ function updateSelectBar() {
   }
   countEl.textContent = label;
   wrap.classList.toggle("visible", n > 0);
+  appRoot.classList.toggle("row-mode", rowMode());
+  appRoot.classList.toggle("selecting", n > 0);
   // Nothing to download when every selected asset needs an access token.
   var dl = document.getElementById("bar-download");
   if (dl) {
@@ -989,8 +1053,34 @@ function gridColumns() {
   return n;
 }
 
+// Rows per column in the chat's list, where the rows fill a column from the
+// top and the next column starts beside it.
+function listColumnRows() {
+  var cards = document.querySelectorAll("#gallery-grid .card");
+  if (cards.length < 2) return 1;
+  var left = cards[0].offsetLeft, n = 1;
+  while (n < cards.length && cards[n].offsetLeft === left) n++;
+  return n;
+}
+
 function moveCardFocus(idx, key) {
   var last = allResources.length - 1, cols = gridColumns(), next = idx;
+  if (rowMode() && _listView) {
+    // Up and Down walk the rows; Left and Right step a whole column.
+    var rows = listColumnRows();
+    if (key === "ArrowDown") next = idx + 1;
+    else if (key === "ArrowUp") next = idx - 1;
+    else if (key === "ArrowRight") next = idx + rows;
+    else if (key === "ArrowLeft") next = idx - rows;
+    else if (key === "Home") next = 0;
+    else if (key === "End") next = last;
+    else return false;
+    // Right from the column before the last, shorter one lands on the last row.
+    if (key === "ArrowRight" && next > last && Math.floor(idx / rows) < Math.floor(last / rows)) next = last;
+    if (next < 0 || next > last) return true;
+    setActiveCard(next, true);
+    return true;
+  }
   if (key === "ArrowRight") next = idx + 1;
   else if (key === "ArrowLeft") next = idx - 1;
   else if (key === "ArrowDown") next = idx + cols;
@@ -1275,7 +1365,7 @@ function closeMenu(refocus) {
   m.el.remove();
   if (m.card) m.card.classList.remove("menu-open");
   m.anchor.setAttribute("aria-expanded", "false");
-  if (refocus && document.body.contains(m.anchor)) m.anchor.focus();
+  if (refocus && document.body.contains(m.anchor)) m.anchor.focus({ preventScroll: true });
 }
 
 function openMenu(anchor, indices, copyOnly) {
@@ -1309,7 +1399,7 @@ function openMenu(anchor, indices, copyOnly) {
   var card = anchor.closest(".card");
   if (card) card.classList.add("menu-open");
   anchor.setAttribute("aria-expanded", "true");
-  _menu = { el: el, anchor: anchor, card: card, indices: indices, side: "" };
+  _menu = { el: el, anchor: anchor, card: card, indices: indices, side: "", at: Date.now() };
   placeMenu(_menu);
 
   el.addEventListener("click", function(e) {
@@ -1345,7 +1435,21 @@ document.addEventListener("click", function(e) {
 // ── Display mode ──
 // The host owns the full-screen control. The app only records the mode.
 function applyDisplayMode(mode) {
+  if (mode === displayMode) return;
   displayMode = mode;
+  // The grid is one row in the chat and a full grid in full screen.
+  // Only a gallery that is on screen is drawn again, not one behind an error.
+  if (document.getElementById("gallery-grid")) {
+    var focused = cardIndex(document.activeElement);
+    render(); attachEvents();
+    if (focused >= 0) setActiveCard(focused, true);
+  }
+}
+
+// In the chat the cards scroll sideways: one row of cards, or columns of
+// list rows. Full screen keeps the full grid and the full list.
+function rowMode() {
+  return displayMode !== "fullscreen";
 }
 
 // ── Grid or list ──
@@ -1375,6 +1479,8 @@ function countLabel() {
 function render() {
   var root = document.getElementById("app");
   closeMenu();
+  // updateSelectBar sets these again when the gallery itself is drawn.
+  root.classList.remove("row-mode", "selecting");
   _emptyView = false;
   if (!_renderTracked) {
     _renderTracked = true;
@@ -1420,7 +1526,14 @@ function render() {
   // Grid: thumbnail, name, format, dimensions, size, tags and date. The list
   // shows the same on one row per asset.
   var list = _listView;
-  h += '<div class="grid' + (list ? " list" : "") + '" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
+  var row = rowMode();
+  // The row keeps its place when it is drawn again (Load more, a selection).
+  var oldGrid = document.getElementById("gallery-grid");
+  // Grid and list have different widths, so a switch starts from the active card.
+  var sameView = oldGrid && oldGrid.classList.contains("list") === list;
+  var rowLeft = row && sameView ? oldGrid.scrollLeft : 0;
+  var switched = row && oldGrid && !sameView;
+  h += '<div class="grid' + (list ? " list" : "") + (row ? " row" : "") + '" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Assets">';
   for (var i = 0; i < allResources.length; i++) {
     var r = allResources[i];
     var url = assetUrl(r);
@@ -1496,16 +1609,17 @@ function render() {
     h += list ? toolsHtml : "</div>";
     h += "</div>";
   }
+  var moreBtn = _restoring
+    ? '<button class="prompt-btn prompt-btn-primary" id="load-more-btn" disabled>Loading\\u2026</button>'
+    : '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
+  // In the row, "Load more" is the last thing in it.
+  if (lastCursor && row) h += '<div class="row-more" role="presentation">' + moreBtn + "</div>";
   h += "</div>";
 
-  if (lastCursor) {
+  if (lastCursor && !row) {
     // Space below the button: a host that cuts a tall app draws its own
     // "show more" control over the bottom edge.
-    h += '<div style="text-align:center;padding:28px 0 28px;">';
-    h += _restoring
-      ? '<button class="prompt-btn prompt-btn-primary" id="load-more-btn" disabled>Loading\\u2026</button>'
-      : '<button class="prompt-btn prompt-btn-primary" id="load-more-btn">Load more</button>';
-    h += "</div>";
+    h += '<div style="text-align:center;padding:28px 0 28px;">' + moreBtn + "</div>";
   }
 
   // Selection bar (sticky, in-flow wrapper so iframe sizing stays truthful)
@@ -1532,6 +1646,18 @@ function render() {
   h += '<span id="links-off-reason" hidden>' + esc(LINKS_OFF_REASON) + '</span>';
 
   root.innerHTML = h;
+  if (row) {
+    var newGrid = document.getElementById("gallery-grid");
+    if (rowLeft) newGrid.scrollLeft = rowLeft;
+    var activeEl = switched ? document.getElementById("card-" + _activeCard) : null;
+    if (activeEl) newGrid.scrollLeft = Math.max(0, activeEl.offsetLeft - newGrid.offsetLeft - 4);
+    // A menu hangs from its card: it closes when the row moves under it, and
+    // the focus goes back to its button. The scroll that brought the card
+    // into view can arrive just after the menu opened; that one is ignored.
+    newGrid.addEventListener("scroll", function() {
+      if (_menu && Date.now() - _menu.at > 400) closeMenu(true);
+    }, { passive: true });
+  }
   applySendState();
 
   // Re-apply selection state
