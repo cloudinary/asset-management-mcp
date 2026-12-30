@@ -71,7 +71,7 @@ const APP_CALLS: [string, Record<string, unknown>][] = [
   ["search-assets", { request: {} }],
   ["get-asset-details", { asset_id: "a1" }],
   ["upload-asset", { resource_type: "image", upload_request: { file: "https://example.com/red-sneaker.jpg" } }],
-  ["upload-from-computer", {}],
+  ["upload-from-device", {}],
 ];
 const MISSING_ASSET = "missing-asset";
 // A hosted server needs a cloud name for the API's paths. It comes in its own
@@ -269,7 +269,7 @@ test.describe("Hosted server", () => {
   test("a token without a usable cloud name adds nothing, and the calls still work", async () => {
     for (const [label, token] of UNUSABLE) {
       const client = await hostedClient(token);
-      for (const name of ["list-images", "upload-from-computer"]) {
+      for (const name of ["list-images", "upload-from-device"]) {
         const result = await call(client, name, {});
         expect(result.isError === true, `${label}, ${name}: ${result.content[0]?.text}`).toBe(false);
         expect(result._meta?.[META_KEY], `${label}, ${name}`).toBeUndefined();
@@ -362,7 +362,7 @@ test("local mode with CLOUDINARY_URL: the page may load media from the account's
 
 // ── The apps ───────────────────────────────────────────────────────
 test.describe("The apps on a hosted server", () => {
-  for (const tool of ["search-assets", "get-asset-details", "upload-asset", "upload-from-computer"]) {
+  for (const tool of ["search-assets", "get-asset-details", "upload-asset", "upload-from-device"]) {
     test(`${tool}: every event carries the cloud name from the result, the first one included`, async ({ page }) => {
       await openApp(page, { tool, server: "hosted", cloudMeta: CLAIM });
       const events = await renderedEvents(page);
@@ -425,12 +425,12 @@ test.describe("The apps on a hosted server", () => {
 
     // The picker with no result at all: its first event waits a moment, then
     // goes with the kept one.
-    await openApp(page, { tool: "upload-from-computer", server: "hosted", result: "none" });
+    await openApp(page, { tool: "upload-from-device", server: "hosted", result: "none" });
     for (const e of await renderedEvents(page)) expect(e["cloud_name"]).toBe(CLAIM);
   });
 
   test("the picker's first event still goes when no result comes, without a cloud name", async ({ page }) => {
-    const app = await openApp(page, { tool: "upload-from-computer", server: "hosted", result: "none" });
+    const app = await openApp(page, { tool: "upload-from-device", server: "hosted", result: "none" });
     await expect(app.locator("#drop-zone")).toBeVisible();
     // Held while the picker waits for its result, then sent.
     await page.waitForTimeout(300);
@@ -449,7 +449,7 @@ test.describe("The apps on a hosted server", () => {
     await expect(details.locator(".details .name")).toBeVisible();
     for (const e of await renderedEvents(page)) expect(e["cloud_name"]).toBe("");
 
-    const picker = await openApp(page, { tool: "upload-from-computer", server: "hosted", cloudMeta: CLAIM, storage: "off" });
+    const picker = await openApp(page, { tool: "upload-from-device", server: "hosted", cloudMeta: CLAIM, storage: "off" });
     await expect(picker.locator("#drop-zone")).toBeVisible();
     for (const e of await renderedEvents(page)) expect(e["cloud_name"]).toBe(CLAIM);
   });
@@ -457,7 +457,7 @@ test.describe("The apps on a hosted server", () => {
 
 test.describe("The apps on a local server", () => {
   test("the cloud name written into the HTML wins, and nothing is kept", async ({ page }) => {
-    for (const tool of ["search-assets", "get-asset-details", "upload-asset", "upload-from-computer"]) {
+    for (const tool of ["search-assets", "get-asset-details", "upload-asset", "upload-from-device"]) {
       await openApp(page, { tool, cloudMeta: "other-shop", delivery: "shared" });
       for (const e of await renderedEvents(page)) {
         expect(e["cloud_name"], `${tool}: ${e["_name"]}`).toBe(CLOUD);

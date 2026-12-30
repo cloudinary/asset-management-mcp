@@ -20,7 +20,7 @@ class LocalFileNotSupportedError extends Error {
     constructor() {
         super(
             "Bad request: this hosted server can't read files on the user's "
-                + "computer, so file:// paths don't work here. Pass a public "
+                + "device, so file:// paths don't work here. Pass a public "
                 + "HTTP/HTTPS URL of the file instead.",
         );
     }

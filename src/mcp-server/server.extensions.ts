@@ -24,9 +24,9 @@ import {
 import { SIGN_UPLOAD_TOOL, tool$signUpload } from "./apps/sign-upload.js";
 import { attachLocalFileGuard } from "./apps/local-file-guard.js";
 import {
-  tool$uploadFromComputer,
-  UPLOAD_FROM_COMPUTER_TOOL,
-} from "./apps/upload-from-computer.js";
+  tool$uploadFromDevice,
+  UPLOAD_FROM_DEVICE_TOOL,
+} from "./apps/upload-from-device.js";
 import { attachInstructions, buildInstructions } from "./server-info.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
@@ -59,10 +59,10 @@ export function registerMCPExtensions(
   }
 
   // Model-visible tool that opens the upload app as a file picker, for a file
-  // on the user's computer. Registered in both modes, so the assistant has
+  // on the user's device. Registered in both modes, so the assistant has
   // one way to do it everywhere.
   if (enabledApps.has("asset-upload")) {
-    register.tool(tool$uploadFromComputer);
+    register.tool(tool$uploadFromDevice);
   }
 
   // App-only tool that signs the picker's uploads, which go straight from
@@ -95,16 +95,16 @@ export function registerMCPExtensions(
     // Ask for one inviting sentence with a next step after a result.
     attachReplyGuidance(server, viewTools);
 
-    // A file on the user's computer goes through upload-from-computer
+    // A file on the user's device goes through upload-from-device
     // whenever the server lists it. register.tool leaves it out when --tool,
     // the scopes or --tool-annotations exclude it, and in dynamic mode, so
     // ask the server: toolInputSchemaJson is undefined for a tool it does
     // not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
     const pickerListed =
-      server.toolInputSchemaJson(UPLOAD_FROM_COMPUTER_TOOL) !== undefined;
+      server.toolInputSchemaJson(UPLOAD_FROM_DEVICE_TOOL) !== undefined;
     attachInstructions(
       server,
-      buildInstructions({ uploadFromComputer: pickerListed, viewTools }),
+      buildInstructions({ uploadFromDevice: pickerListed, viewTools }),
     );
     if (pickerListed) {
       attachLocalFileGuard(server);

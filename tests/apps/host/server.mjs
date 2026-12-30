@@ -84,7 +84,7 @@ async function startServer(telemetry, { hosted = false } = {}) {
 const APP_OF_TOOL = {
   "get-asset-details": "asset-details",
   "upload-asset": "asset-upload",
-  "upload-from-computer": "asset-upload",
+  "upload-from-device": "asset-upload",
 };
 
 async function readApp(tool, telemetry, server) {
@@ -161,7 +161,7 @@ function withViewId(name, result) {
 // user's OAuth token next to the result of every tool that opens an app
 // (withCloudName in src/mcp-server/apps/tool-hooks.ts). The value is passed
 // as given, so a test can send one the app must drop.
-const APP_TOOLS = [...GALLERY_TOOLS, "get-asset-details", "upload-asset", "upload-from-computer"];
+const APP_TOOLS = [...GALLERY_TOOLS, "get-asset-details", "upload-asset", "upload-from-device"];
 function withCloudName(name, result, cloudMeta) {
   if (!cloudMeta || !APP_TOOLS.includes(name) || result.isError) return result;
   return { ...result, _meta: { ...result._meta, "cloudinary/cloudName": cloudMeta } };

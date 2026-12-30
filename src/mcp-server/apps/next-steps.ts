@@ -89,7 +89,7 @@ const REPLY_GUIDANCE: ReadonlyMap<string, Guidance> = new Map<string, Guidance>(
   ["get-asset-details", ONE_ASSET],
   ["upload-asset", ONE_ASSET],
   // Listed only when the upload app is on, so it has one wording.
-  ["upload-from-computer",
+  ["upload-from-device",
     "When you tell the user to choose the files, add in that sentence one thing you can do with the files once they are uploaded, for example \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
     + `${FOLLOW_THE_USER}. `
     + "When the upload ends, the view writes a short message for the user to send, saying that the files are up. Answer that message with the same offer in one sentence. "

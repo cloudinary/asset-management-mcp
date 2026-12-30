@@ -152,7 +152,7 @@ test("the descriptions ask for one inviting sentence with a next step, early eno
   for (const name of ["generate-image", "generate-image-from-images", "transform-asset"]) {
     expect(description(name).slice(0, 1500), name).toContain("end with one short, inviting question that offers a next step");
   }
-  expect(description("upload-from-computer").slice(0, 1500)).toContain("add in that sentence one thing you can do with the files once they are uploaded");
+  expect(description("upload-from-device").slice(0, 1500)).toContain("add in that sentence one thing you can do with the files once they are uploaded");
   // Only the gallery is a place to select in.
   for (const name of ["list-images", "list-videos", "list-files", "search-assets"]) {
     expect(description(name).slice(0, 2000), name).toContain("The user selects assets by clicking them in the view");

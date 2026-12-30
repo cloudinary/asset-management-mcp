@@ -1,11 +1,11 @@
 /*
- * upload-asset and files on the user's computer.
+ * upload-asset and files on the user's device.
  *
- * When the server lists upload-from-computer, a file on the user's computer
+ * When the server lists upload-from-device, a file on the user's device
  * goes through it: upload-asset's description and its `file` field stop
  * offering local paths, and a client that shows MCP Apps gets a refusal for
  * a local file reference, before any request is sent, in local and hosted
- * mode, with an API key or OAuth. Without upload-from-computer nothing
+ * mode, with an API key or OAuth. Without upload-from-device nothing
  * changes (src/mcp-server/apps/local-file-guard.ts).
  *
  * No browser here: each test starts the built server over stdio. A local
@@ -30,12 +30,12 @@ const UI_CAPABILITY = {
   extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
 };
 const UPLOAD_TOOL = "upload-asset";
-const PICKER_TOOL = "upload-from-computer";
+const PICKER_TOOL = "upload-from-device";
 
-const REFUSAL = "This is a file on the user's computer. "
-  + "Call upload-from-computer: it opens a view where the user picks the files, and the view uploads them. "
+const REFUSAL = "This is a file on the user's device. "
+  + "Call upload-from-device: it opens a view where the user picks the files, and the view uploads them. "
   + "Do not retry upload-asset with this path.";
-const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's computer";
+const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's device";
 
 // The generated text the server rewrites. If a regenerated tool stops
 // containing these, the rewrite no longer matches and these tests fail.
@@ -166,7 +166,7 @@ test("the generated upload-asset texts still hold the lines the server rewrites"
 for (const hosted of [false, true]) {
   const mode = hosted ? "hosted" : "local";
 
-  test(`${mode} mode: upload-asset's description and file field send a local file to upload-from-computer`, async () => {
+  test(`${mode} mode: upload-asset's description and file field send a local file to upload-from-device`, async () => {
     const { client: plain } = await connect({ hosted, args: ["--mcp-apps", "none"] });
     const generated = await listedUploadTool(plain);
     const { client } = await connect({ hosted });
@@ -176,7 +176,7 @@ for (const hosted of [false, true]) {
     for (const [label, text] of [["description", description], ["file field", fileField]] as const) {
       expect(text, label).not.toContain("file://");
       expect(text, label).not.toMatch(/local file path/i);
-      expect(text, label).toContain(`For a file on the user's computer, call ${PICKER_TOOL}`);
+      expect(text, label).toContain(`For a file on the user's device, call ${PICKER_TOOL}`);
     }
 
     // Every other line is still there, in the same order. The reply guidance
@@ -224,17 +224,17 @@ for (const hosted of [false, true]) {
     });
   }
 
-  test(`${mode} mode: the instructions send a local file to upload-from-computer`, async () => {
+  test(`${mode} mode: the instructions send a local file to upload-from-device`, async () => {
     const { client } = await connect({ hosted });
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain(`For a file on the user's computer, always call ${PICKER_TOOL}`);
+    expect(instructions).toContain(`For a file on the user's device, always call ${PICKER_TOOL}`);
     expect(instructions).not.toContain("file://");
   });
 }
 
 // ── Where the picker cannot open, nothing changes ──
 
-test("local mode, a client without MCP Apps: a file:// path is read and uploaded, as upload-from-computer tells it", async ({}, testInfo) => {
+test("local mode, a client without MCP Apps: a file:// path is read and uploaded, as upload-from-device tells it", async ({}, testInfo) => {
   const photo = testInfo.outputPath("red-sneaker.png");
   const bytes = Buffer.from("not really a png");
   await writeFile(photo, bytes);
@@ -279,12 +279,12 @@ test.describe("Upload app off", () => {
 
   for (const hosted of [false, true]) {
     const mode = hosted ? "hosted" : "local";
-    test(`${mode} mode: the instructions don't name upload-from-computer`, async () => {
+    test(`${mode} mode: the instructions don't name upload-from-device`, async () => {
       const { client } = await connect({ hosted, args: appsOff });
       const instructions = client.getInstructions() ?? "";
       expect(instructions).not.toContain(PICKER_TOOL);
       if (hosted) {
-        expect(instructions).toContain("This server cannot read files on the user's computer");
+        expect(instructions).toContain("This server cannot read files on the user's device");
         expect(instructions).not.toContain("file://");
       } else {
         expect(instructions).toContain("For a local file, pass its path as file:///absolute/path.");
@@ -293,7 +293,7 @@ test.describe("Upload app off", () => {
   }
 });
 
-test("--tool without upload-from-computer: upload-asset keeps its generated texts and reads a file:// path", async ({}, testInfo) => {
+test("--tool without upload-from-device: upload-asset keeps its generated texts and reads a file:// path", async ({}, testInfo) => {
   const photo = testInfo.outputPath("red-sneaker.png");
   const bytes = Buffer.from("a png in name only");
   await writeFile(photo, bytes);

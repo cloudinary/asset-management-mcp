@@ -3,7 +3,7 @@
  *
  * Why a tool: an MCP App opens only through a tool call, and a host shows it
  * only for a call that succeeded (seen in Claude Desktop). upload-asset
- * cannot be that call for a file on the user's computer: a hosted server has
+ * cannot be that call for a file on the user's device: a hosted server has
  * no access to the user's disk, so the call fails and no view opens. This
  * tool succeeds at once and uploads nothing. The user picks or drops files in
  * the view, and the view posts each one straight to the Cloudinary Upload API
@@ -24,7 +24,7 @@ import { isRemoteMCP } from "../../hooks/runtimeMode.js";
 import type { ToolDefinition } from "../tools.js";
 import { appUri } from "./uri.js";
 
-export const UPLOAD_FROM_COMPUTER_TOOL = "upload-from-computer";
+export const UPLOAD_FROM_DEVICE_TOOL = "upload-from-device";
 
 /**
  * The largest file the picker takes, in megabytes. The app checks it before
@@ -50,7 +50,7 @@ export const NO_PICKER_TEXT_LOCAL =
   + "Upload the file with upload-asset instead and pass its path as file:///absolute/path. Ask the user for the path if you do not have it.";
 
 export const NO_PICKER_TEXT_HOSTED =
-  "This client cannot show the file picker, and this server cannot read files on the user's computer, so nothing was uploaded. "
+  "This client cannot show the file picker, and this server cannot read files on the user's device, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 
 // For a client whose capabilities the server does not know: true whether or
@@ -64,7 +64,7 @@ export const PICKER_UNKNOWN_TEXT_LOCAL = PICKER_IF_SHOWN
   + "Ask the user for the path if you do not have it.";
 
 export const PICKER_UNKNOWN_TEXT_HOSTED = PICKER_IF_SHOWN
-  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's computer: "
+  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's device: "
   + "ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 
 const args = {
@@ -76,11 +76,11 @@ const args = {
   ),
 };
 
-export const tool$uploadFromComputer: ToolDefinition<typeof args> = {
-  name: UPLOAD_FROM_COMPUTER_TOOL,
+export const tool$uploadFromDevice: ToolDefinition<typeof args> = {
+  name: UPLOAD_FROM_DEVICE_TOOL,
   description:
-    "Opens a file picker in the chat so the user can upload files from their own computer to Cloudinary.\n\n"
-    + "Use it whenever the user asks to upload a file that is on their computer or device: a local file, a path on their machine, a file on their desktop, or a chat attachment you cannot reach. "
+    "Opens a file picker in the chat so the user can upload files from their own device, such as a computer or a phone, to Cloudinary.\n\n"
+    + "Use it whenever the user asks to upload a file that is on their computer, phone or other device: a local file, a path on their machine, a file on their desktop, or a chat attachment you cannot reach. "
     + "It uploads nothing itself and returns at once. The user picks or drops one or several files in the view, and the view sends them straight to Cloudinary "
     + `(up to ${PICKER_MAX_FILE_MB} MB each).\n\n`
     + "After calling it, tell the user in one short sentence to choose the files in the view. Do not say that anything was uploaded.\n\n"
@@ -89,7 +89,7 @@ export const tool$uploadFromComputer: ToolDefinition<typeof args> = {
   scopes: ["librarian", "builder"],
   args,
   annotations: {
-    title: "Upload From Computer",
+    title: "Upload From Device",
     destructiveHint: false,
     idempotentHint: true,
     openWorldHint: false,
@@ -98,7 +98,7 @@ export const tool$uploadFromComputer: ToolDefinition<typeof args> = {
     readOnlyHint: false,
   },
   _meta: {
-    ui: { resourceUri: appUri("asset-upload", UPLOAD_FROM_COMPUTER_TOOL) },
+    ui: { resourceUri: appUri("asset-upload", UPLOAD_FROM_DEVICE_TOOL) },
   },
   tool: () => ({
     content: [{

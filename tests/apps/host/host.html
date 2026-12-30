@@ -35,7 +35,7 @@
 <header>
   <h1>MCP Apps test host</h1>
   <label>tool <select id="tool">
-    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option><option>upload-from-computer</option>
+    <option>search-assets</option><option>list-images</option><option>list-videos</option><option>list-files</option><option>get-asset-details</option><option>upload-asset</option><option>upload-from-device</option>
   </select></label>
   <label><input type="checkbox" id="modelContext"> host takes model context</label>
   <label><input type="checkbox" id="telemetry"> analytics on</label>
@@ -57,7 +57,7 @@
  *   tool=search-assets|list-images|...   the tool the assistant called
  *                                        (get-asset-details opens the details
  *                                        app, upload-asset the upload app,
- *                                        upload-from-computer the same app
+ *                                        upload-from-device the same app
  *                                        as a file picker)
  *   args=<json>                          its arguments (default: /defaults)
  *   result=none                          send the tool input, but no result yet

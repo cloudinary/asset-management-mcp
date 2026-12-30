@@ -1,7 +1,7 @@
 /*
  * The asset upload app, driven in a browser inside the local test host.
  * Opened by upload-asset it only shows the assistant's upload: no file picker
- * and no form. Opened by upload-from-computer it is a file picker that asks
+ * and no form. Opened by upload-from-device it is a file picker that asks
  * sign-upload for a signature and posts each file straight to the Upload API.
  * Mock data only (host/fixtures.mjs): the tools and the Upload API are
  * answered by mocks that store nothing, and no request leaves the machine.
@@ -35,7 +35,7 @@ declare global {
 const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_upload_";
 const UPLOAD_TOOL = "upload-asset";
 const SIGN_TOOL = "get-signed-thumbnails";
-const PICKER_TOOL = "upload-from-computer";
+const PICKER_TOOL = "upload-from-device";
 const SIGN_UPLOAD_TOOL = "sign-upload";
 const ANALYTICS_ORIGIN = "https://analytics-api.cloudinary.com";
 const UPLOAD_API_ORIGINS = ["https://api.cloudinary.com", "https://api-eu.cloudinary.com", "https://api-ap.cloudinary.com"];
@@ -316,7 +316,7 @@ test("the upload app's CSP lists the Upload API origins, with analytics on and o
   }
 });
 
-test.describe("File picker (opened by upload-from-computer)", () => {
+test.describe("File picker (opened by upload-from-device)", () => {
   const MAX_FILE_BYTES = 100 * 1024 * 1024;
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   const chair = { name: "walnut-chair.png", mimeType: "image/png", buffer: PNG };
@@ -707,7 +707,7 @@ test.describe("File picker (opened by upload-from-computer)", () => {
   });
 });
 
-test.describe("The upload-from-computer and sign-upload tools on the server", () => {
+test.describe("The upload-from-device and sign-upload tools on the server", () => {
   const serverBin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../bin/mcp-server.js");
   const UI_CAPABILITY = {
     extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
@@ -757,19 +757,19 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
       const client = await connect({ hosted });
       const { tools } = await client.listTools();
       const tool = tools.find((t) => t.name === PICKER_TOOL);
-      expect(tool, "upload-from-computer is listed").toBeTruthy();
+      expect(tool, "upload-from-device is listed").toBeTruthy();
       expect(tool!.inputSchema.required ?? []).toEqual([]);
       expect(Object.keys(tool!.inputSchema.properties ?? {}).sort()).toEqual(["asset_folder", "tags"]);
       const ui = (tool!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
-      expect(ui.resourceUri).toBe("ui://cloudinary/asset-upload/upload-from-computer.html");
+      expect(ui.resourceUri).toBe("ui://cloudinary/asset-upload/upload-from-device.html");
       // Not app-only: the model must be able to call it.
       expect(ui.visibility).toBeUndefined();
     });
 
-    test(`${mode} mode: the instructions send a file on the user's computer to the tool`, async () => {
+    test(`${mode} mode: the instructions send a file on the user's device to the tool`, async () => {
       const client = await connect({ hosted });
       const instructions = client.getInstructions() ?? "";
-      expect(instructions).toContain("For a file on the user's computer, always call upload-from-computer");
+      expect(instructions).toContain("For a file on the user's device, always call upload-from-device");
       expect(instructions).not.toContain("sign-upload");
       expect(instructions).not.toContain("file:///");
     });
@@ -881,7 +881,7 @@ test.describe("The upload-from-computer and sign-upload tools on the server", ()
     // So is every other tool, except the ones an app calls: the tools whose
     // result an app shows, and the app-only tools.
     const open = tools.filter((t) => visibility(t) === undefined).map((t) => t.name).sort();
-    expect(open).toEqual(["get-asset-details", "list-files", "list-images", "list-videos", "search-assets", "upload-from-computer"]);
+    expect(open).toEqual(["get-asset-details", "list-files", "list-images", "list-videos", "search-assets", "upload-from-device"]);
     const appOnly = tools.filter((t) => String(visibility(t)) === "app").map((t) => t.name).sort();
     expect(appOnly).toEqual(["get-archive-download", "get-signed-thumbnails", "sign-upload"]);
     for (const name of ["generate-archive", "generate-image", "publish-collection", "move-folder"]) {

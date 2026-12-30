@@ -11,7 +11,7 @@
  *   no picker, no form and no error view. A failed or cancelled call shows
  *   one quiet line, for a host that does show the app then.
  *
- * - upload-from-computer: a file picker. The user drops or browses for one or
+ * - upload-from-device: a file picker. The user drops or browses for one or
  *   several files. For each file, one at a time, the app asks the server's
  *   sign-upload tool for a signature and posts the file itself straight to
  *   the Cloudinary Upload API: the file never passes through the MCP server.
@@ -36,8 +36,8 @@ import {
 import { SIGN_UPLOAD_TOOL, UPLOAD_API_ORIGINS } from "./sign-upload.js";
 import {
   PICKER_MAX_FILE_MB,
-  UPLOAD_FROM_COMPUTER_TOOL,
-} from "./upload-from-computer.js";
+  UPLOAD_FROM_DEVICE_TOOL,
+} from "./upload-from-device.js";
 import { injectToolName } from "./uri.js";
 
 export function getAssetUploadHtml(toolName?: string): string {
@@ -66,7 +66,7 @@ body { padding: var(--cld-sp-lg); }
 .quiet { color: var(--app-text2); }
 .quiet-small { font-size: 13px; color: var(--app-text2); overflow-wrap: anywhere; }
 
-/* ── File picker (opened by upload-from-computer) ── */
+/* ── File picker (opened by upload-from-device) ── */
 :root { --app-bad: var(--cld-error); }
 .upload.pick { gap: var(--cld-sp-md); }
 .btn-secondary {
@@ -118,12 +118,12 @@ var LOG_PREFIX = "[upload]";
 var MIN_HEIGHT = 120;
 var BODY_PADDING = 20;          // px around the screen; matches the CSS
 var UPLOAD_TOOL = "upload-asset";
-var PICKER_TOOL = "${UPLOAD_FROM_COMPUTER_TOOL}";
+var PICKER_TOOL = "${UPLOAD_FROM_DEVICE_TOOL}";
 var TRACK_APP = "asset-upload";
 var TRACK_TOOLS = [UPLOAD_TOOL, PICKER_TOOL];
 var displayMode = "inline";
 // The tool that opened the app decides the mode: a file picker for
-// upload-from-computer, the result of the assistant's upload otherwise.
+// upload-from-device, the result of the assistant's upload otherwise.
 var pickerMode = window.__MCP_TOOL_NAME__ === PICKER_TOOL;
 var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL };
 // The picker is on screen before its own tool result arrives, and on a hosted
@@ -301,11 +301,11 @@ function renderDone(r, backLabel) {
   focusIfActive(document.getElementById("done-status"));
 }
 
-/* ── File picker (opened by upload-from-computer) ── */
+/* ── File picker (opened by upload-from-device) ── */
 // Each file goes straight from this view to the Cloudinary Upload API, with
 // a signature from the server's sign-upload tool (sign-upload.ts). The cap
 // is checked before anything is sent; see PICKER_MAX_FILE_MB in
-// upload-from-computer.ts.
+// upload-from-device.ts.
 var MAX_FILE_MB = ${PICKER_MAX_FILE_MB};
 var MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 var MAX_FILES_PER_PICK = 20;

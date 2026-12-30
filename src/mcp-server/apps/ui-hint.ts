@@ -10,7 +10,7 @@
  * It goes in a second text item: the apps read only the first one, which keeps
  * the JSON they need unchanged.
  *
- * upload-from-computer is the exception: its view is a file picker, not a
+ * upload-from-device is the exception: its view is a file picker, not a
  * result, so its whole text is replaced: by one that says the picker is open
  * and nothing was uploaded yet, or, when the server cannot tell, by one that
  * says what to do with a view and without one.
@@ -26,8 +26,8 @@ import {
   PICKER_OPEN_TEXT,
   PICKER_UNKNOWN_TEXT_HOSTED,
   PICKER_UNKNOWN_TEXT_LOCAL,
-  UPLOAD_FROM_COMPUTER_TOOL,
-} from "./upload-from-computer.js";
+  UPLOAD_FROM_DEVICE_TOOL,
+} from "./upload-from-device.js";
 import { MCP_APP_MIME_TYPE } from "./uri.js";
 
 // The key a client uses in `capabilities.extensions` to declare MCP Apps.
@@ -87,7 +87,7 @@ export function withAppShownHint<R extends object>(result: R): R {
   return { ...result, content: [...content, { type: "text", text: APP_SHOWN_HINT }] };
 }
 
-// Replaces the text of upload-from-computer.
+// Replaces the text of upload-from-device.
 export function withPickerText<R extends object>(result: R, text: string): R {
   if ((result as { isError?: unknown }).isError === true) return result;
   return { ...result, content: [{ type: "text", text }] };
@@ -103,7 +103,7 @@ export function attachAppShownHint(
     const name = (request.params as { name?: unknown } | undefined)?.name;
     if (typeof name !== "string" || !appTools.has(name)) return result;
     const support = clientAppSupport(server, ctx);
-    if (name === UPLOAD_FROM_COMPUTER_TOOL) {
+    if (name === UPLOAD_FROM_DEVICE_TOOL) {
       if (support === "yes") return withPickerText(result, PICKER_OPEN_TEXT);
       if (support === "unknown") {
         return withPickerText(

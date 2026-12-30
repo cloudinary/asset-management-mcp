@@ -1,6 +1,6 @@
 /*
- * A file on the user's computer goes through upload-from-computer, not
- * upload-asset, whenever the server lists upload-from-computer.
+ * A file on the user's device goes through upload-from-device, not
+ * upload-asset, whenever the server lists upload-from-device.
  *
  * upload-asset's generated description offers local paths (file://), and in
  * local mode such a call works, so the model took that path and the file
@@ -8,10 +8,10 @@
  * and whatever the sign-in (API key or OAuth):
  *
  * - tools/list: upload-asset's description and its `file` field no longer
- *   offer local paths, and send the model to upload-from-computer.
+ *   offer local paths, and send the model to upload-from-device.
  * - tools/call: upload-asset refuses a local file reference before any
  *   request is sent, when the client declared MCP Apps support. A client
- *   without it cannot show the picker, and upload-from-computer tells the
+ *   without it cannot show the picker, and upload-from-device tells the
  *   model there to use upload-asset with a file:// path (local mode), so
  *   that call has to keep working.
  *
@@ -21,7 +21,7 @@
  * covers a client without the picker too. A local server lets the call
  * through: it can read the file.
  *
- * The server registers this only when it lists upload-from-computer. Without
+ * The server registers this only when it lists upload-from-device. Without
  * it (upload app off, --tool without it, or dynamic mode, where execute_tool
  * opens no view) upload-asset is left as it is.
  */
@@ -29,19 +29,19 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { isRemoteMCP } from "../../hooks/runtimeMode.js";
 import { clientAppSupport } from "./ui-hint.js";
-import { UPLOAD_FROM_COMPUTER_TOOL } from "./upload-from-computer.js";
+import { UPLOAD_FROM_DEVICE_TOOL } from "./upload-from-device.js";
 
 export const UPLOAD_ASSET_TOOL = "upload-asset";
 
 export const LOCAL_FILE_REFUSAL =
-  "This is a file on the user's computer. "
-  + `Call ${UPLOAD_FROM_COMPUTER_TOOL}: it opens a view where the user picks the files, and the view uploads them. `
+  "This is a file on the user's device. "
+  + `Call ${UPLOAD_FROM_DEVICE_TOOL}: it opens a view where the user picks the files, and the view uploads them. `
   + `Do not retry ${UPLOAD_ASSET_TOOL} with this path.`;
 
 // A hosted server, for a client whose capabilities it does not know.
 export const LOCAL_FILE_REFUSAL_UNKNOWN =
-  "This is a file on the user's computer, which this server cannot read. "
-  + `Call ${UPLOAD_FROM_COMPUTER_TOOL}, and if no file picker view appears, ask the user for a public HTTPS URL of the file. `
+  "This is a file on the user's device, which this server cannot read. "
+  + `Call ${UPLOAD_FROM_DEVICE_TOOL}, and if no file picker view appears, ask the user for a public HTTPS URL of the file. `
   + `Do not retry ${UPLOAD_ASSET_TOOL} with this path.`;
 
 // The generated text this module rewrites (src/mcp-server/tools/uploadUpload.ts
@@ -53,11 +53,11 @@ const GENERATED_FILE_FIELD_LOCAL_ITEM = "- Local file path starting with file://
 const GENERATED_SOURCES_END = "- FTP addresses\n";
 
 const USE_PICKER =
-  `For a file on the user's computer, call ${UPLOAD_FROM_COMPUTER_TOOL}: it opens a view where the user picks the files. `
+  `For a file on the user's device, call ${UPLOAD_FROM_DEVICE_TOOL}: it opens a view where the user picks the files. `
   + "Don't pass a local path here.";
 
 /**
- * True for a file on the user's computer: a file: URL, an absolute path
+ * True for a file on the user's device: a file: URL, an absolute path
  * (/…, ~/…, C:\…, \\server\…) or a relative one (photo.jpg, ./photo.jpg).
  * False for a URL with a scheme (https:, http:, s3:, gs:, ftp:, data:).
  *

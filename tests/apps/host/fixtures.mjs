@@ -29,7 +29,7 @@ export const DEFAULT_ARGS = {
   "get-asset-details": { asset_id: assetId(60) },
   // No file: like the real tool, the mock refuses the call.
   "upload-asset": {},
-  "upload-from-computer": {},
+  "upload-from-device": {},
 };
 
 // Where the test host points the assets' URLs for delivery=<key>, instead of
@@ -226,7 +226,7 @@ export const DETAILS = detailsAssets();
 // The folders search-folders knows, and the asset the upload mock "saves".
 export const FOLDERS = ["spring-catalog", "spring-catalog/kitchen", "archive", "brand-assets"];
 export const UPLOADED_ASSET_ID = assetId(90);
-export const PICKER_TOOL = "upload-from-computer";
+export const PICKER_TOOL = "upload-from-device";
 export const UPLOAD_VERSION = 1767225600 + 90 * 3600;
 
 function searchFolders(args) {

@@ -56,7 +56,7 @@ async function openDetails(page: Page, asset = DETAILS.rich) {
 }
 
 async function openPicker(page: Page) {
-  await page.goto("/?" + new URLSearchParams({ tool: "upload-from-computer", args: "{}" }).toString());
+  await page.goto("/?" + new URLSearchParams({ tool: "upload-from-device", args: "{}" }).toString());
   const app = page.locator("#app").contentFrame();
   await expect(app.locator("#drop-zone")).toBeVisible();
   return app;

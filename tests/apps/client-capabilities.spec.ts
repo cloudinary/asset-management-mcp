@@ -7,8 +7,8 @@
  * initialize, but the hosted server answers each request with a new server,
  * so a tools/call arrives with no capabilities at all: the server cannot tell
  * (clientAppSupport in src/mcp-server/apps/ui-hint.ts). Then upload-asset
- * still refuses a file on the user's computer, which a hosted server can
- * never read, upload-from-computer answers with a text that is true whether
+ * still refuses a file on the user's device, which a hosted server can
+ * never read, upload-from-device answers with a text that is true whether
  * or not its view opens, and no "already shown" note is added.
  *
  * Each test starts the built server: `serve` over HTTP with the variable a
@@ -37,26 +37,26 @@ const UI_CAPABILITY = {
 const MODERN = "2026-07-28";
 
 // ── The texts the model gets ───────────────────────────────────────
-const REFUSAL_KNOWN = "This is a file on the user's computer. "
-  + "Call upload-from-computer: it opens a view where the user picks the files, and the view uploads them. "
+const REFUSAL_KNOWN = "This is a file on the user's device. "
+  + "Call upload-from-device: it opens a view where the user picks the files, and the view uploads them. "
   + "Do not retry upload-asset with this path.";
-const REFUSAL_UNKNOWN = "This is a file on the user's computer, which this server cannot read. "
-  + "Call upload-from-computer, and if no file picker view appears, ask the user for a public HTTPS URL of the file. "
+const REFUSAL_UNKNOWN = "This is a file on the user's device, which this server cannot read. "
+  + "Call upload-from-device, and if no file picker view appears, ask the user for a public HTTPS URL of the file. "
   + "Do not retry upload-asset with this path.";
 const PICKER_IF_SHOWN = "Nothing has been uploaded yet. "
   + "If a file picker view is shown in the chat, it uploads the files the user chooses there by itself, so upload-asset is not needed for them. ";
 const PICKER_UNKNOWN_HOSTED = PICKER_IF_SHOWN
-  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's computer: "
+  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's device: "
   + "ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 const PICKER_UNKNOWN_LOCAL = PICKER_IF_SHOWN
   + "If no view is shown, this client cannot show it: upload the file with upload-asset and pass its path as file:///absolute/path. "
   + "Ask the user for the path if you do not have it.";
 const PICKER_OPEN = "A file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
   + "The view uploads the files the user chooses there by itself, so upload-asset is not needed for them.";
-const NO_PICKER_HOSTED = "This client cannot show the file picker, and this server cannot read files on the user's computer, so nothing was uploaded. "
+const NO_PICKER_HOSTED = "This client cannot show the file picker, and this server cannot read files on the user's device, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 const HINT = "The user sees this result in an interactive Cloudinary view in the chat.";
-const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's computer";
+const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's device";
 
 const LOCAL_REFERENCES = [
   "file:///Users/maya/Desktop/spring-catalog/red-sneaker.png",
@@ -249,10 +249,10 @@ test.describe("Hosted server", () => {
       expect(sent().map((r) => r.file)).toEqual(REMOTE_SOURCES);
     });
 
-    test("upload-from-computer says what to do with a view and without one, and claims no open picker", async () => {
+    test("upload-from-device says what to do with a view and without one, and claims no open picker", async () => {
       const { cloud } = newCloud();
       const { call } = await legacyClient(cloud, UI_CAPABILITY);
-      const result = await call("upload-from-computer", { asset_folder: "spring-catalog" });
+      const result = await call("upload-from-device", { asset_folder: "spring-catalog" });
       expect(result.isError === true).toBe(false);
       expect(texts(result)).toEqual([PICKER_UNKNOWN_HOSTED]);
       expect(texts(result)[0]).not.toContain("is now open");
@@ -272,7 +272,7 @@ test.describe("Hosted server", () => {
     const { cloud, sent } = newCloud();
     const call = (name: string, args: object) => modernCall(oauth(cloud), UI_CAPABILITY, name, args);
 
-    expect(texts(await call("upload-from-computer", {}))).toEqual([PICKER_OPEN]);
+    expect(texts(await call("upload-from-device", {}))).toEqual([PICKER_OPEN]);
 
     for (const file of LOCAL_REFERENCES) {
       const result = await call("upload-asset", uploadArgs(file));
@@ -295,7 +295,7 @@ test.describe("Hosted server", () => {
     const { cloud, sent } = newCloud();
     const call = (name: string, args: object, headers = oauth(cloud)) => modernCall(headers, {}, name, args);
 
-    expect(texts(await call("upload-from-computer", {}))).toEqual([NO_PICKER_HOSTED]);
+    expect(texts(await call("upload-from-device", {}))).toEqual([NO_PICKER_HOSTED]);
     expect(texts(await call("list-images", {}))).toEqual([API_REPLY]);
 
     // As before this change: with an API key the server's own check answers
@@ -303,7 +303,7 @@ test.describe("Hosted server", () => {
     const result = await call("upload-asset", uploadArgs(LOCAL_REFERENCES[0]!), apiKey(cloud));
     expect(result.isError).toBe(true);
     expect(texts(result).join("\n")).toContain(HOSTED_HOOK_ERROR);
-    expect(texts(result).join("\n")).not.toContain("This is a file on the user's computer");
+    expect(texts(result).join("\n")).not.toContain("This is a file on the user's device");
     expect(sent().filter((r) => r.url.includes("/upload"))).toEqual([]);
   });
 });
@@ -311,7 +311,7 @@ test.describe("Hosted server", () => {
 // ── Local mode, before initialize ──────────────────────────────────
 // Over stdio a request sent before initialize has no capabilities either.
 // A local server can read the file, so upload-asset is left as it is.
-test("local mode, a request before initialize: upload-from-computer gives the local text for both kinds of client, and upload-asset reads a file:// path", async ({}, testInfo) => {
+test("local mode, a request before initialize: upload-from-device gives the local text for both kinds of client, and upload-asset reads a file:// path", async ({}, testInfo) => {
   const photo = testInfo.outputPath("red-sneaker.png");
   const bytes = Buffer.from("not really a png");
   await writeFile(photo, bytes);
@@ -342,7 +342,7 @@ test("local mode, a request before initialize: upload-from-computer gives the lo
       server.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
     });
 
-    expect(texts(await call("upload-from-computer", {}))).toEqual([PICKER_UNKNOWN_LOCAL]);
+    expect(texts(await call("upload-from-device", {}))).toEqual([PICKER_UNKNOWN_LOCAL]);
     const upload = await call("upload-asset", uploadArgs(`file://${photo}`));
     expect(upload.isError === true, texts(upload).join("\n")).toBe(false);
     expect(sent().map((r) => r.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
