@@ -1,17 +1,5 @@
 /*
  * The cloud name in the apps' usage analytics events.
- *
- * A local server writes the cloud name from its settings into the app's HTML.
- * A hosted server serves many accounts and has none to write, so it puts the
- * cloud name from the user's OAuth token next to the result of every tool
- * that opens an app (_meta["cloudinary/cloudName"]). Without one, the app
- * reads it from the result's delivery URLs, then falls back on the last one
- * it saw on this device.
- *
- * The first group starts the built server in hosted mode over HTTP, as a
- * hosted deployment runs it, with made-up tokens; a local HTTP server plays
- * the Cloudinary API. The others drive the apps in the test host. No account
- * is used and no request leaves the machine.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import http from "node:http";
@@ -74,15 +62,12 @@ const APP_CALLS: [string, Record<string, unknown>][] = [
   ["upload-from-device", {}],
 ];
 const MISSING_ASSET = "missing-asset";
-// A hosted server needs a cloud name for the API's paths. It comes in its own
-// header here, a different one from the token's, so a test can tell which of
-// the two reached the app.
+// A hosted server needs a cloud name for the API's paths.
 const PATH_CLOUD = "api-path-cloud";
 
 let api: http.Server;
 let apiUrl = "";
-// Where the list-images answer points its assets: the test host, so the
-// gallery's thumbnails load from it.
+// Where the list-images answer points its assets: the test host, so the gallery's thumbnails load from it.
 let deliveryOrigin = "";
 let hosted: ChildProcess | null = null;
 let hostedUrl = "";
@@ -97,8 +82,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-// The environment without the caller's Cloudinary settings, so a real
-// account is never used.
+// The environment without the caller's Cloudinary settings, so a real account is never used.
 function cleanEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -157,8 +141,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 }
 
 // ── The apps in the test host ──────────────────────────────────────
-// Nothing may leave the machine. Delivery URLs that point at a CDN or a
-// custom domain are answered here; anything else is a leak.
+// Nothing may leave the machine.
 const DELIVERY_HOSTS = Object.values(DELIVERY_BASES).map((u) => new URL(u).hostname);
 const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="3" fill="#bbb"/></svg>';
 let leaks: string[] = [];
@@ -288,8 +271,7 @@ test.describe("Hosted server", () => {
     await page.addInitScript((r) => { window.testHostResult = r; }, result);
     const app = await openApp(page, { tool: "list-images", server: "hosted", args: JSON.stringify({ max_results: 10 }) });
     await expect(app.locator("#gallery-grid .card").first()).toBeVisible();
-    // The first page's URLs point at the test host: the cloud name can only
-    // have come from _meta.
+    // The first page's URLs point at the test host: the cloud name can only have come from _meta.
     expect(JSON.stringify(result.content)).not.toContain("cloudinary.com/");
 
     const events = await renderedEvents(page);
@@ -423,8 +405,7 @@ test.describe("The apps on a hosted server", () => {
     expect(events[0]!["count_bucket"]).toBe("0");
     for (const e of events) expect(e["cloud_name"]).toBe(CLAIM);
 
-    // The picker with no result at all: its first event waits a moment, then
-    // goes with the kept one.
+    // The picker with no result at all: its first event waits a moment, then goes with the kept one.
     await openApp(page, { tool: "upload-from-device", server: "hosted", result: "none" });
     for (const e of await renderedEvents(page)) expect(e["cloud_name"]).toBe(CLAIM);
   });

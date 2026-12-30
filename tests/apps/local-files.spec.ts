@@ -1,16 +1,5 @@
 /*
  * upload-asset and files on the user's device.
- *
- * When the server lists upload-from-device, a file on the user's device
- * goes through it: upload-asset's description and its `file` field stop
- * offering local paths, and a client that shows MCP Apps gets a refusal for
- * a local file reference, before any request is sent, in local and hosted
- * mode, with an API key or OAuth. Without upload-from-device nothing
- * changes (src/mcp-server/apps/local-file-guard.ts).
- *
- * No browser here: each test starts the built server over stdio. A local
- * HTTP server plays the Cloudinary API and records what reaches it, so no
- * account is used and no request leaves the machine.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -37,8 +26,7 @@ const REFUSAL = "This is a file on the user's device. "
   + "Do not retry upload-asset with this path.";
 const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's device";
 
-// The generated text the server rewrites. If a regenerated tool stops
-// containing these, the rewrite no longer matches and these tests fail.
+// The generated text the server rewrites.
 const GENERATED_LOCAL_PATH_LINE =
   "- Local file paths (SDKs/MCP server only). For MCP server path MUST start with file://";
 const GENERATED_FILE_FIELD_LOCAL_ITEM = "- Local file path starting with file://.";
@@ -100,8 +88,7 @@ type Options = {
   args?: string[];
 };
 
-// Each server gets its own cloud name, so a test reads only the requests its
-// own server sent.
+// Each server gets its own cloud name, so a test reads only the requests its own server sent.
 async function connect(opts: Options = {}) {
   const cloud = `demo-${process.pid}-${++cloudCount}`;
   // Drop the caller's Cloudinary settings so a real account is never used.
@@ -179,8 +166,7 @@ for (const hosted of [false, true]) {
       expect(text, label).toContain(`For a file on the user's device, call ${PICKER_TOOL}`);
     }
 
-    // Every other line is still there, in the same order. The reply guidance
-    // is left out: it is worded for a server with the view or without it.
+    // Every other line is still there, in the same order.
     const keep = (text: string, drop: string) => text.split("\n")
       .filter((l) => l !== drop && l !== "" && !l.startsWith("Replying to the user:"));
     const rest = (text: string, lines: string[]) => {

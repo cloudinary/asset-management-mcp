@@ -1,13 +1,5 @@
 /*
- * App-only tool that signs preview URLs for assets of the `authenticated`
- * delivery type: the asset gallery's card thumbnails, and the large preview
- * of the asset details screen and of the upload screen's result.
- *
- * A preview is the asset's delivery URL with a transformation added. For an
- * authenticated asset that URL needs a signature, and the signature needs the
- * API secret, which the app must never hold. So the server signs, and only for
- * a closed list of fixed transformations (the variants below): never a
- * transformation or size the caller chooses.
+ * App-only tool that signs preview URLs for assets of the `authenticated` delivery type.
  */
 
 import { createHash } from "node:crypto";
@@ -22,8 +14,7 @@ export const SIGNED_THUMBNAILS_TOOL = "get-signed-thumbnails";
 const THUMB_W = 300;
 const THUMB_H = 225;
 
-// The details view's preview (previewUrl in SHARED_JS_DETAILS_VIEW,
-// app-shared.ts): the longest side, and the size of an audio waveform.
+// The details view's preview: the longest side, and the size of an audio waveform.
 const PREVIEW_MAX = 1000;
 const WAVEFORM_W = 1000;
 const WAVEFORM_H = 200;
@@ -54,22 +45,13 @@ const MEDIA_FORMATS: ReadonlySet<string> = new Set([
   "aac", "aiff", "amr", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma",
 ]);
 
-/**
- * A delivery URL signature, as documented in
- * https://cloudinary.com/documentation/delivery_url_signatures: the URL part
- * that follows the signature, then the API secret, hashed with SHA-1 (the SDK
- * default; Cloudinary accepts SHA-1 and SHA-256), URL-safe base64, first 8
- * characters.
- */
+/** Signs a URL path: https://cloudinary.com/documentation/delivery_url_signatures */
 export function deliverySignature(toSign: string, apiSecret: string): string {
   return createHash("sha1").update(toSign + apiSecret).digest("base64url")
     .slice(0, 8);
 }
 
-// The public ID as Cloudinary writes it in its own URLs: the signature covers
-// the path exactly as it appears there. Only / and : stay as they are.
-// encodeURIComponent leaves ! ' ( ) * ~ unescaped, but Cloudinary encodes
-// them, so they are encoded here too.
+// The public ID as Cloudinary writes it in its own URLs: the signature covers the path exactly as it appears there.
 function encodePublicId(publicId: string): string {
   return encodeURIComponent(publicId)
     .replace(/%2F/gi, "/")
@@ -85,21 +67,12 @@ const ALPHA_FORMATS: ReadonlySet<string> = new Set([
   "png", "gif", "webp", "avif", "svg", "ico", "tiff", "tif", "psd", "ai", "eps",
 ]);
 
-/**
- * The delivery format of a signed image: always a fixed still format, never
- * f_auto. A signature covers the path after it, not the resource type before
- * it, so the same signed path also works under /video/. With f_auto that
- * could deliver a whole video; with f_jpg or f_png it is one frame at most,
- * whatever the public ID and the extension say.
- */
+/** The delivery format of a signed image: always a fixed still format, never f_auto. */
 function stillFormat(format: string): string {
   return ALPHA_FORMATS.has(format) ? "f_png" : "f_jpg";
 }
 
-/**
- * The transformation of the gallery card thumbnail: thumbUrl in app-shared.ts
- * with a fixed still format in place of f_auto.
- */
+/** The transformation of the gallery card thumbnail, in a fixed still format. */
 function thumbnailTransformation(asset: ThumbAsset, format: string): string | null {
   const size = `w_${THUMB_W},h_${THUMB_H}`;
   if (asset.resource_type === "video" && asset.is_audio) {
@@ -111,11 +84,7 @@ function thumbnailTransformation(asset: ThumbAsset, format: string): string | nu
   return null;
 }
 
-/**
- * The transformation of the details view's preview: the whole asset within
- * a fixed box, never cropped: previewUrl in SHARED_JS_DETAILS_VIEW
- * (app-shared.ts) with a fixed still format in place of f_auto.
- */
+/** The transformation of the details view's preview, in a fixed still format. */
 function previewTransformation(asset: ThumbAsset, format: string): string | null {
   const limit = `c_limit,w_${PREVIEW_MAX},h_${PREVIEW_MAX}`;
   if (asset.resource_type === "video" && asset.is_audio) {
@@ -127,21 +96,12 @@ function previewTransformation(asset: ThumbAsset, format: string): string | null
   return null;
 }
 
-/**
- * The URL part after the signature: transformation, version, public ID and
- * extension.
- */
+/** The URL part after the signature: transformation, version, public ID and extension. */
 function signedPath(asset: ThumbAsset, variant: SignVariant): string | null {
-  // Without a version segment the public ID would follow the transformation
-  // directly, and a public ID that starts like a transformation ("e_blur/id")
-  // would be signed as one. Every list, search, details and upload result
-  // carries a version, so an asset without one is not signed.
+  // Not signed without a version: the public ID could then be read as a transformation.
   if (asset.version == null) return null;
   const format = (asset.format ?? "").toLowerCase();
-  // A signature covers the path after it, not the resource type before it.
-  // An "image" with a video or audio extension would be signed with the
-  // image transformation, and that signature also opens the same path under
-  // /video/: the whole video, not a frame of it. So it is not signed.
+  // The signature would also open the same path as a video, so a media extension is refused.
   if (asset.resource_type === "image" && MEDIA_FORMATS.has(format)) return null;
   const tx = variant === "preview"
     ? previewTransformation(asset, format)
@@ -159,8 +119,7 @@ export function signedThumbnailUrl(
   apiSecret: string,
   variant: SignVariant = "thumbnail",
 ): string | null {
-  // Only the authenticated type is opened by a signature. Private assets and
-  // access-controlled assets need other credentials.
+  // Only the authenticated type is opened by a signature.
   if (asset.type !== "authenticated") return null;
   const path = signedPath(asset, variant);
   if (!path) return null;
@@ -168,11 +127,7 @@ export function signedThumbnailUrl(
   return `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/${asset.resource_type}/authenticated/s--${sig}--/${path}`;
 }
 
-/**
- * The cloud name, API key and API secret, with the same precedence as
- * CloudinaryAuthHook: an OAuth token wins (and has no secret), then the
- * server's own credentials override the environment.
- */
+/** The cloud name, API key and API secret, with the same precedence as CloudinaryAuthHook: an OAuth token wins (and has no secret), then the server's own credentials override the environment. */
 export async function signingCredentials(
   client: CloudinaryAssetMgmtCore,
 ): Promise<{ cloudName: string; apiKey: string; apiSecret: string } | null> {
@@ -200,8 +155,7 @@ export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
   name: SIGNED_THUMBNAILS_TOOL,
   description:
     "Used by the asset gallery, asset details and asset upload apps only. Returns signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
-  // Same scope as the tools that open the gallery and the details screen.
-  // upload-asset needs librarian too, so it exists wherever that does.
+  // Same scope as the tools whose results it previews.
   scopes: ["librarian"],
   args: signArgs,
   annotations: {
@@ -211,8 +165,7 @@ export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
     openWorldHint: false,
     readOnlyHint: true,
   },
-  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
-  // tool list and lets only this server's app call it.
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's tool list and lets only this server's app call it.
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args) => {
     let creds: Awaited<ReturnType<typeof signingCredentials>>;

@@ -1,10 +1,5 @@
-/**
- * Reads one claim of an OAuth access token.
- *
- * The token is a JWT, and the claims this server needs sit under `ext` in its
- * payload. The payload is read without checking the signature: the API checks
- * the token on every request, so use a value only where a wrong one does no
- * harm. Never log the token or what this returns for it.
+/*
+ * Reads one claim of an OAuth token without checking its signature: never use it to grant access, never log it.
  */
 export function readExtClaim(token: string, name: string): string | undefined {
     const payload = token.split(".")[1];

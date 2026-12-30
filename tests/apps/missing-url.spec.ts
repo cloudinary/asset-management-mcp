@@ -1,7 +1,5 @@
-/**
- * A search that names its own fields returns no secure_url, and a search
- * that finds nothing leaves an empty view in the chat. The gallery builds
- * the missing delivery URL itself, and shows the empty result as one line.
+/*
+ * A search that names its own fields returns no secure_url, and a search that finds nothing leaves an empty view in the chat.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CLOUD } from "./host/fixtures.mjs";
@@ -12,7 +10,6 @@ const PIXEL = Buffer.from(
 );
 
 // Requests to the shared delivery host are answered here and listed.
-// Anything else that tries to leave the machine fails the test.
 let delivered: string[] = [];
 let leaks: string[] = [];
 test.beforeEach(async ({ context }) => {

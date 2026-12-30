@@ -1,11 +1,5 @@
 /*
- * MCP App that shows one Cloudinary asset. Attached to the
- * get-asset-details tool.
- *
- * Layout: the name and the main actions, a large preview next to the four
- * facts people look for first, then three closed rows (Share, Analysis,
- * Versions and derived assets) that hold everything else.
- * Colors, font and theme follow the host, like the gallery.
+ * MCP App that shows one Cloudinary asset.
  */
 
 import {
@@ -42,13 +36,11 @@ var pendingCall = { name: "get-asset-details", args: null };
 var _renderTracked = false;
 
 var app = createApp({ name: "Cloudinary Asset Details", version: "1.0.0" });
-// No theme switch: the screen follows the host's theme, or the system's when
-// the host sends none, like the gallery.
+// No theme switch: the screen follows the host's theme, or the system's when the host sends none, like the gallery.
 setupHostContext(app);
 followHost(app, BODY_PADDING);
 
-// The view itself (header, preview, facts, rows, menu) is
-// SHARED_JS_DETAILS_VIEW, shared with the upload app's result.
+// The view itself (header, preview, facts, rows, menu) is SHARED_JS_DETAILS_VIEW, shared with the upload app's result.
 function renderPage(r) {
   showDetailsView(r);
   if (!_renderTracked) { _renderTracked = true; track("rendered", { count_bucket: countBucket(1) }); }
@@ -119,8 +111,7 @@ app.ontoolresult = function(result) {
 
 app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
-  // The host sends its theme and style variables in the ui/initialize
-  // result; apply them the same way as a later change.
+  // The host sends its theme and style variables in the ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
 }).catch(function(err) {

@@ -1,22 +1,5 @@
 /*
  * Model-visible tool that opens the upload app as a file picker.
- *
- * Why a tool: an MCP App opens only through a tool call, and a host shows it
- * only for a call that succeeded (seen in Claude Desktop). upload-asset
- * cannot be that call for a file on the user's device: a hosted server has
- * no access to the user's disk, so the call fails and no view opens. This
- * tool succeeds at once and uploads nothing. The user picks or drops files in
- * the view, and the view posts each one straight to the Cloudinary Upload API
- * with a signature from the sign-upload tool. The file never passes through
- * this server (see sign-upload.ts).
- *
- * The result is text for the model only. By default it is the text for a
- * client that cannot show the view. When the client called the tool by its
- * own name, ui-hint.ts swaps in the "picker is open" text if the client
- * declared MCP Apps support, or a text for both kinds of client if the server
- * cannot tell (a 2025-era client of the hosted server: see clientAppSupport).
- * A call through the dynamic mode's execute_tool therefore keeps the
- * fallback text, which is right: no view opens there.
  */
 
 import * as z from "zod";
@@ -26,21 +9,10 @@ import { appUri } from "./uri.js";
 
 export const UPLOAD_FROM_DEVICE_TOOL = "upload-from-device";
 
-/**
- * The largest file the picker takes, in megabytes. The app checks it before
- * it uploads the file (MAX_FILE_BYTES in asset-upload-app.ts), and the drop
- * zone and this tool's description name it.
- *
- * The file goes from the app straight to the Upload API in one request, and
- * the Upload API takes up to 100 MB in one request: a larger file needs a
- * chunked upload
- * (https://cloudinary.com/documentation/image_upload_api_reference_upload).
- * The account's plan can set a lower limit; Cloudinary's answer then says so.
- */
+/** The largest file the picker takes, in megabytes. */
 export const PICKER_MAX_FILE_MB = 100;
 
-// Facts only: what to tell the user is in the tool's description and in the
-// server instructions. A model can refuse an order it finds in a result.
+// Facts only: what to tell the user is in the tool's description and in the server instructions.
 export const PICKER_OPEN_TEXT =
   "A file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
   + "The view uploads the files the user chooses there by itself, so upload-asset is not needed for them.";
@@ -53,8 +25,7 @@ export const NO_PICKER_TEXT_HOSTED =
   "This client cannot show the file picker, and this server cannot read files on the user's device, so nothing was uploaded. "
   + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
 
-// For a client whose capabilities the server does not know: true whether or
-// not the view opens, and it says what to do in each case.
+// For a client that does not say whether it shows apps.
 const PICKER_IF_SHOWN =
   "Nothing has been uploaded yet. "
   + "If a file picker view is shown in the chat, it uploads the files the user chooses there by itself, so upload-asset is not needed for them. ";
@@ -93,8 +64,7 @@ export const tool$uploadFromDevice: ToolDefinition<typeof args> = {
     destructiveHint: false,
     idempotentHint: true,
     openWorldHint: false,
-    // The call itself changes nothing, but the flow it starts adds files to
-    // the account, so it is not offered as a read-only tool.
+    // The call itself changes nothing, but the flow it starts adds files to the account, so it is not offered as a read-only tool.
     readOnlyHint: false,
   },
   _meta: {

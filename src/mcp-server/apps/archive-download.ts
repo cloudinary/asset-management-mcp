@@ -1,47 +1,5 @@
 /*
- * App-only tool behind the asset gallery's Download button when several
- * assets are selected: it answers with one link that downloads them as a ZIP.
- *
- * Why not a stored ZIP and its delivery URL: a free account does not deliver
- * ZIP files from res.cloudinary.com unless "Allow delivery of PDF and ZIP
- * files" is on in the Console's Security settings (the URL answers 401,
- * x-cld-error "Untrusted File Access"), and every download would leave a ZIP
- * in the account. See
- * https://cloudinary.com/documentation/image_delivery_options and
- * https://cloudinary.com/documentation/generate_archives.
- *
- * Three ways to answer, best first:
- * 1. "download": a signed link to generate_archive with mode=download (what
- *    the SDKs' download_zip_url builds). Cloudinary builds the ZIP when the
- *    link is opened and stores nothing. Needs the API secret, so local mode
- *    only, and the link has to fit in a URL.
- * 2. "stored" with a signed link: the selection is too long for a URL, so the
- *    ZIP is stored in the account and the link is a signed API download of
- *    it. Local mode only.
- * 3. "stored" or "blocked", no secret (hosted mode, OAuth): the ZIP is stored
- *    and the server checks that its delivery URL answers. If it does not, the
- *    result says "blocked" and carries no link.
- *
- * A stored ZIP is a copy of its assets, so it must not be easier to reach
- * than they are:
- * - Its name ends in a random UUID, so its delivery URL can't be guessed.
- * - With the secret (case 2) it is always stored as an authenticated ZIP,
- *   which only a signed link downloads. That also covers an asset of the
- *   upload type whose access is restricted in a way this tool can't see.
- * - Without the secret (case 3) there is no signed link, so a selection with
- *   an authenticated or private asset gets the answer "restricted" and
- *   nothing is stored.
- * - Its public ID travels in _meta, like the link, never in the content: with
- *   the cloud name it is the ZIP's delivery URL.
- * - It is deleted: at once when the account refuses to deliver it, else five
- *   minutes after the app says the link was opened (download_started), which
- *   starts the wait again, once. A ZIP whose link is never opened goes five
- *   minutes after it was made. The
- *   delete is a timer in this process, so a ZIP outlives a server that stops
- *   before then.
- *
- * A signed link works like a short-lived key, so it travels in the result's
- * _meta, never in its content: the model can read content.
+ * App-only tool behind the gallery's Download button for several assets.
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -67,9 +25,7 @@ const MAX_ASSETS = 1000;
 // A signed link stops working this long after it is made.
 const LINK_TTL_SECONDS = 10 * 60;
 
-// The API answers 414 for a URL of about 16,000 characters or more
-// (measured: 15,589 passes, 17,179 fails). Longer selections take the stored
-// path.
+// A longer URL takes the stored path.
 export const MAX_DOWNLOAD_URL_LENGTH = 12000;
 
 // The file name of a ZIP that is not stored.
@@ -93,17 +49,7 @@ export function fullyQualifiedIds(assets: ArchiveAsset[]): string[] {
   return assets.map((a) => `${a.resource_type}/${a.type}/${a.public_id}`);
 }
 
-/**
- * An API request signature, as documented in
- * https://cloudinary.com/documentation/authentication_signatures: the
- * parameters sorted by name and joined as name=value with &, a list joined
- * with commas, then the API secret, hashed with SHA-1 (the SDK default).
- *
- * An & inside a value is signed as %26, as the SDKs' current signature
- * version does. Signed raw, a value such as "x&type=private" would read as
- * a second parameter, and its signature would also be valid for a request
- * that sends that parameter.
- */
+/** Signs API parameters: https://cloudinary.com/documentation/authentication_signatures */
 export function apiSignature(params: Params, apiSecret: string): string {
   const toSign = Object.keys(params).sort().map((k) => {
     const v = params[k];
@@ -130,10 +76,7 @@ function signedApiUrl(
   return `${base}/v1_1/${encodeURIComponent(creds.cloudName)}/${path}?${query}`;
 }
 
-/**
- * A link that builds the ZIP when it is opened and stores nothing.
- * `now` is the current time in seconds.
- */
+/** A link that builds the ZIP when it is opened and stores nothing. */
 export function signedArchiveDownloadUrl(
   assets: ArchiveAsset[],
   creds: ApiCredentials,
@@ -150,10 +93,7 @@ export function signedArchiveDownloadUrl(
   }, creds);
 }
 
-/**
- * A link that downloads a stored raw file through the API. Unlike the file's
- * delivery URL, it works on an account that does not deliver ZIP files.
- */
+/** A link that downloads a stored raw file through the API. */
 export function signedStoredDownloadUrl(
   publicId: string,
   creds: ApiCredentials,
@@ -194,8 +134,7 @@ export async function deleteStoredArchive(
   }
 }
 
-// The stored ZIPs of this process that wait for their delete, by account and
-// public ID, so one account's call never reaches another account's ZIP.
+// The stored ZIPs that wait for their delete, by account and public ID.
 const waiting = new Map<string, {
   client: CloudinaryAssetMgmtCore;
   type: StoredType;
@@ -203,9 +142,7 @@ const waiting = new Map<string, {
   restarted: boolean;
 }>();
 
-// The account is the one the caller's OAuth token names. The hosted server
-// has no cloud name of its own, so without the token every account would
-// share one key. A call with an API key has the server's own cloud name.
+// The key of a stored ZIP: its account and public ID.
 async function waitingKey(
   client: CloudinaryAssetMgmtCore,
   publicId: string,
@@ -233,12 +170,7 @@ function deleteStoredArchiveLater(
   waiting.set(key, { client, type, timer, restarted });
 }
 
-/**
- * The download of a stored ZIP has started: its delete waits the full time
- * again, once, so a ZIP lives ten minutes at most. It acts only on a ZIP
- * this process stored for the caller's account and has not deleted yet, with
- * the client that stored it, so the call can delete nothing else.
- */
+/** The download of a stored ZIP has started: its delete waits the full time again, once, so a ZIP lives ten minutes at most. */
 export async function restartStoredArchiveTimer(
   caller: CloudinaryAssetMgmtCore,
   publicId: string,
@@ -265,12 +197,7 @@ export function isRestrictedType(type: string): boolean {
   return type === "authenticated" || type === "private";
 }
 
-/**
- * Whether the delivery URL of a stored ZIP answers. null when the check
- * itself could not run. A redirect is not followed: the answer of the
- * delivery host itself is the one that counts, and the request goes nowhere
- * else.
- */
+/** Whether the delivery URL of a stored ZIP answers. null when the check itself could not run. */
 async function isDelivered(
   url: string,
   signal: AbortSignal | undefined,
@@ -292,8 +219,7 @@ async function isDelivered(
 
 type ArchiveStatus = "download" | "stored" | "blocked" | "restricted";
 
-// The content is all the model could ever see: no link in it, and no public
-// ID of a stored ZIP.
+// The content is all the model could ever see: no link in it, and no public ID of a stored ZIP.
 function answer(
   status: ArchiveStatus,
   url: string | null,
@@ -337,8 +263,7 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     // It can store a ZIP in the account, and deletes only that ZIP.
     readOnlyHint: false,
   },
-  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
-  // tool list and lets only this server's app call it.
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's tool list and lets only this server's app call it.
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args, ctx) => {
     if (args.download_started !== undefined) {
@@ -365,8 +290,7 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
     }
 
     const restricted = assets.some((a) => isRestrictedType(a.type));
-    // Without the secret a stored ZIP is reached by its delivery URL alone,
-    // which would hand out restricted assets unsigned.
+    // Without the secret the ZIP has a public URL, so restricted assets are left out.
     if (restricted && !creds) return answer("restricted", null);
     // With the secret the ZIP is always behind a signed link.
     const storedType: StoredType = creds ? "authenticated" : "upload";
@@ -393,14 +317,11 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
       if (typeof stored?.secure_url === "string") deliveryUrl = stored.secure_url;
       if (typeof stored?.type === "string") answeredType = stored.type;
     } catch { /* handled below */ }
-    // The answer must name the ZIP this call asked for: only that ID is ever
-    // deleted. An answer that names anything else is left alone.
+    // The answer must name the ZIP this call asked for: only that ID is ever deleted.
     if (!publicId.startsWith(targetId)) {
       return failure("The archive was created, but the answer does not name it.");
     }
     // From here on the ZIP exists, so every way out deletes it, now or later.
-    // Stored under another delivery type than asked: it is not protected as
-    // meant, so it goes now and no link is handed over.
     if (answeredType && answeredType !== storedType) {
       if (
         answeredType === "upload" || answeredType === "authenticated"
@@ -421,14 +342,12 @@ export const tool$getArchiveDownload: ToolDefinition<typeof archiveArgs> = {
         publicId,
       );
     }
-    // The URL is requested by this server and handed to the user, so it must
-    // be on a Cloudinary host. A ZIP nobody gets a link to goes now.
+    // The URL is requested by this server and handed to the user, so it must be on a Cloudinary host.
     if (!deliveryUrl.startsWith("https://") || !isCloudinaryHost(deliveryUrl)) {
       await deleteStoredArchive(client, publicId, storedType);
       return failure("The archive was created, but the answer has no URL.");
     }
-    // Only a clear refusal counts as blocked. When the check could not run,
-    // the link is still handed over.
+    // Only a clear refusal counts as blocked.
     const delivered = await isDelivered(deliveryUrl, ctx.signal);
     if (delivered === false) {
       // Nobody can download it: it goes now.

@@ -1,11 +1,5 @@
 /*
- * Registers MCP App UI resource templates (gallery, details, upload) on the
- * server. Each template handles all per-tool variants and bakes the tool name
- * into the served HTML so the app knows which tool it represents — without
- * relying on _meta surviving the host's tool-result pipeline.
- *
- * Each registration is gated on the set of enabled apps so users can opt in
- * per app via --mcp-apps or CLOUDINARY_MCP_APPS.
+ * Registers MCP App UI resource templates (gallery, details, upload) on the server.
  */
 
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -26,15 +20,7 @@ import { UPLOAD_API_ORIGINS } from "./sign-upload.js";
 import { UPLOAD_FROM_DEVICE_TOOL } from "./upload-from-device.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
-// Exact hosts, not *.cloudinary.com. resourceDomains also covers scripts and
-// styles, and res.cloudinary.com serves customer uploads, so a wildcard
-// would let a script load from any cloud.
-// - res.cloudinary.com: the shared CDN that delivers most assets.
-// - <cloud_name>-res.cloudinary.com: the delivery host of an account with a
-//   private CDN distribution. The apps load secure_url as the API returns it,
-//   so this host has to be listed for those accounts.
-// A custom delivery hostname (CNAME) is not listed. The apps load its media
-// from the shared CDN instead (loadableUrl in app-shared.ts).
+// Exact hosts, not *.cloudinary.com.
 const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
 
 export function cspResourceDomains(cloudName: string | undefined): string[] {
@@ -52,8 +38,7 @@ type AppSpec = {
   description: string;
   tools: readonly { tool: string; title: string }[];
   render: (toolName?: string) => string;
-  // Origins the app itself sends requests to, listed whatever the analytics
-  // setting.
+  // Origins the app itself sends requests to, listed whatever the analytics setting.
   connectDomains?: readonly string[];
 };
 
@@ -94,11 +79,7 @@ const APP_SPECS: readonly AppSpec[] = [
   },
 ];
 
-/**
- * The origins a host lets the app send requests to: the analytics origin
- * when usage analytics is on, and the app's own origins (the Upload API for
- * the upload app) always.
- */
+/** The origins a host lets the app send requests to: the analytics origin when usage analytics is on, and the app's own origins (the Upload API for the upload app) always. */
 export function cspConnectDomains(
   app: McpApp,
   telemetryEnabled: boolean,
@@ -122,9 +103,7 @@ function appResourceContent(
   telemetry: AppTelemetry,
   cloudName: string | undefined,
 ) {
-  // A host blocks every request from the app to an origin that is not
-  // listed here. The analytics origin is listed only when usage analytics
-  // is on; an app with none is given no connectDomains at all.
+  // A host blocks every request from the app to an origin that is not listed here.
   const connectDomains = cspConnectDomains(app, telemetry.enabled);
   return {
     contents: [{

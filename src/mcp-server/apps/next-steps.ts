@@ -1,15 +1,5 @@
 /*
- * How the assistant answers after a tool result: one inviting sentence that
- * offers a next step, not a report of what was found.
- *
- * This is said in the tools' descriptions (and in the server instructions),
- * not in their results. A result is data, and a model is right to distrust
- * orders it finds there.
- *
- * The offers follow the user: the assistant takes them from the conversation
- * and from what it already knows. This server keeps nothing about a user, so
- * each tool names a default. All of it is fixed text, with nothing from the
- * account in it.
+ * How the assistant answers after a tool result: one inviting sentence that offers a next step, not a report of what was found.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -34,16 +24,13 @@ const viewReply = (example: string, fallback: string) =>
   + `Skip the offer if nothing was found or the user already said what comes next. ${WAIT} `
   + "In a chat without the view, present the result as usual and end with the offer.";
 
-// The gallery hands the assistant what the user selects in it, which a new
-// user does not know. Said once per conversation: a hint, not a manual.
+// The gallery hands the assistant what the user selects in it, which a new user does not know.
 const galleryReply = (example: string, fallback: string) =>
   viewReply(example, fallback)
   + " The user selects assets by clicking them in the view, and can then ask for a change in their own words. "
   + "The first time in a conversation, work that into the sentence lightly, as the example does; after that, leave it out and only make the offer.";
 
-// A tool whose result an app shows has two wordings: one for a server that
-// offers the view, and a plain one for a server whose app is turned off
-// (--mcp-apps), where "it opens in a view" would be false.
+// The wording for a tool whose app is on, and for one whose app is off.
 type Guidance = string | { view: string; plain: string };
 
 const gallery = (
@@ -102,8 +89,7 @@ const REPLY_GUIDANCE: ReadonlyMap<string, Guidance> = new Map<string, Guidance>(
   )],
 ]);
 
-// After the first paragraph, not at the end: a client may cut a long
-// description short, and the one of search-assets is long.
+// After the first paragraph, not at the end: a client may cut a long description short, and the one of search-assets is long.
 function withGuidance(description: string, guidance: string): string {
   const end = description.indexOf("\n\n");
   return end < 0
@@ -111,11 +97,7 @@ function withGuidance(description: string, guidance: string): string {
     : `${description.slice(0, end)}\n\n${guidance}${description.slice(end)}`;
 }
 
-/**
- * Adds the guidance to the descriptions that tools/list returns. `viewTools`
- * are the tools whose app this server offers: only they are told that the
- * result opens in a view.
- */
+/** Adds the guidance to the descriptions that tools/list returns. */
 export function attachReplyGuidance(
   server: McpServer,
   viewTools: ReadonlySet<string>,

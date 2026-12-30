@@ -1,6 +1,5 @@
 /*
  * The asset details app, driven in a browser inside the local test host.
- * Mock data only (host/fixtures.mjs): no account, no request leaves the machine.
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { DETAILS } from "./host/fixtures.mjs";
@@ -22,8 +21,7 @@ const ANALYTICS_ENDPOINT = "https://analytics-api.cloudinary.com/mcp_app_details
 const SIGN_TOOL = "get-signed-thumbnails";
 const ROWS = ["links", "analysis", "versions"];
 
-// Nothing may leave the machine. A test that serves a signed preview routes
-// that one host itself; page routes run before this one.
+// Nothing may leave the machine.
 let leaks: string[] = [];
 test.beforeEach(async ({ context }) => {
   leaks = [];
@@ -278,8 +276,7 @@ test.describe("Restricted assets", () => {
   test("an authenticated image asks the server to sign the large preview, and shows it", async ({ page }) => {
     const asset = DETAILS.signed;
     const signed = `https://res.cloudinary.com/example-shop/image/authenticated/s--TESTSIG1--/c_limit,w_1000,h_1000,f_auto,q_auto/v${asset.version}/${asset.public_id}.jpg`;
-    // The host's mock has no signing tool: answer it here, and serve the
-    // signed URL locally so nothing leaves the machine.
+    // The host's mock has no signing tool: answer it here, and serve the signed URL locally so nothing leaves the machine.
     await page.route("**/call", async (route) => {
       const body = route.request().postDataJSON();
       if (body.name !== SIGN_TOOL) return route.fallback();
@@ -412,7 +409,7 @@ test.describe("Usage analytics", () => {
     expectNoAssetDetails(await analyticsEvents(page));
   });
 
-  test("a value travels in the name of its field, because the warehouse drops the values", async ({ page }) => {
+  test("a value travels in the name of its field", async ({ page }) => {
     await openDetails(page);
     await expect.poll(async () => (await analyticsEvents(page)).map((e) => e["event"])).toContain("rendered");
     const urls = await page.evaluate(() => window.analyticsEvents);
@@ -428,7 +425,7 @@ test.describe("Usage analytics", () => {
     for (const bare of ["host", "server_mode", "tool", "display_mode", "count_bucket", "theme", "app_version"]) {
       expect(sent.has(bare), bare).toBe(false);
     }
-    // The path already says these, and the warehouse stores the cloud name by itself.
+    // The path already says these.
     expect(sent.get("event")).toBe("rendered");
     expect(sent.get("app")).toBe("asset-details");
     expect(sent.has("cloud_name")).toBe(true);
@@ -437,8 +434,7 @@ test.describe("Usage analytics", () => {
   });
 
   test("the host field maps the name the host reports to a closed list", async ({ page }) => {
-    // Names real hosts send in ui/initialize. Claude Code's desktop tab sends
-    // "Claude" too, so it counts as claude.
+    // Names real hosts send in ui/initialize.
     const names: [string, string][] = [
       ["Claude", "claude"],
       ["claude-ios", "claude"],

@@ -1,7 +1,5 @@
 /*
- * Browser tests for the MCP Apps. They drive the built gallery inside a local
- * fake host (host/), with mock data only. Run `npm run build`, then
- * `npm run test:apps`.
+ * Browser tests for the MCP Apps.
  */
 import { defineConfig, devices } from "@playwright/test";
 
@@ -27,8 +25,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        // Fixed size, language, clock zone and color scheme keep the
-        // layout and the dates on the cards the same on every run.
+        // Fixed size, language, clock zone and color scheme keep the layout and the dates on the cards the same on every run.
         viewport: { width: 1280, height: 800 },
         locale: "en-US",
         timezoneId: "UTC",

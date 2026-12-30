@@ -1,10 +1,5 @@
 /*
- * MCP App for displaying Cloudinary assets in an interactive
- * gallery. Attached to list-images, list-videos, list-files, and
- * search-assets tools.
- *
- * Shares CLDS tokens, the host bridge (MCP Apps SDK) and helpers with the other apps
- * via app-shared.ts.
+ * MCP App for displaying Cloudinary assets in an interactive gallery.
  */
 
 import {
@@ -34,8 +29,7 @@ body { padding: 12px; }
 .icon-btn:hover { background: var(--app-sunken); color: var(--app-text); }
 .icon-btn:disabled { opacity: 0.5; cursor: default; }
 .icon-btn:disabled:hover { background: none; color: var(--app-text2); }
-/* Refresh in the header: as tall as "Select all" next to it, so the header
- * keeps its height. */
+/* Refresh in the header: as tall as "Select all" next to it, so the header keeps its height. */
 #header-actions #refresh-btn, #header-actions #view-toggle-btn { padding-top: 0; padding-bottom: 0; align-self: stretch; }
 /* Refresh while it runs: disabled, with the icon turning. */
 .icon-btn.busy, .icon-btn.busy:disabled { opacity: 1; cursor: progress; }
@@ -44,8 +38,7 @@ body { padding: 12px; }
   .icon-btn.busy svg { animation: none; }
   .icon-btn.busy, .icon-btn.busy:disabled { opacity: 0.5; }
 }
-/* An empty result is one line: the chat keeps it, and a second search often
-   follows it, so it takes as little room as it can. */
+/* An empty result is one line: the chat keeps it, and a second search often follows it, so it takes as little room as it can. */
 html.superseded body { display: none; }
 .empty-line { display: flex; align-items: center; gap: 12px; padding: 10px 12px; color: var(--cld-text2); font-size: 14px; }
 
@@ -62,8 +55,7 @@ html.superseded body { display: none; }
   font-size: var(--cld-font-xxs); color: var(--cld-text3); background: var(--app-sunken);
   padding: 2px 8px; border-radius: 20px; font-weight: 500;
 }
-/* A narrow frame: the header's buttons move closer, so the count stays on
- * one line beside "Select 24 loaded". */
+/* A narrow frame: the header's buttons move closer, so the count stays on one line beside "Select 24 loaded". */
 .count-badge { white-space: nowrap; }
 @media (max-width: 400px) {
   .header-left { gap: 6px; }
@@ -74,9 +66,7 @@ html.superseded body { display: none; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 16px;
 }
-/* In the chat the grid is one row that scrolls sideways, so the frame stays
- * as tall as one card however many assets there are (see rowMode). The
- * padding leaves room for the hover lift and the focus ring. */
+/* In the chat the grid is one row that scrolls sideways, so the frame stays as tall as one card however many assets there are (see rowMode). */
 .grid.row {
   display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
   padding: 4px 4px 12px; margin: -4px -4px 0;
@@ -180,9 +170,7 @@ html.superseded body { display: none; }
 }
 
 /* ── List view ── */
-/* The same cards, one per row: checkbox, small thumbnail, name over the
- * details, tags, date, tools. The tags leave first as the frame narrows, then
- * the date moves under the details. */
+/* The same cards, one per row: checkbox, small thumbnail, name over the details, tags, date, tools. */
 .grid.list { display: flex; flex-direction: column; gap: 4px; }
 .grid.list .card {
   display: grid; align-items: center; column-gap: 12px; padding: 6px 8px;
@@ -242,8 +230,7 @@ html.superseded body { display: none; }
   }
   .grid.list .date { text-align: left; margin-top: 2px; }
 }
-/* The list in the chat: columns of four rows that scroll sideways, each row
- * in its narrow form (the date under the details, no tags). */
+/* The list in the chat: columns of four rows that scroll sideways, each row in its narrow form (the date under the details, no tags). */
 .grid.list.row {
   display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto);
   /* The grid view's own columns do not apply: every column is 380px. */
@@ -274,13 +261,10 @@ html.superseded body { display: none; }
   font-family: inherit; white-space: nowrap;
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
-/* A link action on an asset that needs an access token. aria-disabled, not
- * disabled, so the keyboard and a screen reader still reach the reason. */
+/* A link action on an asset that needs an access token. aria-disabled, not disabled, so the keyboard and a screen reader still reach the reason. */
 .menu-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .menu-sep { height: 1px; background: var(--app-border); margin: 4px 0; }
-/* Share opens in place: the asset's URLs, each on a short row with its own
- * copy button, as on the Share row of the details screen. The menu widens
- * for them, within the frame. */
+/* Share opens in place: the asset's URLs, each on a short row with its own copy button, as on the Share row of the details screen. */
 .menu.share-open { width: min(300px, calc(100vw - 8px)); max-width: none; }
 .menu-item .chev { margin-left: auto; transition: transform 0.15s; }
 .menu-item[aria-expanded="true"] .chev { transform: rotate(90deg); }
@@ -298,8 +282,7 @@ html.superseded body { display: none; }
   font-size: 11px; color: var(--app-text2);
 }
 .share-label svg.ic { width: 12px; height: 12px; }
-/* The URL stays on one line. The middle gives way first, so the file name at
- * the end stays in view; the whole URL is in the title. */
+/* The URL stays on one line. */
 .share-url {
   grid-area: url; display: flex; min-width: 0;
   font-size: 12px; color: var(--app-text); white-space: nowrap;
@@ -311,9 +294,7 @@ html.superseded body { display: none; }
 .share-copy.btn-icon svg.ic { width: 14px; height: 14px; }
 
 /* ── Multi-select bar ── */
-/* Wrapper takes layout space ONLY when a selection is active. When idle
- * it's display:none so it contributes 0 to scrollHeight (no phantom
- * scrollbar gutter / no extra iframe height). */
+/* Wrapper takes layout space ONLY when a selection is active. */
 .select-bar-wrap {
   display: none;
   position: sticky; bottom: 0; left: 0; right: 0;
@@ -321,10 +302,7 @@ html.superseded body { display: none; }
   z-index: 100; height: 64px;
 }
 .select-bar-wrap.visible { display: flex; }
-/* In the chat the bar takes the header's place while assets are selected, so
- * the frame has one height with or without a selection. "Select all" stays;
- * the title, Refresh and the view button come back when the selection is
- * cleared. Full screen keeps the floating bar. */
+/* In the chat the bar takes the header's place while assets are selected, so the frame has one height with or without a selection. */
 #app.row-mode { position: relative; }
 #app.row-mode .header { min-height: 36px; }
 #app.row-mode.selecting .header-left,
@@ -341,8 +319,7 @@ html.superseded body { display: none; }
 }
 #app.row-mode .bar-btn { height: 28px; padding: 0 12px; }
 #app.row-mode .bar-btn.bar-ghost { padding: 0 8px; }
-/* A narrower frame: the bar takes the whole header, then its buttons keep
- * their icons only and the note leaves. */
+/* A narrower frame: the bar takes the whole header, then its buttons keep their icons only and the note leaves. */
 @media (max-width: 760px) {
   #app.row-mode.selecting #select-all-btn { visibility: hidden; }
   #app.row-mode .select-bar { max-width: 100%; }
@@ -383,9 +360,7 @@ html.superseded body { display: none; }
 .bar-btn.bar-ghost { background: none; color: rgba(255,255,255,0.6); padding: 0 10px; }
 .bar-btn.bar-ghost:hover { color: white; }
 .bar-divider { width: 1px; height: 20px; background: rgba(255,255,255,0.15); margin: 0 4px; }
-/* "Send to chat" on a host that refuses app messages. aria-disabled, not
- * disabled, so the button stays in the Tab order and a screen reader reaches
- * the reason. */
+/* "Send to chat" on a host that refuses app messages. aria-disabled, not disabled, so the button stays in the Tab order and a screen reader reaches the reason. */
 .tool-btn[aria-disabled="true"], .bar-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .tool-btn[aria-disabled="true"]:hover { transform: none; }
 .bar-btn.bar-primary[aria-disabled="true"]:hover { opacity: 0.45; }
@@ -417,12 +392,7 @@ var MAX_MESSAGE_CHARS = 7800;  // hosts cap the length of an app message
 var allResources = [];
 
 // ── The delivery URL of an asset ──
-// A search that names its own fields returns no secure_url. The gallery then
-// builds the URL from the cloud name and the asset's public ID, so the
-// thumbnail, the player, Download and Share work as for any other result.
-// The cloud name is the one the server wrote into this page (a local
-// server), the one next to the tool result (a hosted server), or the one in
-// another result's URL. Without one the asset has no URL, as before.
+// A search that names its own fields returns no secure_url.
 var _deliveryCloud = validCloudName(window.__MCP_CLOUD_NAME__);
 
 function noteDeliveryCloud(result, data) {
@@ -457,22 +427,19 @@ var pendingCall = {
   args: null,
 };
 var selected = new Set();
-// Grid of cards or list of rows. Kept in memory only: it lasts through a
-// Refresh and "Load more", and a reloaded frame starts as a grid again.
+// Grid of cards or list of rows.
 var _listView = false;
 var app = createApp(
   { name: "Cloudinary Asset Gallery", version: "1.0.0" },
   { availableDisplayModes: ["inline", "fullscreen"] }
 );
-// The gallery has no theme switch: it follows the host's theme, or the
-// system's when the host sends none.
+// The gallery has no theme switch: it follows the host's theme, or the system's when the host sends none.
 setupHostContext(app);
 
 var _sharedHostContextChanged = onHostContext;
 onHostContext = function(ctx) {
   _sharedHostContextChanged(ctx);
-  // The shared handler sets the body padding to the safe-area insets alone,
-  // which is 0 on a desktop host. Keep the gallery's own padding on top.
+  // The shared handler sets the body padding to the safe-area insets alone, which is 0 on a desktop host.
   if (ctx.safeAreaInsets) {
     var s = ctx.safeAreaInsets;
     document.body.style.padding = [s.top, s.right, s.bottom, s.left].map(function(v) {
@@ -486,8 +453,7 @@ IC.list = '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1
 IC.grid = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>';
 IC.chat = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
-// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted,
-// linksRestricted and needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
+// assetName, optimizedUrl, downloadUrl, consoleUrl, isRestricted, linksRestricted and needsSignedThumb come from SHARED_JS_ASSET_ACTIONS.
 
 var _toastTimer;
 function showToast(msg, ms) {
@@ -595,8 +561,7 @@ function toggleCard(idx) {
 }
 
 // ── Actions that run at once ──
-// The assets whose links work: one that needs an access token is left out of
-// Download and of the URL copies.
+// The assets whose links work: one that needs an access token is left out of Download and of the URL copies.
 function linkable(indices) {
   return indices.filter(function(i) { return !linksRestricted(allResources[i]); });
 }
@@ -644,8 +609,7 @@ function downloadOne(idx, skipped) {
   var dl = r.type === "authenticated" ? url : downloadUrl(url, r);
   if (!dl) return;
   trackAction("download", 1);
-  // A host that refuses the link, or no answer in time, is said, as in the
-  // details view's Download.
+  // A host that refuses the link, or no answer in time, is said, as in the details view's Download.
   app.openLink({ url: dl }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
     track("error", { error_code: "open_link_failed" });
     showError("Download Failed", e && e.message ? e.message : String(e));
@@ -653,10 +617,7 @@ function downloadOne(idx, skipped) {
   showToast("Downloading " + assetName(r) + skippedNote(skipped), toastTime(skipped));
 }
 
-// Several assets download as one ZIP. The server prepares the link
-// (archive-download.ts): a signed link is a short-lived key, so it comes in
-// the result's _meta, is opened right away, and is never copied to the
-// clipboard or sent to the chat.
+// Several assets download as one ZIP.
 var ARCHIVE_TOOL = "get-archive-download";
 var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
 var ARCHIVE_ID_KEY = "cloudinary/archiveId";
@@ -736,10 +697,7 @@ function unwrapApiError(raw) {
 }
 
 // ── What the assistant reads about a selected asset ──
-// A name, a public ID and a URL are written by whoever uploaded the asset,
-// and the assistant reads them. So every value is cleaned first: control
-// characters and line breaks become one space (a value can't start a new
-// line or a new list entry), and a long value is cut.
+// A name, a public ID and a URL are written by whoever uploaded the asset, and the assistant reads them.
 var MAX_NAME_CHARS = 200;
 var MAX_ID_CHARS = 255;
 var MAX_URL_CHARS = 1000;
@@ -762,8 +720,7 @@ function assetData(r) {
   return d;
 }
 
-// The selection for the model context: a sentence, the data note, and the
-// assets as one JSON array.
+// The selection for the model context: a sentence, the data note, and the assets as one JSON array.
 function buildSelectionContext(indices) {
   var n = indices.length;
   var head = "The user selected " + (n === 1 ? "this asset" : "these " + n + " assets") + " in the Cloudinary gallery. " + MODEL_DATA_NOTE;
@@ -783,9 +740,7 @@ function buildSelectionContext(indices) {
 }
 
 // ── Send to chat ──
-// The message is text only and visible to the user. It carries each asset's
-// own delivery URL and details, never a thumbnail URL.
-// One asset in the visible "Send to chat" message: a list the user can read.
+// The message is text only and visible to the user.
 function assetEntry(r, n) {
   var bits = [];
   if (r.resource_type) bits.push(cleanValue(r.resource_type, 20));
@@ -805,8 +760,7 @@ function assetEntry(r, n) {
 
 function buildAssetMessage(indices, request) {
   var n = indices.length;
-  // The message is sent as the user's own words, so it says which part is
-  // account data.
+  // The message is sent as the user's own words, so it says which part is account data.
   var text = (request || (n === 1 ? "Selected Cloudinary asset:" : "Selected Cloudinary assets (" + n + "):")) + "\\n" + MESSAGE_DATA_NOTE;
   var listed = 0;
   for (var k = 0; k < n && listed < MAX_MESSAGE_ASSETS; k++) {
@@ -821,26 +775,16 @@ function buildAssetMessage(indices, request) {
   return text;
 }
 
-// Rules from Claude's docs for app messages
-// (https://claude.com/docs/connectors/building/mcp-apps/send-messages):
-// - Text blocks only. A picture can get the whole message refused.
-// - The host may answer only after the user allows or sends the message, so
-//   the wait is 60 seconds, and a timeout does not mean it was not sent.
-// - No retry in code: the host can refuse messages sent one after another.
+// Text only, as hosts ask of app messages.
 var MESSAGE_TIMEOUT_MS = 60000;
 var _sending = false;
 
-// A host can take ui/message without declaring hostCapabilities.message: the
-// MCP Apps spec (2026-01-26) does not list that capability, and the SDK sends
-// messages without checking it. So a missing capability proves nothing and
-// the button stays on. It turns grey only after the host answers that it has
-// no ui/message method at all.
+// A host can take ui/message without declaring it, so the app tries.
 var SEND_OFF_REASON = "This chat does not accept messages from the app. Copy the URL and paste it into the chat.";
 var JSONRPC_METHOD_NOT_FOUND = -32601;
 var _messagesRefused = false;
 
-// Greys out every "Send to chat" control and points it at the reason, for the
-// mouse (title) and for a screen reader (aria-describedby).
+// Greys out every "Send to chat" control and points it at the reason, for the mouse (title) and for a screen reader (aria-describedby).
 function applySendState() {
   if (!_messagesRefused) return;
   var els = document.querySelectorAll("#bar-send, [data-send]");
@@ -870,8 +814,7 @@ function sendToChat(indices, request) {
     var msg = e && e.message ? e.message : "";
     // No answer in time: the host can still have the message.
     if (isTimeout(e)) return;
-    // The host has no ui/message: grey the button out and say why, with no
-    // red error. A denial (-32000) can be one-off, so it keeps the error.
+    // The host has no ui/message: grey the button out and say why, with no red error.
     if (e && e.code === JSONRPC_METHOD_NOT_FOUND) {
       _messagesRefused = true;
       applySendState();
@@ -886,10 +829,7 @@ function sendToChat(indices, request) {
 }
 
 // ── Selection as model context ──
-// A host that supports ui/update-model-context keeps what the app sends and
-// adds it to the user's next message. The app sends the selected assets, with
-// a picture of the first few, each time the selection changes. The host keeps
-// only the latest update, so an empty selection is sent too.
+// A host that supports ui/update-model-context keeps what the app sends and adds it to the user's next message.
 var MAX_CONTEXT_IMAGES = 4;
 var _contextTimer = null;
 var _contextSeq = 0;
@@ -904,8 +844,7 @@ function contextImage(r) {
       else if (r.resource_type === "video") src = thumbUrl(url, 800, 600, r);
     }
     if (!src) { resolve(null); return; }
-    // Drawn through a canvas: the app may load images from the delivery
-    // domain but not fetch them.
+    // Drawn through a canvas: the app may load images from the delivery domain but not fetch them.
     var img = new Image();
     var timer = setTimeout(function() { resolve(null); }, 8000);
     img.crossOrigin = "anonymous";
@@ -942,9 +881,7 @@ function syncSelectionContext() {
       // The selection still works without it; "Send to chat" is the fallback.
       console.warn("[gallery] model context update failed:", e && e.message ? e.message : e);
     };
-    // The text goes at once, so a request the user types right away meets
-    // the new selection. The pictures take a download each: they follow in
-    // a second update, unless the selection changed meanwhile.
+    // The text goes at once, so a request the user types right away meets the new selection.
     var sentText = app.updateModelContext({ content: [{ type: "text", text: text }] }, { timeout: RPC_TIMEOUT_MS });
     sentText.catch(failed);
     var picks = caps.image ? indices.slice(0, MAX_CONTEXT_IMAGES).map(function(i) { return allResources[i]; }).filter(Boolean) : [];
@@ -971,8 +908,7 @@ function playMedia(idx) {
   if (r.duration) sub += " \\u00b7 " + fmtDuration(r.duration);
   if (r.bytes) sub += " \\u00b7 " + fmtBytes(r.bytes);
 
-  // An authenticated asset's own URL carries its signature, and an added
-  // transformation would break it: play it as is, with the signed thumbnail.
+  // An authenticated asset's own URL carries its signature, and an added transformation would break it: play it as is, with the signed thumbnail.
   var auth = needsSignedThumb(r);
   var src = auth ? loadableUrl(url) : mediaUrl(url, r);
   var body = "";
@@ -990,8 +926,7 @@ function playMedia(idx) {
   }
   openModal(modalHeader(assetName(r), url, sub, r), body);
 
-  // The player is a dialog: name it, move the focus into it, and give the
-  // focus back to the card when it closes.
+  // The player is a dialog: name it, move the focus into it, and give the focus back to the card when it closes.
   var overlay = document.querySelector(".modal-overlay");
   if (!overlay) return;
   overlay.setAttribute("role", "dialog");
@@ -1013,8 +948,7 @@ function playMedia(idx) {
 }
 
 // ── Keyboard and screen reader support ──
-// What a screen reader says for a card: the name, then the same details the
-// card shows.
+// What a screen reader says for a card: the name, then the same details the card shows.
 function cardLabel(r) {
   var parts = [assetName(r)];
   var kind = isAudioResource(r) ? "audio" : (r.resource_type || "");
@@ -1026,8 +960,7 @@ function cardLabel(r) {
   return parts.join(", ");
 }
 
-// One card at a time is in the Tab order, with its own buttons. Arrow keys
-// move between cards, so Tab leaves the grid in a few presses, not hundreds.
+// One card at a time is in the Tab order, with its own buttons.
 var _activeCard = 0;
 function setActiveCard(idx, focus) {
   var cards = document.querySelectorAll("#gallery-grid .card");
@@ -1053,8 +986,7 @@ function gridColumns() {
   return n;
 }
 
-// Rows per column in the chat's list, where the rows fill a column from the
-// top and the next column starts beside it.
+// Rows per column in the chat's list, where the rows fill a column from the top and the next column starts beside it.
 function listColumnRows() {
   var cards = document.querySelectorAll("#gallery-grid .card");
   if (cards.length < 2) return 1;
@@ -1118,14 +1050,12 @@ function menuKeydown(e) {
   items[to].focus();
 }
 
-// True when the host takes the selection as model context. The assistant then
-// knows what is selected, so "Send to chat" has nothing to add.
+// True when the host takes the selection as model context.
 function hostSeesSelection() {
   return !!(app.getHostCapabilities() || {}).updateModelContext;
 }
 
-// Tells the user that a plain request in the conversation works. The host is
-// named only when it says who it is.
+// Tells the user that a plain request in the conversation works.
 function selectionHint() {
   var hostName = String((app.getHostVersion() || {}).name || "");
   var who = /claude/i.test(hostName) ? "Claude" : "The assistant";
@@ -1139,8 +1069,7 @@ function thumbFailed(img) {
   var isAudio = img.getAttribute("data-audio") === "1";
   var ph;
   if (isRestricted(allResources[Number(img.getAttribute("data-idx"))])) {
-    // A restricted asset has no public preview. Say so, and drop the
-    // Play button: the player would fail the same way.
+    // A restricted asset has no public preview.
     ph = '<div class="lock-placeholder" title="This asset is restricted, so it has no preview here.">' + IC.lock + '<span>Restricted</span></div>';
     var lockedCard = thumbEl.closest(".card");
     if (lockedCard) lockedCard.setAttribute("aria-label", lockedCard.getAttribute("aria-label") + ", restricted, no preview");
@@ -1155,10 +1084,7 @@ function thumbFailed(img) {
 }
 
 // ── Signed thumbnails ──
-// A thumbnail URL for an authenticated asset needs a signature, and only the
-// server holds the API secret. After each render the app asks the server once
-// for the cards still waiting. If the call or the image fails, the card shows
-// the lock.
+// A thumbnail URL for an authenticated asset needs a signature, and only the server holds the API secret.
 var SIGN_TOOL = "get-signed-thumbnails";
 var signedThumbs = {};   // thumbKey -> signed URL, or false when it can't be signed
 var _signInFlight = {};
@@ -1223,9 +1149,7 @@ function signPendingThumbs() {
   });
 }
 
-// The asset as the tool returned it: one object for one asset, a list for
-// several. It holds the fields of the list or search result, not the full
-// details.
+// The asset as the tool returned it: one object for one asset, a list for several.
 function copyJson(indices) {
   var rows = indices.map(function(i) { return allResources[i]; }).filter(Boolean);
   if (!rows.length) return;
@@ -1242,9 +1166,7 @@ var GALLERY_MENU_ICONS = {
 
 function iconHtml(svg) { return svg.replace("<svg ", '<svg class="ic" aria-hidden="true" '); }
 
-// The Share panel of a card's menu: the asset's URL and, when it has one, the
-// optimized URL, each with a copy button. The labels, icons and button names
-// are those of the details screen's Share row (linksSection).
+// The Share panel of a card's menu: the asset's URL and, when it has one, the optimized URL, each with a copy button.
 function sharePanelHtml(r) {
   var url = assetUrl(r);
   var links = [["original", "Original", url, "link"]];
@@ -1255,8 +1177,7 @@ function sharePanelHtml(r) {
     // Split before the last "/": the head gives way, the file name stays.
     var cut = l[2].lastIndexOf("/");
     if (cut < 0) cut = l[2].length;
-    // The copy button's description is the URL in one piece: read from the
-    // two halves, a screen reader would put a space between them.
+    // The copy button's description is the URL in one piece: read from the two halves, a screen reader would put a space between them.
     h += '<div class="share-row"><span class="share-label">' + iconHtml(IC[l[3]]) + l[1] + '</span>' +
       '<span class="share-url" title="' + esc(l[2]) + '">' +
       '<span class="url-head">' + esc(l[2].slice(0, cut)) + '</span><span class="url-tail">' + esc(l[2].slice(cut)) + '</span></span>' +
@@ -1278,9 +1199,7 @@ function setShareOpen(item, open) {
   reportHeight();
 }
 
-// A copy button of the Share panel: the same copy, toast and event as the
-// "Copy URL" item it replaced. The menu stays open for the other URL. The
-// clipboard fallback takes the focus away for a moment: give it back.
+// A copy button of the Share panel: the same copy, toast and event as the "Copy URL" item it replaced.
 function copyFromShare(btn) {
   var copied = copyUrls(_menu.indices, btn.dataset.copy);
   if (!copied) return;
@@ -1291,18 +1210,12 @@ function copyFromShare(btn) {
 
 // ── Action menu ──
 // Only actions that run right away and change nothing: open, download, copy.
-// Edits, organizing and delete are not here: the user asks for them in the
-// conversation, with "Send to chat" to hand over the asset.
-// copyOnly is the selection bar's "Copy" button: the two URL choices, for
-// one asset or many. The bar has its own Download, and Open in Console is on
-// the card.
 function menuGroups(indices, copyOnly) {
   // off greys the item: no asset it would act on has a link that works.
   function item(id, label, off) { return { id: id, label: label, off: !!off }; }
   var usable = linkable(indices);
   var off = !usable.length;
-  // An authenticated URL with an added transformation needs a new signature,
-  // which only the server can make: no optimized URL for it here.
+  // An authenticated URL with an added transformation needs a new signature, which only the server can make: no optimized URL for it here.
   var optimizable = (off ? indices : usable).some(function(i) {
     return allResources[i] && canOptimize(allResources[i]);
   });
@@ -1337,8 +1250,6 @@ function runAction(act, indices) {
 var _menu = null;
 
 // Opens below the button when it fits in the visible area, above otherwise.
-// A menu that grows (Share) keeps the side it opened on, and stays in the
-// frame's width.
 function placeMenu(m) {
   var el = m.el, rect = m.anchor.getBoundingClientRect();
   var mh = el.offsetHeight, mw = el.offsetWidth;
@@ -1350,8 +1261,7 @@ function placeMenu(m) {
   el.style.left = (x + window.scrollX) + "px";
 }
 
-// Escape steps back: from an open Share panel to its item, then out of the
-// menu to the button that opened it.
+// Escape steps back: from an open Share panel to its item, then out of the menu to the button that opened it.
 function menuEscape() {
   var share = _menu.el.querySelector('[data-act="share"][aria-expanded="true"]');
   if (share) { setShareOpen(share, false); share.focus(); return; }
@@ -1438,7 +1348,6 @@ function applyDisplayMode(mode) {
   if (mode === displayMode) return;
   displayMode = mode;
   // The grid is one row in the chat and a full grid in full screen.
-  // Only a gallery that is on screen is drawn again, not one behind an error.
   if (document.getElementById("gallery-grid")) {
     var focused = cardIndex(document.activeElement);
     render(); attachEvents();
@@ -1446,8 +1355,7 @@ function applyDisplayMode(mode) {
   }
 }
 
-// In the chat the cards scroll sideways: one row of cards, or columns of
-// list rows. Full screen keeps the full grid and the full list.
+// In the chat the cards scroll sideways: one row of cards, or columns of list rows.
 function rowMode() {
   return displayMode !== "fullscreen";
 }
@@ -1489,8 +1397,7 @@ function render() {
 
   if (allResources.length === 0) {
     selected.clear();
-    // Refresh stays reachable: a Refresh can empty the list, and a later one
-    // can fill it again.
+    // Refresh stays reachable: a Refresh can empty the list, and a later one can fill it again.
     var empty = '<div class="empty-line"><span>No assets found.</span>';
     if (pendingCall.name) empty += refreshButtonHtml(true);
     _emptyView = true;
@@ -1499,8 +1406,7 @@ function render() {
     return;
   }
 
-  // One result and nothing more to load: the asset itself, large, with its
-  // details, instead of a grid with one card.
+  // One result and nothing more to load: the asset itself, large, with its details, instead of a grid with one card.
   if (_single) {
     selected.clear();
     singleView.show(allResources[0], "", "Asset");
@@ -1523,8 +1429,7 @@ function render() {
   h += '</div>';
   h += '</div>';
 
-  // Grid: thumbnail, name, format, dimensions, size, tags and date. The list
-  // shows the same on one row per asset.
+  // Grid: thumbnail, name, format, dimensions, size, tags and date.
   var list = _listView;
   var row = rowMode();
   // The row keeps its place when it is drawn again (Load more, a selection).
@@ -1617,8 +1522,7 @@ function render() {
   h += "</div>";
 
   if (lastCursor && !row) {
-    // Space below the button: a host that cuts a tall app draws its own
-    // "show more" control over the bottom edge.
+    // Space below the button: a host that cuts a tall app draws its own "show more" control over the bottom edge.
     h += '<div style="text-align:center;padding:28px 0 28px;">' + moreBtn + "</div>";
   }
 
@@ -1627,8 +1531,7 @@ function render() {
   h += '<div class="select-bar" id="select-bar" role="toolbar" aria-label="Selected assets">';
   h += '<span class="select-count" id="select-count" role="status" aria-live="polite">0 selected</span>';
   if (!sees) h += '<div class="bar-divider"></div>';
-  // Where the assistant already knows the selection, a short note takes the
-  // place of "Send to chat".
+  // Where the assistant already knows the selection, a short note takes the place of "Send to chat".
   if (sees) h += '<span class="select-note" id="select-note" title="' + esc(selectionHint()) + '">' + esc(selectionHint()) + '</span>';
   else h += '<button class="bar-btn bar-primary" id="bar-send">' + IC.chat + ' Send to chat</button>';
   h += '<button class="bar-btn bar-secondary" id="bar-download">' + IC.arrowDown + ' Download</button>';
@@ -1651,9 +1554,7 @@ function render() {
     if (rowLeft) newGrid.scrollLeft = rowLeft;
     var activeEl = switched ? document.getElementById("card-" + _activeCard) : null;
     if (activeEl) newGrid.scrollLeft = Math.max(0, activeEl.offsetLeft - newGrid.offsetLeft - 4);
-    // A menu hangs from its card: it closes when the row moves under it, and
-    // the focus goes back to its button. The scroll that brought the card
-    // into view can arrive just after the menu opened; that one is ignored.
+    // A menu hangs from its card: it closes when the row moves under it, and the focus goes back to its button.
     newGrid.addEventListener("scroll", function() {
       if (_menu && Date.now() - _menu.at > 400) closeMenu(true);
     }, { passive: true });
@@ -1678,10 +1579,7 @@ function render() {
   reportHeight();
 }
 
-// The height of the gallery itself. contentHeight (shared) measures the
-// content, not the frame: after a reload the frame is still as tall as it
-// was with every page loaded, and the document's scrollHeight would repeat
-// that height back to the host. An open menu may reach below the content.
+// The height of the gallery itself.
 function galleryHeight() {
   var h = contentHeight();
   if (_menu) h = Math.max(h, Math.ceil(_menu.el.getBoundingClientRect().bottom + window.scrollY));
@@ -1689,7 +1587,6 @@ function galleryHeight() {
 }
 
 // The empty line is as tall as its text; every other state keeps MIN_HEIGHT.
-// A view that stepped aside asks for the least a host gives.
 function reportedHeight() {
   if (_superseded) return 1;
   var h = galleryHeight();
@@ -1753,8 +1650,7 @@ function attachEvents() {
     }
   });
 
-  // A double click opens the asset in the Console. The two clicks before it
-  // toggle the selection twice, so the selection ends as it started.
+  // A double click opens the asset in the Console.
   root.addEventListener("dblclick", function(e) {
     if (e.target.closest && e.target.closest(".card-tools, .playable")) return;
     var idx = cardIndex(e.target);
@@ -1816,19 +1712,7 @@ function resolveToolName(result) {
 }
 
 // ── Loaded pages survive a reload of the app frame ──
-// A host may reload the frame (the user left the chat and came back) and
-// hand it the first page again. The app remembers one number per view, how
-// many more pages were loaded, and loads them again. Nothing about the
-// assets or the search is stored.
-// Where the number is kept, the first that works:
-// 1. with the host (ui/set-view-state), when the host offers it;
-// 2. in localStorage, under the view ID the server puts on the tool result
-//    (_meta.viewUUID);
-// 3. in localStorage, under a hash of the first page (tool, size, first and
-//    last asset ID, next cursor), when no view ID reached the app. Two
-//    views of the same query with the same first page share the number.
-// A sandboxed frame may have no storage, or storage that throws: then
-// nothing is remembered and the gallery works as it did before.
+// A host may reload the frame (the user left the chat and came back) and hand it the first page again.
 var VIEW_STORE = "cld-gallery-pages";
 var VIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000;  // an entry not touched for 30 days is dropped
 var VIEW_MAX_ENTRIES = 50;                   // the newest 50 views are kept
@@ -1867,8 +1751,7 @@ function readViews() {
   return all && typeof all === "object" ? all : {};
 }
 
-// Writes the views back without the expired ones, the newest
-// VIEW_MAX_ENTRIES at most.
+// Writes the views back without the expired ones, the newest VIEW_MAX_ENTRIES at most.
 function writeViews(all) {
   var now = Date.now();
   var keys = Object.keys(all).filter(function(k) {
@@ -1911,10 +1794,7 @@ function savePages() {
 }
 
 // ── One asset, one card ──
-// The order of results can change between two calls (an upload, a rename),
-// so a later page can return an asset that is already shown. It is shown
-// once. Two results are the same asset when their asset IDs match, or, with
-// no asset ID, their resource type, delivery type and public ID.
+// The order of results can change between two calls (an upload, a rename), so a later page can return an asset that is already shown.
 function assetKey(r) {
   if (!r || typeof r !== "object") return "";
   if (r.asset_id) return "id:" + r.asset_id;
@@ -1932,8 +1812,7 @@ function keysOf(rows) {
   return seen;
 }
 
-// The rows that seen does not hold yet; their keys are added to it. A row
-// that is not an object is dropped, so a bad answer cannot break a render.
+// The rows that seen does not hold yet; their keys are added to it.
 function newRows(rows, seen) {
   var out = [];
   for (var i = 0; i < rows.length; i++) {
@@ -1951,9 +1830,7 @@ function noAssetsMessage(data) {
   return (data && data._message) || "The server returned no assets.";
 }
 
-// Loads up to want pages after cursor with the original arguments and keeps
-// the assets that seen does not hold. All or nothing: throws when a page
-// fails. Resolves to null when a newer first page took over (run).
+// Loads up to want pages after cursor with the original arguments and keeps the assets that seen does not hold.
 async function loadPages(name, cursor, want, seen, total, run) {
   var rows = [], done = 0;
   while (done < want && cursor) {
@@ -1969,9 +1846,7 @@ async function loadPages(name, cursor, want, seen, total, run) {
   return { rows: rows, cursor: cursor, total: total, done: done };
 }
 
-// Loads again the pages this view had before the frame was reloaded. All or
-// nothing: if a page fails, the first page stays with its Load more button.
-// Not a user action, so no "load_more" event is sent.
+// Loads again the pages this view had before the frame was reloaded.
 async function restorePages() {
   var want = savedPages();
   var name = pendingCall.name;
@@ -1992,20 +1867,14 @@ async function restorePages() {
   } else {
     track("error", { error_code: "restore_failed" });
   }
-  // The redraw keeps the selection (the first page's cards keep their
-  // places) and the card that has the keyboard focus.
+  // The redraw keeps the selection (the first page's cards keep their places) and the card that has the keyboard focus.
   var focused = cardIndex(document.activeElement);
   render();
   if (focused >= 0) setActiveCard(focused, true);
 }
 
 // ── Refresh ──
-// The gallery is a snapshot of the call that opened it. Refresh runs that
-// call again with the same arguments, loads as many pages as are loaded now
-// (the same page loop as above) and puts the answer in place of the list.
-// The cards stay on screen until the answer is in. If any page fails, the
-// list stays as it was. The assistant is not told about the new list: it
-// sees only the selection, through syncSelectionContext.
+// The gallery is a snapshot of the call that opened it.
 var _refreshing = false;
 var _loadingMore = false;
 var _listGen = 0;   // goes up each time a Refresh replaces the list
@@ -2066,8 +1935,7 @@ async function refreshList() {
 }
 
 function replaceList(got) {
-  // The selection keeps the assets that are still in the list, wherever they
-  // are now, and drops the rest.
+  // The selection keeps the assets that are still in the list, wherever they are now, and drops the rest.
   var keep = Object.create(null);
   selected.forEach(function(i) {
     var k = assetKey(allResources[i]);
@@ -2106,32 +1974,21 @@ function showFirstPage(data) {
   _viewKey = viewKeyOf(data);
   // Expired entries go when a gallery opens, even if nothing is saved again.
   try { if (!hostViewState() && localStorage.getItem(VIEW_STORE)) writeViews(readViews()); } catch (e) { /* no storage */ }
-  // Drawn with the Load more button already showing "Loading" when there
-  // are pages to load again.
+  // Drawn with the Load more button already showing "Loading" when there are pages to load again.
   _restoring = savedPages() > 0 && !!lastCursor && !!pendingCall.name;
   _single = allResources.length === 1 && !lastCursor;
   if (!_singleAttached) { _singleAttached = true; singleView.attach(); }
   singleView.closeMenu();
   render(); attachEvents();
   if (_restoring) restorePages();
-  // Every way a first page arrives (the host's result, Fetch Directly) takes
-  // part in the step-aside of an empty view, below.
+  // Every way a first page arrives (the host's result, Fetch Directly) takes part in the step-aside of an empty view, below.
   noteFirstSeen(allResources.length === 0);
   if (allResources.length) announceResults();
   else if (_savedHidden) stepAside();
 }
 
 // ── An empty result that a later search replaced ──
-// An assistant that finds nothing often searches again at once, and the chat
-// then shows "No assets found." above the real results. A gallery that opens
-// with results says so to the other galleries of this conversation; an empty
-// one that opened shortly before it steps aside: it hides, asks for the
-// smallest height, and asks the host to close it. Views reach each other
-// only where the host gives them one origin, so where they can't, the empty
-// line simply stays.
-// When an empty view first opened is kept on this device under its view ID,
-// so it stays aside, or stays put, after the frames are reloaded. A view
-// with results keeps nothing.
+// An assistant that finds nothing often searches again at once, and the chat then shows "No assets found." above the real results.
 var SEEN_STORE = "cld-mcp-gallery-seen";
 var SEEN_TTL_MS = 24 * 60 * 60 * 1000;
 var SUPERSEDE_WINDOW_MS = 2 * 60 * 1000;
@@ -2258,9 +2115,7 @@ function jsonArgs(src) {
   return a;
 }
 
-// The next page keeps every argument of the original call (filters, sort,
-// fields) and changes only the cursor and the page size. A cursor sent alone
-// drops the filters, and the server answers with unfiltered assets.
+// The next page keeps every argument of the original call (filters, sort, fields) and changes only the cursor and the page size.
 function nextPageArgs(name, cursor) {
   var args = jsonArgs(pendingCall.args || {});
   if (name === "search-assets") {
@@ -2323,8 +2178,7 @@ async function loadMore() {
     var res = await app.callServerTool({ name: name, arguments: args }, { timeout: TOOL_CALL_TIMEOUT_MS });
     var data = ingestResult(res);
     if (data && Array.isArray(data.resources)) {
-      // An asset that is already shown is left out; the cursor still moves
-      // on, so a page of repeats leaves Load more ready for the next one.
+      // An asset that is already shown is left out; the cursor still moves on, so a page of repeats leaves Load more ready for the next one.
       var rows = newRows(data.resources, keysOf(allResources));
       var firstNew = allResources.length;
       allResources = allResources.concat(rows);
@@ -2333,8 +2187,7 @@ async function loadMore() {
       _extraPages++;
       savePages();
       render(); attachEvents();
-      // The button that had the focus was redrawn. Put the focus on the
-      // first new card and tell a screen reader what arrived.
+      // The button that had the focus was redrawn.
       if (rows.length) {
         setActiveCard(firstNew, true);
         showToast(rows.length + " more loaded");
@@ -2369,8 +2222,7 @@ document.addEventListener("keydown", function(e) {
 
 app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
-  // The host sends its theme, style variables and display modes in the
-  // ui/initialize result; apply them the same way as a later change.
+  // The host sends its theme, style variables and display modes in the ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, 0, reportedHeight);
 }).catch(function(err) {
@@ -2380,10 +2232,7 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
 `;
 
 // ── JS: One result ──────────────────────────────────────────────────
-// A search or list that returns exactly one asset shows it in the details
-// view of the details app, instead of a grid with one card. The view's code
-// runs in its own scope: it has functions with the gallery's names (the
-// menu, the toast), and only the two entry points are shared.
+// A search or list that returns exactly one asset shows it in the details view of the details app, instead of a grid with one card.
 const SINGLE_VIEW_JS = "var singleView = (function() {\n" + SHARED_JS_DETAILS_VIEW +
   "\nreturn { show: showDetailsView, attach: attachDetailsEvents, closeMenu: closeMenu };\n})();";
 

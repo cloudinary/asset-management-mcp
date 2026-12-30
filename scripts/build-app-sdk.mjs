@@ -1,10 +1,5 @@
 /*
- * Bundles the MCP Apps SDK (@modelcontextprotocol/ext-apps) for the browser
- * and writes it as a string to src/mcp-server/apps/app-sdk-bundle.ts.
- *
- * The apps are single HTML documents with no external scripts, so the SDK is
- * embedded in each one. Runs before the server build (see "build" in
- * package.json).
+ * Bundles the MCP Apps SDK (@modelcontextprotocol/ext-apps) for the browser and writes it as a string to src/mcp-server/apps/app-sdk-bundle.ts.
  */
 import { writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
@@ -24,9 +19,7 @@ const result = await build({
   write: false,
 });
 
-// The script sits inside a <script> element: no text in it may end the
-// element or open an HTML comment. Both can only occur inside a string, a
-// regular expression or a template, where the added backslash changes nothing.
+// The script sits inside a <script> element: no text in it may end the element or open an HTML comment.
 const js = result.outputFiles[0].text
   .replace(/<\/(script)/gi, "<\\/$1")
   .replace(/<!--/g, "<\\!--");

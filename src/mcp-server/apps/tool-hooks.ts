@@ -1,9 +1,5 @@
 /*
- * Hooks wired into tools.ts to gate App UI metadata on the --mcp-apps flag,
- * and to put what an app needs next to its tool's result (_meta).
- * Tool identity is conveyed via the per-tool resource URI itself (the
- * gallery/details/upload apps inject window.__MCP_TOOL_NAME__ into their HTML
- * at serve time), so we no longer stamp the tool name onto CallToolResult.
+ * Puts what an app needs next to its tool's result, for enabled apps only.
  */
 
 import { randomUUID } from "node:crypto";
@@ -24,12 +20,7 @@ export function shouldForwardToolMeta(
   return enabledUriPrefixes.some((p) => uri.startsWith(p));
 }
 
-// The gallery keeps "how many pages were loaded" in the browser, so that a
-// reloaded app frame can load them again. It needs a name for "this view"
-// that stays the same across the reload: the host hands the app the same
-// tool result again, so a random ID stamped on the result does that. Two
-// calls with the same arguments get two IDs. (MCP Apps "persisting view
-// state" pattern: _meta.viewUUID.)
+// The gallery keeps "how many pages were loaded" in the browser, so that a reloaded app frame can load them again.
 export function withViewId<
   R extends { isError?: boolean | undefined; _meta?: Record<string, unknown> | undefined },
 >(
@@ -50,14 +41,10 @@ export function withViewId<
   return { ...result, _meta: { ...result._meta, viewUUID: randomUUID() } };
 }
 
-// The apps put the account's cloud name in their usage analytics events. The
-// local server writes it into the app's HTML (telemetry.ts). A hosted server
-// serves many accounts and has none to write, so it hands the app the cloud
-// name of the account that made the call, next to the result, under this key.
+// The apps put the account's cloud name in their usage analytics events.
 export const CLOUD_NAME_META_KEY = "cloudinary/cloudName";
 
-// Lowercase letters, digits, "-" and "_", and short. Anything else is dropped,
-// not cleaned up. The apps check a value the same way.
+// Lowercase letters, digits, "-" and "_", and short.
 const CLOUD_NAME_PATTERN = /^[a-z0-9_-]{1,64}$/;
 
 export function validCloudName(value: unknown): string | undefined {
@@ -66,13 +53,7 @@ export function validCloudName(value: unknown): string | undefined {
     : undefined;
 }
 
-/**
- * The cloud name of the account whose OAuth access token authenticates the
- * call: the token carries it in its `ext.cloud_name` claim. Undefined for a
- * call with an API key, a token without that claim or a malformed token.
- * Only the checked cloud name leaves this function: the token and its other
- * claims never do.
- */
+/** The cloud name in the caller's OAuth token. */
 export async function tokenCloudName(
   client: CloudinaryAssetMgmtCore,
 ): Promise<string | undefined> {
@@ -89,9 +70,7 @@ export async function tokenCloudName(
   }
 }
 
-// Adds the cloud name to the result of a call to a tool that opens an
-// enabled app, when the call is authenticated with an OAuth token that
-// carries one. Errors and every other tool get nothing.
+// Adds the caller's cloud name to the result of a tool that opens an enabled app.
 export async function withCloudName<
   R extends { isError?: boolean | undefined; _meta?: Record<string, unknown> | undefined },
 >(

@@ -41,9 +41,7 @@ export function registerMCPExtensions(
   const enabledApps = new Set(mcpApps);
   registerAppResources(register, enabledApps);
 
-  // App-only tool for the gallery's thumbnails and the preview of the details
-  // screen and of the upload screen's result. Local mode only: a hosted server
-  // signs in with OAuth and has no API secret to sign with.
+  // App-only tool for the gallery's thumbnails and the preview of the details screen and of the upload screen's result.
   const appsThatSign = enabledApps.has("asset-gallery") ||
     enabledApps.has("asset-details") || enabledApps.has("asset-upload");
   if (appsThatSign && !isRemoteMCP()) {
@@ -51,40 +49,28 @@ export function registerMCPExtensions(
   }
 
   // App-only tool behind the gallery's Download button for several assets.
-  // Registered in both modes: with an API secret it signs a download link
-  // that stores nothing, without one it stores the ZIP and checks that the
-  // account delivers it.
   if (enabledApps.has("asset-gallery")) {
     register.tool(tool$getArchiveDownload);
   }
 
-  // Model-visible tool that opens the upload app as a file picker, for a file
-  // on the user's device. Registered in both modes, so the assistant has
-  // one way to do it everywhere.
+  // Model-visible tool that opens the upload app as a file picker, for a file on the user's device.
   if (enabledApps.has("asset-upload")) {
     register.tool(tool$uploadFromDevice);
   }
 
-  // App-only tool that signs the picker's uploads, which go straight from
-  // the app to the Upload API. Local mode only: it signs with the API secret
-  // on this machine. A hosted deployment adds its own sign-upload with the
-  // same input; its result differs a little (see sign-upload.ts).
+  // App-only tool that signs the picker's uploads, which go straight from the app to the Upload API.
   if (enabledApps.has("asset-upload") && !isRemoteMCP()) {
     register.tool(tool$signUpload);
   }
 
   if (server) {
-    // A client that shows no app gets no app-only tool: there the model
-    // would be the one to call it.
+    // A client that shows no app gets no app-only tool: there the model would be the one to call it.
     attachAppOnlyGuard(
       server,
       new Set([SIGNED_THUMBNAILS_TOOL, ARCHIVE_DOWNLOAD_TOOL, SIGN_UPLOAD_TOOL]),
     );
 
     // Tell the model when an app already shows a tool result to the user.
-    // The tools whose result really opens in a view: their app is on and the
-    // server lists them. --tool or the scopes can leave one out, and dynamic
-    // mode lists none (toolInputSchemaJson is undefined for those).
     const viewTools = new Set(
       [...appToolNames(enabledApps)].filter((name) =>
         server.toolInputSchemaJson(name) !== undefined
@@ -95,11 +81,7 @@ export function registerMCPExtensions(
     // Ask for one inviting sentence with a next step after a result.
     attachReplyGuidance(server, viewTools);
 
-    // A file on the user's device goes through upload-from-device
-    // whenever the server lists it. register.tool leaves it out when --tool,
-    // the scopes or --tool-annotations exclude it, and in dynamic mode, so
-    // ask the server: toolInputSchemaJson is undefined for a tool it does
-    // not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
+    // A file on the user's device goes through upload-from-device whenever the server lists it. register.tool leaves it out when --tool, the scopes or --tool-annotations exclude it, and in dynamic mode, so ask the server: toolInputSchemaJson is undefined for a tool it does not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
     const pickerListed =
       server.toolInputSchemaJson(UPLOAD_FROM_DEVICE_TOOL) !== undefined;
     attachInstructions(

@@ -1,23 +1,5 @@
 /*
- * What the server does when it knows, or does not know, whether the client
- * can show MCP Apps.
- *
- * A client on protocol 2026-07-28 sends its capabilities with every request,
- * so the hosted server always knows. A 2025-era client declares them once, in
- * initialize, but the hosted server answers each request with a new server,
- * so a tools/call arrives with no capabilities at all: the server cannot tell
- * (clientAppSupport in src/mcp-server/apps/ui-hint.ts). Then upload-asset
- * still refuses a file on the user's device, which a hosted server can
- * never read, upload-from-device answers with a text that is true whether
- * or not its view opens, and no "already shown" note is added.
- *
- * Each test starts the built server: `serve` over HTTP with the variable a
- * hosted deployment sets, or `start` over stdio for local mode. The 2025-era
- * client is the SDK's own (@modelcontextprotocol/sdk 1.x). No client for
- * 2026-07-28 is a dependency of this repo, so those requests are raw JSON-RPC
- * over HTTP, with the headers and the `_meta` envelope that revision
- * requires. A local HTTP server plays the Cloudinary API and records what
- * reaches it, so no account is used and no request leaves the machine.
+ * What the server does when it knows, or does not know, whether the client can show MCP Apps.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import http from "node:http";
@@ -84,8 +66,7 @@ function newCloud() {
   return { cloud, sent: () => received.filter((r) => r.url.startsWith(`/v1_1/${cloud}/`)) };
 }
 
-// The environment without the caller's Cloudinary settings, so a real
-// account is never used.
+// The environment without the caller's Cloudinary settings, so a real account is never used.
 function cleanEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -156,14 +137,11 @@ test.describe("Hosted server", () => {
     hosted = null;
   });
 
-  // How a hosted deployment signs in: an OAuth token in a header. With one,
-  // the server's own file:// check (src/hooks/cloudinaryAuthHook.ts) does
-  // not run, so only the guard keeps a local path from reaching the API.
+  // How a hosted deployment signs in: an OAuth token in a header.
   const oauth = (cloud: string) => ({ oauth2: "test-oauth-token", "cloud-name": cloud });
   const apiKey = (cloud: string) => ({ "api-key": "test-key", "api-secret": "test-secret", "cloud-name": cloud });
 
-  // A 2025-era client: initialize, then each request on its own. Whatever it
-  // declared in initialize, its tools/call reaches a server that never saw it.
+  // An older client: initialize, then each request on its own.
   async function legacyClient(cloud: string, capabilities: object) {
     const client = new Client({ name: "capabilities-test", version: "0.0.1" }, { capabilities });
     clients.push(client);
@@ -178,8 +156,7 @@ test.describe("Hosted server", () => {
     };
   }
 
-  // A 2026-07-28 request, by hand: the standard headers and the `_meta`
-  // envelope with the client's capabilities.
+  // A 2026-07-28 request, by hand: the standard headers and the `_meta` envelope with the client's capabilities.
   async function modernCall(
     headers: Record<string, string>,
     capabilities: object,
@@ -225,7 +202,7 @@ test.describe("Hosted server", () => {
     return result;
   }
 
-  test.describe("a 2025-era client: its capabilities are unknown", () => {
+  test.describe("an older client: its capabilities are unknown", () => {
     for (const [label, capabilities] of [["MCP Apps", UI_CAPABILITY], ["no MCP Apps", {}]] as const) {
       test(`declared ${label} in initialize: a local file reference is refused with the text for both kinds of client, and nothing reaches the API`, async () => {
         const { cloud, sent } = newCloud();
@@ -298,8 +275,7 @@ test.describe("Hosted server", () => {
     expect(texts(await call("upload-from-device", {}))).toEqual([NO_PICKER_HOSTED]);
     expect(texts(await call("list-images", {}))).toEqual([API_REPLY]);
 
-    // As before this change: with an API key the server's own check answers
-    // a file:// path, and nothing is sent.
+    // With an API key the server's own check answers a file:// path, and nothing is sent.
     const result = await call("upload-asset", uploadArgs(LOCAL_REFERENCES[0]!), apiKey(cloud));
     expect(result.isError).toBe(true);
     expect(texts(result).join("\n")).toContain(HOSTED_HOOK_ERROR);
@@ -310,7 +286,6 @@ test.describe("Hosted server", () => {
 
 // ── Local mode, before initialize ──────────────────────────────────
 // Over stdio a request sent before initialize has no capabilities either.
-// A local server can read the file, so upload-asset is left as it is.
 test("local mode, a request before initialize: upload-from-device gives the local text for both kinds of client, and upload-asset reads a file:// path", async ({}, testInfo) => {
   const photo = testInfo.outputPath("red-sneaker.png");
   const bytes = Buffer.from("not really a png");

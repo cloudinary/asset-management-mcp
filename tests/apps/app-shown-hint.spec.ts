@@ -1,11 +1,5 @@
 /*
- * The note that tells the model an app already shows a tool result, and the
- * tool descriptions that ask for one inviting sentence with a next step.
- *
- * No browser here: each test starts the built server over stdio, as a client
- * that either declares MCP Apps support or does not, and calls a tool. A local
- * HTTP server plays the Cloudinary API, so no account is used and no request
- * leaves the machine.
+ * The note that tells the model an app already shows a tool result, and the tool descriptions that ask for one inviting sentence with a next step.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";

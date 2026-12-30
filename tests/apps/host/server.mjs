@@ -1,15 +1,5 @@
 /*
  * Local MCP Apps host for the apps' browser tests (gallery, details and upload).
- *
- * It starts the built server (bin/mcp-server.js) over stdio, reads the
- * app HTML from it with resources/read, and serves host.html: a fake chat
- * page that plays the host side of the MCP Apps protocol. Tool calls from the
- * app are answered from fixed mock data (fixtures.mjs), and so is a file the
- * upload app posts to the Upload API (it is routed here, see uploadStub). No
- * Cloudinary account is used and no request leaves this machine.
- *
- * Run from anywhere after `npm run build`:
- *   node tests/apps/host/server.mjs        then open http://127.0.0.1:4518
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -28,9 +18,7 @@ const PORT = Number(process.env.PORT || 4518);
 
 await checkBuild();
 
-// One server per analytics setting: the setting is read when the HTML is
-// served, so "off" needs its own process. "hosted" plays a hosted server:
-// analytics on, and no cloud name to write into the HTML.
+// One server per analytics setting: the setting is read when the HTML is served, so "off" needs its own process.
 const servers = {
   on: await startServer(true),
   off: await startServer(false),
@@ -55,8 +43,7 @@ async function checkBuild() {
 }
 
 async function startServer(telemetry, { hosted = false } = {}) {
-  // Drop the caller's Cloudinary settings so a real account is never used
-  // and its cloud name never reaches an analytics event.
+  // Drop the caller's Cloudinary settings so a real account is never used and its cloud name never reaches an analytics event.
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined || k.startsWith("CLOUDINARY_") || k === "DO_NOT_TRACK" || k === "OAUTH_WRAPPER_ORIGIN") continue;
@@ -94,8 +81,7 @@ async function readApp(tool, telemetry, server) {
   return out.contents[0];
 }
 
-// Runs before the gallery's own scripts. Analytics requests never reach the
-// network: they are handed to the host page, where a test can read them.
+// Runs before the gallery's own scripts.
 const ANALYTICS_STUB = `<script>(function(){
 var f = window.fetch;
 window.fetch = function(u) {
@@ -107,12 +93,7 @@ window.fetch = function(u) {
 };
 })();</script>`;
 
-// Runs before the app's own scripts, like the analytics stub. A file the
-// upload app posts to the Cloudinary Upload API is sent to this server's mock
-// of it instead (/upload-api/<host>/<path>), and the host page gets a record
-// of the form's fields, so a test can read exactly what the app sent. The app
-// itself is unchanged: it still checks the host against its list of Upload
-// API origins.
+// Runs before the app's own scripts, like the analytics stub.
 function uploadStub(origin) {
   return `<script>(function(){
 var UPLOAD_API = /^https:\\/\\/(api(?:-eu|-ap)?\\.cloudinary\\.com)(\\/.*)$/;
@@ -140,35 +121,28 @@ XMLHttpRequest.prototype.send = function(body) {
 })();</script>`;
 }
 
-// storage=off: a sandbox that gives the frame no storage. Reading
-// window.localStorage throws there, as it does in a frame without
-// allow-same-origin.
+// storage=off: a sandbox that gives the frame no storage.
 const NO_STORAGE_STUB = `<script>(function(){
 function denied() { throw new DOMException("Storage is not available in this frame.", "SecurityError"); }
 Object.defineProperty(window, "localStorage", { get: denied });
 Object.defineProperty(window, "sessionStorage", { get: denied });
 })();</script>`;
 
-// The server stamps a view ID on every gallery result (withViewId in
-// src/mcp-server/apps/tool-hooks.ts); the mock answers get one the same way.
+// The server stamps a view ID on every gallery result (withViewId in src/mcp-server/apps/tool-hooks.ts); the mock answers get one the same way.
 const GALLERY_TOOLS = ["list-images", "list-videos", "list-files", "search-assets"];
 function withViewId(name, result) {
   if (!GALLERY_TOOLS.includes(name) || result.isError) return result;
   return { ...result, _meta: { viewUUID: randomUUID() } };
 }
 
-// cloudMeta=<name>: a hosted server hands the app the cloud name from the
-// user's OAuth token next to the result of every tool that opens an app
-// (withCloudName in src/mcp-server/apps/tool-hooks.ts). The value is passed
-// as given, so a test can send one the app must drop.
+// cloudMeta=<name>: a hosted server hands the app the cloud name from the user's OAuth token next to the result of every tool that opens an app (withCloudName in src/mcp-server/apps/tool-hooks.ts).
 const APP_TOOLS = [...GALLERY_TOOLS, "get-asset-details", "upload-asset", "upload-from-device"];
 function withCloudName(name, result, cloudMeta) {
   if (!cloudMeta || !APP_TOOLS.includes(name) || result.isError) return result;
   return { ...result, _meta: { ...result._meta, "cloudinary/cloudName": cloudMeta } };
 }
 
-// delivery=shared|private|custom: the assets' URLs point elsewhere than this
-// server (DELIVERY_BASES in fixtures.mjs).
+// delivery=shared|private|custom: the assets' URLs point elsewhere than this server (DELIVERY_BASES in fixtures.mjs).
 function withDelivery(result, delivery, origin) {
   const base = DELIVERY_BASES[delivery];
   if (!base || result.isError || !Array.isArray(result.content)) return result;
@@ -180,8 +154,7 @@ function withDelivery(result, delivery, origin) {
 }
 
 // ── Thumbnails ─────────────────────────────────────────────────────
-// Any delivery URL under /<cloud>/ gets a plain drawing in a color picked from
-// the public ID, so screenshots stay the same from run to run.
+// Any delivery URL under /<cloud>/ gets a plain drawing in a color picked from the public ID, so screenshots stay the same from run to run.
 function mediaResponse(pathname) {
   const [, , rt, type, ...rest] = pathname.split("/");
   const tail = rest.join("/");

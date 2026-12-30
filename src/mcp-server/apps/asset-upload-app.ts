@@ -1,23 +1,5 @@
 /*
- * MCP App for the upload tools. Colors, font and theme follow the host.
- *
- * It has two modes, chosen by the tool that opened it (the tool name is baked
- * into the served HTML, see uri.ts):
- *
- * - upload-asset: it shows the result of the upload the assistant ran: the
- *   uploaded asset in the same details view as the details app
- *   (SHARED_JS_DETAILS_VIEW), under a short success line. A host shows the app
- *   only for a call that succeeded (seen in Claude Desktop), so this mode has
- *   no picker, no form and no error view. A failed or cancelled call shows
- *   one quiet line, for a host that does show the app then.
- *
- * - upload-from-device: a file picker. The user drops or browses for one or
- *   several files. For each file, one at a time, the app asks the server's
- *   sign-upload tool for a signature and posts the file itself straight to
- *   the Cloudinary Upload API: the file never passes through the MCP server.
- *   One uploaded file ends on the details view, several on a short list. The
- *   file, the API key and the signature go only into that upload: never to
- *   the console, analytics or the model.
+ * MCP App for the upload tools.
  */
 
 import {
@@ -122,13 +104,10 @@ var PICKER_TOOL = "${UPLOAD_FROM_DEVICE_TOOL}";
 var TRACK_APP = "asset-upload";
 var TRACK_TOOLS = [UPLOAD_TOOL, PICKER_TOOL];
 var displayMode = "inline";
-// The tool that opened the app decides the mode: a file picker for
-// upload-from-device, the result of the assistant's upload otherwise.
+// The tool that opened the app decides the mode: a file picker for upload-from-device, the result of the assistant's upload otherwise.
 var pickerMode = window.__MCP_TOOL_NAME__ === PICKER_TOOL;
 var pendingCall = { name: pickerMode ? PICKER_TOOL : UPLOAD_TOOL };
-// The picker is on screen before its own tool result arrives, and on a hosted
-// server that result brings the cloud name. Its first events wait for it,
-// for this long at most.
+// The picker is on screen before its own tool result arrives.
 var PICKER_RESULT_WAIT_MS = 1500;
 if (pickerMode) holdEventsForCloudName(PICKER_RESULT_WAIT_MS);
 
@@ -142,8 +121,7 @@ followHost(app, BODY_PADDING);
 attachDetailsEvents();
 
 /* ── Small helpers ── */
-// Moves the focus only while the user is working in the app, so a result
-// that arrives later never pulls the focus out of the chat.
+// Moves the focus only while the user is working in the app, so a result that arrives later never pulls the focus out of the chat.
 function focusIfActive(el) {
   if (el && document.hasFocus()) el.focus();
 }
@@ -182,8 +160,7 @@ function resultError(data) {
 }
 
 function handleResult(data) {
-  // A result the app can't read says nothing about the upload itself: it may
-  // well have succeeded, so the screen must not call it a failure.
+  // A result the app can't read says nothing about the upload itself: it may well have succeeded, so the screen must not call it a failure.
   if (!data || data._truncated || data._parseError) { resultUnreadable(); return; }
   if (!isSuccess(data)) { uploadFailed(resultError(data)); return; }
   track("action", {
@@ -212,24 +189,16 @@ function errorReason(raw) {
 }
 
 /* ── What to do after a refusal Cloudinary documents ── */
-// Only the cases in Cloudinary's docs get a hint; any other error keeps its
-// words alone. "File size too large. Got <n>. Maximum is <n>." is the plan's
-// limit for one file (or the 100 MB a single request may carry, which the
-// picker's cap stays under). The Console's account page lists the plan's
-// limits and has its Change plan button.
+// Only the cases in Cloudinary's docs get a hint; any other error keeps its words alone.
 var PLAN_URL = "https://console.cloudinary.com/app/settings/account";
 var FILE_SIZE_LIMIT = /file size too large/i;
-// A signature older than one hour, or one made on a computer whose clock is
-// off. The picker signs right before it sends, so its own retry would only
-// fail again: the user tries again instead.
+// A signature that is too old, or made by a server whose clock is off.
 var STALE_REQUEST = /stale request/i;
 var PLAN_HINT = "Make the file smaller, or see your plan\\u2019s limits in the Console.";
 var WAIT_HINT = "Wait a minute and try again.";
 var STALE_HINT = "Try again, and if it fails the same way, check the clock on the computer that runs the server.";
 
-// The Upload API isn't rate limited, but Cloudinary's rate-limit answer
-// (420 or 429, "Rate limit exceeded") may still come. A 420 that names an
-// add-on subscription is a different problem: waiting won't fix it.
+// A rate-limit answer.
 function isRateLimit(text, status) {
   var s = String(text || "");
   if (/subscription/i.test(s)) return false;
@@ -251,9 +220,7 @@ function failedHelp(raw, reason) {
   return null;
 }
 
-// A host that shows the app for a failed or cancelled call gets one quiet
-// line instead of the waiting line. The assistant explains what happened;
-// a documented refusal also says what to do.
+// A host that shows the app for a failed or cancelled call gets one quiet line instead of the waiting line.
 function uploadFailed(raw) {
   console.warn(LOG_PREFIX, "upload failed:", raw);
   var reason = errorReason(raw);
@@ -302,19 +269,14 @@ function renderDone(r, backLabel) {
 }
 
 /* ── File picker (opened by upload-from-device) ── */
-// Each file goes straight from this view to the Cloudinary Upload API, with
-// a signature from the server's sign-upload tool (sign-upload.ts). The cap
-// is checked before anything is sent; see PICKER_MAX_FILE_MB in
-// upload-from-device.ts.
+// Each file goes straight from this view to the Upload API, signed by the sign-upload tool.
 var MAX_FILE_MB = ${PICKER_MAX_FILE_MB};
 var MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 var MAX_FILES_PER_PICK = 20;
 var SIGN_UPLOAD_TOOL = "${SIGN_UPLOAD_TOOL}";
 // The origins the upload app's CSP lists (connectDomains in extensions.ts).
-// The host blocks a request to any other origin.
 var UPLOAD_ORIGINS = ${JSON.stringify(UPLOAD_API_ORIGINS)};
-// The host to upload to when the signing answer names none: Cloudinary's
-// hosted sign-upload may leave it out (seen with OAuth sign-in).
+// The host to upload to when the signing answer names none.
 var DEFAULT_UPLOAD_HOST = "api.cloudinary.com";
 // A large file on a slow line takes a while; past this it is given up on.
 var UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
@@ -406,8 +368,7 @@ function statusLine() {
   return pickNote ? text + " " + pickNote : text;
 }
 
-// Only the list and the status line change, so the drop zone and the focus
-// stay where they are.
+// Only the list and the status line change, so the drop zone and the focus stay where they are.
 function renderList() {
   if (screen !== "pick") return;
   var list = document.getElementById("file-list");
@@ -445,8 +406,7 @@ function refuse(item, reason, message) {
   track("action", { action: "upload_failed", flow: "picker", reason: reason, count_bucket: countBucket(1) });
 }
 
-// Takes the files of one drop or one pick. A file over the cap, or an empty
-// one, is refused here: nothing is signed or sent for it.
+// Takes the files of one drop or one pick.
 function addFiles(fileList, source) {
   var files = Array.prototype.slice.call(fileList || []);
   if (!files.length) return;
@@ -469,9 +429,7 @@ function addFiles(fileList, source) {
   uploadNext();
 }
 
-// The parameters the server signs for one file. The file's name names the
-// asset (use_filename), and stays its original file name and its display
-// name.
+// The parameters the server signs for one file.
 function signParams(item) {
   var p = { use_filename: true, filename_override: item.name, display_name: baseName(item.name) };
   if (pickerOptions.asset_folder) p.asset_folder = pickerOptions.asset_folder;
@@ -480,11 +438,7 @@ function signParams(item) {
 }
 
 /* ── The sign-upload answer ── */
-// Read tolerantly: the list of credentials may be the whole answer or sit
-// under a key, in structuredContent or in the JSON text, and upload_params
-// may be an object or a serialized string (JSON or a query string).
-// Cloudinary's hosted sign-upload answers with a bare list in the JSON text,
-// and its entries may have no host.
+// Reads the credentials from any shape of the sign-upload answer.
 var CREDENTIAL_LIST_KEYS = ["uploads", "credentials", "results", "data", "signatures", "items"];
 
 function credentialList(v, depth) {
@@ -519,9 +473,7 @@ function credentialText(v) {
   return "";
 }
 
-// The host the answer names, or DEFAULT_UPLOAD_HOST when it names none (no
-// host field, or an empty one). A host it does name is checked against
-// UPLOAD_ORIGINS before anything is sent (see signed).
+// The host the answer names, or DEFAULT_UPLOAD_HOST when it names none (no host field, or an empty one).
 function credentialHost(c) {
   var given = [c.host, c.upload_host, c.api_host].filter(function(h) {
     return h != null && !(typeof h === "string" && !h.trim());
@@ -529,8 +481,7 @@ function credentialHost(c) {
   return given == null ? DEFAULT_UPLOAD_HOST : credentialText(given);
 }
 
-// One credential: the parameters to send as they are, and the four other
-// fields. null when any of them is missing (a missing host has a default).
+// One credential, or null when a field is missing.
 function readCredential(c) {
   if (!c || typeof c !== "object") return null;
   var given = paramsObject(c.upload_params || c.uploadParams || c.params);
@@ -572,8 +523,7 @@ function signedCredential(res) {
   return null;
 }
 
-// The origin the upload goes to. sign-upload gives a host name; a full
-// origin is taken too.
+// The origin the upload goes to. sign-upload gives a host name; a full origin is taken too.
 function uploadOrigin(host) {
   var h = String(host || "").trim().replace(/\\/+$/, "");
   if (!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(h)) h = "https://" + h;
@@ -597,9 +547,7 @@ function blockedHostText(host) {
   return "This account uploads through " + h + ", which this view isn\\u2019t allowed to reach, so the chat would block the upload. Nothing was sent.";
 }
 
-// Cloudinary's words, or the server's, made safe to show: never the API key
-// or a signature (an "Invalid Signature" answer names the right one, and the
-// text it signed), and cut short.
+// An error text made safe to show: cut short, with no API key or signature.
 function safeMessage(raw, cred) {
   var s = String(raw || "");
   if (cred) {
@@ -643,7 +591,6 @@ function uploadUnclear(item) {
 }
 
 // reason: a closed list, also sent in analytics (never the message).
-// planLink: the row gets a button to the plan's limits in the Console.
 function uploadNotDone(item, reason, message, planLink) {
   console.warn(LOG_PREFIX, "upload failed:", reason);
   track("action", { action: "upload_failed", flow: "picker", reason: reason, count_bucket: countBucket(1) });
@@ -687,8 +634,7 @@ function formValue(v) {
   return String(v);
 }
 
-// Posts the file itself (no copy, no base64) with every signed parameter,
-// the API key and the signature. resource_type "auto" is part of the URL.
+// Posts the file with every signed parameter, the API key and the signature.
 function postFile(item, cred, origin) {
   var form = new FormData();
   Object.keys(cred.params).forEach(function(k) { form.append(k, formValue(cred.params[k])); });
@@ -729,8 +675,7 @@ function uploadAnswered(item, status, text, cred) {
   var raw = data && data.error ? (typeof data.error === "object" ? data.error.message : data.error) : "";
   var shown = safeMessage(raw, cred);
   var words = shown || "Cloudinary refused the upload (HTTP " + status + ").";
-  // Cloudinary's words first, as a sentence, then what to do, for the
-  // documented cases.
+  // Cloudinary's words first, as a sentence, then what to do, for the documented cases.
   var lead = /[.!?\\u2026]$/.test(words) ? words + " " : words + ". ";
   if (FILE_SIZE_LIMIT.test(shown)) { uploadNotDone(item, "too_large", lead + PLAN_HINT, true); return; }
   if (isRateLimit(shown, status)) { uploadNotDone(item, "rate_limited", lead + WAIT_HINT); return; }
@@ -759,8 +704,7 @@ function uploadNext() {
     });
 }
 
-// Tells the model what was uploaded: names and links only, as cleaned data
-// (a file name is written by whoever made the file).
+// Tells the model what was uploaded: names and links only, as cleaned data.
 function tellModel() {
   if (!(app.getHostCapabilities() || {}).updateModelContext) return;
   var done = items.filter(function(i) { return i.state === "done" && i.result; });
@@ -776,11 +720,7 @@ function tellModel() {
   });
 }
 
-// Says in the chat that the upload ended, so the assistant can offer what to
-// do next without the user having to report it. It covers only the files
-// this view uploaded, once per batch, and nothing keeps running after it.
-// Rules as for the gallery's "Send to chat": text only, no retry, and the
-// host may wait for the user to send the message, so no answer is expected.
+// Says in the chat that the upload ended, so the assistant can offer what to do next without the user having to report it.
 var MESSAGE_TIMEOUT_MS = 60000;
 var _announced = 0;             // how many uploaded files the chat was told of
 function announceUploads() {
@@ -788,14 +728,12 @@ function announceUploads() {
   var fresh = done.slice(_announced);
   if (!fresh.length) return;
   _announced = done.length;
-  // Sent as the user's own words, so it is fixed text and a count: a file
-  // name is somebody else's text. The model context has the names.
+  // Sent as the user's own words, so it is fixed text and a count: a file name is somebody else's text.
   var text = "I uploaded " + plural(fresh.length, "file") + " to Cloudinary from the upload view.";
   app.sendMessage({ role: "user", content: [{ type: "text", text: text }] }, { timeout: MESSAGE_TIMEOUT_MS }).then(function(res) {
     if (res && res.isError) track("error", { error_code: "message_rejected" });
   }).catch(function(e) {
-    // The files are uploaded either way, and the model context has them: a
-    // chat that takes no message from a view only misses the nudge.
+    // The files are uploaded either way, and the model context has them: a chat that takes no message from a view only misses the nudge.
     if (isTimeout(e)) return;
     console.warn(LOG_PREFIX, "ui/message failed:", e && e.message ? e.message : e);
   });
@@ -882,9 +820,7 @@ function attachPickerEvents() {
 if (pickerMode) attachPickerEvents();
 
 /* ── Host messages ── */
-// The screen stays on its short waiting line until the result arrives: a
-// host shows the app only once the call has succeeded (seen in Claude
-// Desktop), so there is no progress view.
+// The screen stays on its short waiting line until the result arrives.
 app.ontoolinput = function(params) {
   var args = params && params.arguments;
   if (!args) return;
@@ -900,9 +836,7 @@ app.ontoolinput = function(params) {
   }
 };
 
-// The picker's own call carries nothing to show: its result is a note for
-// the assistant, and the picker is on screen whatever became of the call.
-// Only the cloud name for the analytics events is taken from it.
+// The picker's own call has no result to show.
 app.ontoolcancelled = function() {
   if (pickerMode) { resolveCloudName(null, null); return; }
   uploadFailed("cancelled");
@@ -917,8 +851,7 @@ app.ontoolresult = function(result) {
 
 app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   console.log(LOG_PREFIX, "ready");
-  // The host sends its theme and style variables in the ui/initialize
-  // result; apply them the same way as a later change.
+  // The host sends its theme and style variables in the ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
   if (pickerMode) renderPick();

@@ -1,7 +1,5 @@
 /*
  * Shared building blocks for MCP Apps (gallery, details and upload).
- * Each export is a raw string fragment to be interpolated into the
- * final HTML template literal of each app.
  */
 import { APP_SDK_JS } from "./app-sdk-bundle.js";
 
@@ -83,9 +81,7 @@ body {
 
 // ── CSS: Shared component styles ────────────────────────────────────
 export const SHARED_CSS_COMPONENTS = /* css */ `
-/* Modal — positioned absolutely so it can be placed in the part of the
- * iframe that is currently visible in the host's viewport (since position:fixed
- * inside a tall iframe anchors to iframe-center, not the user's visible area). */
+/* Modal, placed in the part of the frame that the user currently sees. */
 .modal-overlay {
   position: absolute; left: 0; right: 0;
   background: rgba(0,0,0,0.45);
@@ -216,9 +212,7 @@ export const SHARED_CSS_COMPONENTS = /* css */ `
 `;
 
 // ── CSS: Host colors (all three apps) ───────────────────────────────
-// The host's style variables win when it sends them, so the app sits on the
-// conversation's own background. The Cloudinary tokens are the fallback.
-// Host values may use light-dark(), which follows color-scheme.
+// The host's style variables win when it sends them, so the app sits on the conversation's own background.
 export const SHARED_CSS_HOST_COLORS = /* css */ `
 :root {
   color-scheme: light;
@@ -265,8 +259,7 @@ var IC = {
 `;
 
 // ── JS: host bridge (the official MCP Apps SDK) ─────────────────────
-// APP_SDK_JS is @modelcontextprotocol/ext-apps, bundled at build time by
-// scripts/build-app-sdk.mjs. It defines window.McpApp, the SDK's App class.
+// APP_SDK_JS is @modelcontextprotocol/ext-apps, bundled at build time by scripts/build-app-sdk.mjs.
 export const SHARED_JS_MCP_CLIENT = /* js */ `
 ${APP_SDK_JS}
 
@@ -274,9 +267,7 @@ var RPC_TIMEOUT_MS = 15000;
 var TOOL_CALL_TIMEOUT_MS = 30000;
 var INIT_TIMEOUT_MS = 10000;
 
-// The apps report their own height (setupResize) and register no tools of
-// their own, so the SDK's automatic resize and WebMCP bridge stay off.
-// watchApp (SHARED_JS_TELEMETRY) adds the app to the unexpected-error report.
+// The apps report their own height (setupResize) and register no tools of their own, so the SDK's automatic resize and WebMCP bridge stay off.
 function createApp(info, capabilities) {
   var a = new McpApp(info, capabilities || {}, { autoResize: false, webMcpBridge: false });
   watchApp(a);
@@ -292,15 +283,7 @@ function isTimeout(e) {
 // ── JS: Helper functions ────────────────────────────────────────────
 export const SHARED_JS_HELPERS = /* js */ `
 // ── Text from the account that the assistant reads ──
-// A name, a public ID and a URL are written by whoever uploaded the asset,
-// and the assistant reads them. So every value is cleaned first:
-// - characters nobody sees are removed (zero-width and direction marks, the
-//   soft hyphen, variation selectors, private-use and Unicode tag
-//   characters, which can spell a whole instruction that the user never
-//   sees);
-// - control characters and line breaks become one space, so a value can't
-//   start a new line or a new list entry;
-// - a long value is cut.
+// A name, a public ID and a URL are written by whoever uploaded the asset, and the assistant reads them.
 var UNSEEN_CHARS = /[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\u2800\\ue000-\\uf8ff\\ufff9-\\ufffc]|\\udb40[\\udc00-\\udfff]|\\ud834[\\udd73-\\udd7a]|[\\udb80-\\udbff][\\udc00-\\udfff]/g;
 // Half of a character pair, left alone by a cut or sent that way.
 var LONE_SURROGATE = /[\\ud800-\\udbff](?![\\udc00-\\udfff])|(^|[^\\ud800-\\udbff])[\\udc00-\\udfff]/g;
@@ -363,13 +346,10 @@ function isAudioResource(r) {
   return r.is_audio === true || (r.resource_type === "video" && !r.width && !r.height);
 }
 
-// The page may load media only from Cloudinary's delivery hosts, so media on
-// an account's own domain is loaded from the shared host instead. The cloud
-// name comes only from the server, never from a URL or from storage.
+// The page may load media only from Cloudinary's delivery hosts, so media on an account's own domain is loaded from the shared host instead.
 var _trustedCloud = validCloudName(window.__MCP_CLOUD_NAME__);
 
-// The name next to a result is the caller's own account, so it wins over
-// the one in the page.
+// The name next to a result is the caller's own account, so it wins over the one in the page.
 function trustCloudFrom(result) {
   try {
     var meta = ((result && (result.result || result)) || {})._meta || {};
@@ -393,8 +373,7 @@ function insertTransformation(url, tx, resource) {
   var match = url.match(pattern);
   if (!match) return "";
   var insertAt = match.index + match[0].length;
-  // A signed URL keeps its signature first: Cloudinary rejects a
-  // transformation placed before it (seen on private assets).
+  // A signed URL keeps its signature first: Cloudinary rejects a transformation placed before it.
   var sig = url.slice(insertAt).match(/^s--[A-Za-z0-9_-]+--[/]/);
   if (sig) insertAt += sig[0].length;
   return url.slice(0, insertAt) + tx + "/" + url.slice(insertAt);
@@ -433,8 +412,7 @@ function mediaUrl(url, resource) {
   return insertTransformation(url, "q_auto", resource) || url;
 }
 
-// Safe in text and in quoted attributes: quotes are escaped too, so a name
-// with a quote in it can't end an attribute and add one.
+// Safe in text and in quoted attributes: quotes are escaped too, so a name with a quote in it can't end an attribute and add one.
 function esc(s) {
   var d = document.createElement("div");
   d.textContent = s;
@@ -582,11 +560,7 @@ function closeModal() {
   if (ov) ov.remove();
 }
 
-/* Position the modal overlay so it's centered on the part of the iframe
- * the user is currently looking at. Inside an iframe that the host has
- * sized to scrollHeight, position: fixed anchors to iframe-center, not
- * the user's visible band — so we compute the visible band ourselves
- * via IntersectionObserver and place the overlay absolutely there. */
+/* Position the modal overlay so it's centered on the part of the iframe the user is currently looking at. */
 function positionModalInVisibleArea(overlay) {
   if (!overlay) return;
   var docH = Math.max(document.documentElement.scrollHeight, window.innerHeight);
@@ -600,8 +574,7 @@ function positionModalInVisibleArea(overlay) {
       try {
         var entry = entries[0];
         var rect = entry.intersectionRect;
-        // intersectionRect.top is in viewport coords; visible band of the
-        // document is from (probe.top + rect.top) to (probe.top + rect.bottom).
+        // The visible band of the page, from the probe's position.
         var probeTop = entry.boundingClientRect.top; // viewport-relative
         var visibleTop = rect.top - probeTop;        // document-relative
         var visibleHeight = rect.height;
@@ -666,12 +639,10 @@ function modalHeader(name, url, sub, resource) {
 
 // ── JS: Host context handler ────────────────────────────────────────
 export const SHARED_JS_HOST_CONTEXT = /* js */ `
-// No theme switch: the apps follow the host's theme, or the system's when the
-// host sends none.
+// No theme switch: the apps follow the host's theme, or the system's when the host sends none.
 var _hostTheme = null;
 
-// What the app does with the host's context: the one from ui/initialize and
-// each later change. followHost and the gallery add their own steps to it.
+// What the app does with the host's context: the one from ui/initialize and each later change.
 var onHostContext = function() {};
 
 function applyTheme() {
@@ -687,8 +658,7 @@ function setupHostContext(app) {
     }
     if (ctx.styles && ctx.styles.variables) {
       var vars = ctx.styles.variables;
-      // The SDK lists every style variable of the spec and leaves the ones
-      // the host did not send undefined: set only the ones it sent.
+      // The SDK lists every style variable of the spec and leaves the ones the host did not send undefined: set only the ones it sent.
       for (var k in vars) {
         if (vars[k] != null) document.documentElement.style.setProperty(k, vars[k]);
       }
@@ -714,9 +684,7 @@ function setupHostContext(app) {
   applyTheme();
 }
 
-// For an app with its own padding (details, upload): the shared handler sets
-// the padding to the safe-area insets alone, so keep the app's padding on top.
-// Also keeps the app's displayMode up to date.
+// For an app with its own padding (details, upload): the shared handler sets the padding to the safe-area insets alone, so keep the app's padding on top.
 function followHost(app, bodyPadding) {
   var shared = onHostContext;
   onHostContext = function(ctx) {
@@ -731,9 +699,7 @@ function followHost(app, bodyPadding) {
   };
 }
 
-// The height of the page's own content. The document's scrollHeight is never
-// smaller than the frame, so once the host has grown the frame it can't
-// report that the content shrank again.
+// The height of the page's own content.
 function contentHeight() {
   var cs = getComputedStyle(document.body);
   return Math.ceil(document.body.getBoundingClientRect().height
@@ -767,8 +733,7 @@ function optimizedUrl(url, resource) {
   if (resource && resource.resource_type === "raw") return url;
   return insertTransformation(url, "f_auto,q_auto", resource) || url;
 }
-// An authenticated URL with an added transformation needs a new signature,
-// which only the server can make: no optimized URL for it in the apps.
+// An authenticated URL with an added transformation needs a new signature, which only the server can make: no optimized URL for it in the apps.
 function canOptimize(r) {
   return !!r && r.resource_type !== "raw" && r.type !== "authenticated";
 }
@@ -776,10 +741,7 @@ function downloadUrl(url, resource) {
   if (!url) return "";
   return insertTransformation(url, "fl_attachment", resource) || url;
 }
-// Local mode has no product environment id. The link names the asset by its
-// asset ID and leaves the environment out, so the Console fills in the one the
-// user's session is on. Without an asset ID it falls back to a search for the
-// public ID.
+// Local mode has no product environment id.
 function consoleUrl(r) {
   var base = "https://console.cloudinary.com/app/assets/media_library/search";
   if (r.asset_id) {
@@ -788,8 +750,7 @@ function consoleUrl(r) {
   return base + "?q=" + encodeURIComponent(r.public_id || "");
 }
 
-// True when the asset's delivery URL needs a signature or an access token, so
-// a plain thumbnail URL fails.
+// True when the asset's delivery URL needs a signature or an access token, so a plain thumbnail URL fails.
 function isRestricted(r) {
   if (!r) return false;
   if (r.type === "authenticated" || r.type === "private") return true;
@@ -805,10 +766,7 @@ function accessTime(v) {
   return isNaN(t) ? null : t;
 }
 
-// True when delivery needs an access token right now: access_control has a
-// "token" rule and no "anonymous" rule whose time window is open. The apps
-// cannot make a token, so every link to such an asset would fail. An
-// authenticated asset is not part of this: its secure_url arrives signed.
+// True when delivery needs an access token right now: access_control has a "token" rule and no "anonymous" rule whose time window is open.
 function linksRestricted(r) {
   if (!r || !Array.isArray(r.access_control)) return false;
   var now = Date.now(), token = false, open = false;
@@ -828,45 +786,21 @@ function linksRestricted(r) {
 var LINKS_OFF_REASON = "This asset has restricted access. Open it in the Console.";
 var LINKS_OFF_ATTRS = ' aria-disabled="true" aria-describedby="links-off-reason" title="' + LINKS_OFF_REASON + '"';
 
-// True when a preview of the asset needs a signature that only the server
-// can make (the get-signed-thumbnails tool).
+// True when a preview of the asset needs a signature that only the server can make (the get-signed-thumbnails tool).
 function needsSignedThumb(r) {
   return !!r && r.type === "authenticated" && !!r.public_id && r.resource_type !== "raw";
 }
 `;
 
 // ── JS: Usage analytics (all three apps) ────────────────────────────
-// Anonymous usage events: which action ran, on which host. Every value is a
-// closed list or a bucket, plus the cloud name. No asset name, URL, tag,
-// search text or user detail is ever sent. The server bakes the settings in;
-// CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1 turns it off.
-// Each app sets TRACK_APP (its name) and TRACK_TOOLS (the tools that open
-// it), keeps pendingCall and displayMode up to date, and passes the result of
-// its tool to resolveCloudName before it shows it.
-//
-// The event name is the path, as in Cloudinary's other clients (the video
-// player's video_player_source, the gallery widget's gallery_widget_init):
-// mcp_app_<app>_<what happened>, for example mcp_app_gallery_copy_url or
-// mcp_app_details_rendered. The warehouse keeps the path, and only the names
-// of the query fields, so the event goes in the path and every other value
-// goes in the name of its field (see sendEvent).
+// Anonymous usage events: which action ran, on which host.
 export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
 var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
 var KNOWN_MODES = ["inline", "fullscreen", "pip"];
 
 // ── The cloud name in the events ──
-// The first of:
-// (a) the one the server wrote into this page (a local server has it in its
-//     settings);
-// (b) the one next to the tool result, _meta["cloudinary/cloudName"] (a
-//     hosted server takes it from the user's sign-in);
-// (c) the one in the result's first delivery URL,
-//     https://res.cloudinary.com/<cloud>/... or https://<cloud>-res.cloudinary.com/...;
-// (d) the last one (b) or (c) gave on this device, kept in localStorage;
-// (e) none.
-// It goes only in the cloud_name field of the events. Nothing is read or
-// kept while analytics is off, or when the server wrote one into the page.
+// The cloud name: from the page, the tool result, a delivery URL or the browser storage, whichever has it.
 var CLOUD_NAME_META_KEY = "cloudinary/cloudName";
 var CLOUD_NAME_STORE = "cld-mcp-cloud-name";
 var BAKED_CLOUD_NAME = TELEMETRY ? String(TELEMETRY.cloudName || "") : "";
@@ -901,8 +835,7 @@ function cloudNameFromUrl(u) {
   } catch (e) { return ""; }
 }
 
-// The delivery URL of the first asset that has one: in a list or a search
-// (resources), or the one asset of the details and upload results.
+// The delivery URL of the first asset that has one: in a list or a search (resources), or the one asset of the details and upload results.
 function firstDeliveryUrl(data) {
   if (!data || typeof data !== "object") return "";
   var list = Array.isArray(data.resources) ? data.resources : [data];
@@ -913,10 +846,7 @@ function firstDeliveryUrl(data) {
   return "";
 }
 
-// Call with each result of the tool that opened the view, before the view
-// shows it, so its first event already carries the cloud name. result is the
-// tool result as the host or callServerTool gave it, data its parsed JSON
-// (ingestResult) or null. Sends the events that waited for it.
+// Finds the cloud name in a tool result; call it before the view shows the result.
 function resolveCloudName(result, data) {
   trustCloudFrom(result);
   if (TELEMETRY && !BAKED_CLOUD_NAME) {
@@ -930,9 +860,7 @@ function resolveCloudName(result, data) {
   releaseEvents();
 }
 
-// For a view that is on screen before its tool result arrives (the upload
-// picker): its events wait, in order, until resolveCloudName runs, and ms at
-// most. Only where the server wrote no cloud name into the page.
+// Holds the events of a view until its cloud name is known, for ms at most.
 function holdEventsForCloudName(ms) {
   if (!TELEMETRY || BAKED_CLOUD_NAME || _heldEvents) return;
   _heldEvents = [];
@@ -945,10 +873,7 @@ function releaseEvents() {
   if (held) for (var i = 0; i < held.length; i++) sendEvent(held[i]);
 }
 
-// The host field: a closed list, from words in the name the host reports in
-// ui/initialize. The first match wins. "UCS Widget" is Gemini, "MCP-UI Host"
-// is Goose or another host built on mcp-ui. claude.ai, Claude Desktop and
-// Claude Code's desktop tab all report "Claude", so they can't be told apart.
+// The host field: a closed list, from words in the name the host reports in ui/initialize.
 var HOST_BUCKETS = [
   ["claude", ["claude"]],
   ["chatgpt", ["chatgpt", "openai"]],
@@ -977,8 +902,7 @@ function countBucket(n) {
   return "51+";
 }
 
-// Never throws and never blocks: a failed send is dropped. While events are
-// held (holdEventsForCloudName) it queues the event instead.
+// Never throws and never blocks: a failed send is dropped.
 function track(event, fields) {
   if (!TELEMETRY) return;
   try {
@@ -1000,11 +924,7 @@ function track(event, fields) {
   } catch (e) { /* dropped */ }
 }
 
-// The warehouse keeps the names of the query fields and drops their values.
-// So a value travels inside the field's name: host=claude is sent as
-// host_claude=1, and count_bucket=11-50 as count_bucket_11_50=1. The fields
-// below stay as they are: the path already says the event, the app, the action
-// and the error code, and the warehouse stores the cloud name by itself.
+// A closed value travels in the name of its field.
 var PLAIN_FIELDS = ["event", "app", "action", "error_code", "cloud_name"];
 
 function fieldValueName(value) {
@@ -1034,22 +954,7 @@ function trackAction(action, count) {
 }
 
 // ── Unexpected script errors ──
-// A script error that no code of the app caught is sent as error_code
-// "unexpected", with closed or checked values only:
-//   error_type      TypeError, ReferenceError, RangeError, SyntaxError or other;
-//   error_function  the name of the function at the top of the stack when it
-//                   is a plain identifier (a name from the app's or the SDK's
-//                   own code), else empty;
-//   error_line, error_column  where that frame is in the page, as whole
-//                   numbers, else empty.
-// Never the message, a URL, a file name or any other text: a message can
-// hold a customer's file name. One event per place, and three per page at
-// most.
-// Caught: an error that reaches the window (a failed <img> or <video> fires
-// "error" on its own element, and that never reaches the window), a promise
-// rejection that nothing handles (one the app handles with .catch never
-// fires "unhandledrejection"), and an error the SDK caught in the app's
-// handlers for host messages (watchApp).
+// A script error that no code caught: fixed or checked values only, never its message.
 var UNEXPECTED_TYPES = ["TypeError", "ReferenceError", "RangeError", "SyntaxError"];
 var UNEXPECTED_MAX = 3;
 var JS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,40}$/;
@@ -1058,11 +963,7 @@ var _unexpectedCount = 0;
 var _unexpectedEarly = [];   // reports from before the handshake, in order
 var _handshakeDone = false;
 
-// The top frame of the stack that has a place in a script: Chrome's
-// "at name (place:line:column)" or "at place:line:column", else Firefox's
-// and Safari's "name@place:line:column". Chrome starts the stack with the
-// error's name and message: that part is cut first, so no line of the
-// message is ever read as a frame.
+// The top frame of the stack that has a place in a script.
 function topFrame(err) {
   var stack = err && typeof err.stack === "string" ? err.stack : "";
   var head = String(err && err.name) + (err && err.message ? ": " + err.message : "");
@@ -1084,8 +985,7 @@ function wholeNumber(n) {
   return typeof n === "number" && n > 0 && n < 1e7 && Math.floor(n) === n ? String(n) : "";
 }
 
-// err is what was thrown or rejected. ev is the window's ErrorEvent, if any:
-// its line and column count when the stack has no frame.
+// err is what was thrown; ev is the window's ErrorEvent, if any.
 function reportUnexpected(err, ev) {
   if (!TELEMETRY) return;
   try {
@@ -1110,14 +1010,7 @@ function reportUnexpected(err, ev) {
   } catch (e) { /* never throws */ }
 }
 
-// Called by createApp.
-// - The SDK catches an error that the app's handlers for host messages throw
-//   (ontoolresult, ontoolinput, onhostcontextchanged and the others), wraps
-//   it in an Error whose cause it is, and passes that to onerror. The one
-//   thrown is reported. The SDK's other errors are about the connection, not
-//   the app's code, and are not.
-// - The reports wait for the handshake, so they carry the host; a failed
-//   handshake sends them too.
+// Reports the errors that no code of the app caught.
 function watchApp(a) {
   try {
     a.onerror = function(e) {
@@ -1157,10 +1050,7 @@ if (TELEMETRY) {
 `;
 
 // ── CSS: The asset details view (details app, upload app's result) ────
-// Buttons, the header, the preview with its four facts and tags, the three
-// closed rows, the More actions menu and the toast.
-// Class names the gallery also has (name, tags, tag) are written under
-// .details, because the gallery shows this view for a single result.
+// Buttons, the header, the preview with its four facts and tags, the three closed rows, the More actions menu and the toast.
 export const SHARED_CSS_DETAILS = /* css */ `
 :root { --app-link: var(--cld-accent); --app-on-accent: #ffffff; }
 /* The dark accent is a light blue: dark text on it reads better than white. */
@@ -1277,9 +1167,7 @@ video.preview-media { background: #000; }
 }
 .kv-row.code { align-items: center; }
 .kv-row.code dt { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-/* One grid for all the link rows: the label column is as wide as the longest
-   label, and the gap on both sides of the URL is the same. The URL stays on
-   one line; its full text is in the title and in the Copy button. */
+/* One grid for all the link rows, so their columns line up. */
 .links {
   display: grid; grid-template-columns: max-content minmax(0, 1fr) auto;
   column-gap: var(--cld-sp-md); row-gap: var(--cld-sp-sm);
@@ -1323,8 +1211,7 @@ video.preview-media { background: #000; }
 }
 .menu-item svg.ic { width: 16px; height: 16px; color: var(--app-text2); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--app-sunken); outline: none; }
-/* A link action on an asset that needs an access token. aria-disabled, not
- * disabled, so the keyboard and a screen reader still reach the reason. */
+/* A link action on an asset that needs an access token. aria-disabled, not disabled, so the keyboard and a screen reader still reach the reason. */
 .menu-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .links-off { margin: 0; color: var(--app-text2); }
 
@@ -1340,9 +1227,7 @@ video.preview-media { background: #000; }
 `;
 
 // ── JS: The asset details view (details app, upload app's result) ─────
-// Needs SHARED_JS_HELPERS, SHARED_JS_ICONS, SHARED_JS_ASSET_ACTIONS and
-// SHARED_JS_TELEMETRY, an app global, a LOG_PREFIX, and a #details-toast element.
-// The app calls attachDetailsEvents() once and showDetailsView(asset) to draw.
+// Needs the other SHARED_JS parts, an app global, a LOG_PREFIX and a #details-toast element.
 export const SHARED_JS_DETAILS_VIEW = /* js */ `
 var SIGN_TOOL = "get-signed-thumbnails";
 var current = null;             // the asset on screen
@@ -1409,8 +1294,6 @@ function factsHtml(r) {
 
 // ── Preview ──
 // One fixed size, large enough for the preview at twice the screen density.
-// Keep in step with the "preview" variant in signed-thumbnails.ts, which
-// signs the same URL for authenticated assets.
 var PREVIEW_MAX = 1000;
 function previewUrl(r) {
   var url = loadableUrl(assetUrl(r));
@@ -1440,8 +1323,7 @@ function previewHtml(r) {
     return '<div class="no-preview"><div class="file-icon">' + fileTypeIcon(r.format) +
       '<div class="file-icon-label">' + esc(fmt) + '</div></div></div>';
   }
-  // An authenticated asset waits for its signed preview, see signPreview. Its
-  // own URL carries a signature, so the player uses it as is.
+  // An authenticated asset waits for its signed preview, see signPreview.
   var auth = needsSignedThumb(r);
   var still = auth ? "" : previewUrl(r);
   var media = auth ? loadableUrl(url) : mediaUrl(url, r);
@@ -1459,8 +1341,7 @@ function previewHtml(r) {
     (still ? ' src="' + esc(still) + '"' : ' hidden') + '>';
 }
 
-// The preview failed. A restricted asset shows the lock, with no player: it
-// would fail the same way. Anything else shows a plain placeholder.
+// The preview failed.
 var _lockTracked = false;
 function previewFailed(r) {
   var box = document.getElementById("preview");
@@ -1476,13 +1357,11 @@ function previewFailed(r) {
 function wirePreview(r) {
   var still = document.getElementById("preview-still");
   var player = document.getElementById("preview-player");
-  // An image failure matters only where the image is the preview; a missing
-  // waveform leaves a working audio player.
+  // An image failure matters only where the image is the preview; a missing waveform leaves a working audio player.
   if (still && !player) still.addEventListener("error", function() { previewFailed(r); });
   if (still && player) still.addEventListener("error", function() { still.hidden = true; });
   if (player) {
-    // A restricted asset that won't play shows the lock instead of a dead
-    // player. Any other asset keeps the player and its own error state.
+    // A restricted asset that won't play shows the lock instead of a dead player.
     player.addEventListener("error", function() { if (isRestricted(r)) previewFailed(r); });
     player.addEventListener("play", function() {
       if (player.dataset.tracked) return;
@@ -1493,9 +1372,7 @@ function wirePreview(r) {
   if (needsSignedThumb(r) && (still || player)) signPreview(r);
 }
 
-// The server signs the preview URL of an authenticated asset; the app never
-// holds the API secret. If the call fails, an image shows the lock and a
-// video keeps its player without a poster.
+// The server signs the preview URL of an authenticated asset; the app never holds the API secret.
 function signPreview(r) {
   app.callServerTool({
     name: SIGN_TOOL,
@@ -1615,8 +1492,7 @@ function regionsText(list) {
   return plural(list.length, "region") + (shown ? ": " + shown : "") + (list.length > 5 ? " \\u2026" : "");
 }
 
-// Each group that has data adds one short fact to the row's summary, in the
-// order people ask about them.
+// Each group that has data adds one short fact to the row's summary, in the order people ask about them.
 function analysisSection(r) {
   var groups = [], bits = [];
   function add(g, bit) {
@@ -1876,8 +1752,7 @@ function runAction(act, anchor) {
 }
 
 // ── More actions menu ──
-// Only actions that run right away and change nothing. Same keys as the
-// gallery's menu: arrows, Home and End move, Escape and Tab close it.
+// Only actions that run right away and change nothing.
 var _menu = null;
 var MENU_ICONS = { original: "link", optimized: "zap", download: "download", json: "braces" };
 function menuItems(r) {
@@ -1994,8 +1869,7 @@ async function loadMoreDerived(btn) {
 }
 
 // ── The whole view ──
-// before: optional HTML placed first inside the view (the upload app's status
-// line). label: the landmark's name.
+// before: optional HTML placed first inside the view (the upload app's status line). label: the landmark's name.
 function detailsViewHtml(r, before, label) {
   var name = assetName(r);
   var h = '<main class="details" aria-label="' + esc(label || "Asset details") + '">';
@@ -2024,8 +1898,7 @@ function showDetailsView(r, before, label) {
   wirePreview(r);
 }
 
-// One-time event delegation on #app (survives re-renders). Only controls
-// inside the details view are handled here.
+// One-time event delegation on #app (survives re-renders).
 function attachDetailsEvents() {
   var root = document.getElementById("app");
   root.addEventListener("click", function(e) {

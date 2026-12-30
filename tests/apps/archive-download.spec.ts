@@ -1,6 +1,5 @@
 /*
- * The server side of the gallery's ZIP download (archive-download.ts), run
- * from the build without a browser or a Cloudinary account.
+ * The server side of the gallery's ZIP download (archive-download.ts), run from the build without a browser or a Cloudinary account.
  */
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
@@ -341,7 +340,6 @@ test("on the hosted server the wait of a ZIP belongs to the account in the calle
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const token = (cloud: string) => `${b64({ alg: "none" })}.${b64({ ext: { cloud_name: cloud } })}.signature`;
   // The cloud name of a hosted call is whatever the caller sent, so a stranger can send the owner's.
-  // Only the token tells the two apart.
   const owner = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: token("example-shop") } });
   const stranger = new CloudinaryAssetMgmtCore({ cloud_name: "example-shop", security: { oauth2: token("another-shop") } });
   const { fetcher } = fakeClient({ secret: false, zipStatus: 200 });

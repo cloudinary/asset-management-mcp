@@ -1,30 +1,5 @@
 /*
- * App-only tool behind the upload app's file picker, for local mode: it signs
- * the parameters of an upload that the app sends straight to the Cloudinary
- * Upload API.
- *
- * Why: the picker posts each file straight to the Upload API, so a file
- * never passes through the MCP server. A signed upload needs a signature
- * made with the API secret, which the app must never hold. So the app asks
- * this tool to sign, then posts the file with the parameters, the API key
- * and the signature.
- *
- * Cloudinary's hosted server has a tool with the same name and input. Its
- * result is a JSON array in the text, with the same fields per entry, but an
- * entry may have no host; the app then uploads to api.cloudinary.com. The
- * app reads both answers with one code path. This one is registered only in
- * local mode (server.extensions.ts).
- *
- * A signature covers the parameters it signs, not the endpoint, and is valid
- * for one hour from its timestamp
- * (https://cloudinary.com/documentation/authentication_signatures). So the
- * tool signs only parameters that mean nothing outside an upload: never
- * public_id, which with the timestamp alone is also a valid request to
- * delete that asset or to download it. Every signature also covers
- * use_filename=true and the file's name (filename_override), so no signature
- * is made of parameters that another API method shares, such as tags alone.
- * unique_filename is never signed: with it off, the file name would pick the
- * public ID, and an upload could replace a chosen asset.
+ * App-only tool behind the upload app's file picker, for local mode: it signs the parameters of an upload that the app sends straight to the Cloudinary Upload API.
  */
 
 import { z } from "zod";
@@ -36,12 +11,7 @@ import { signingCredentials } from "./signed-thumbnails.js";
 
 export const SIGN_UPLOAD_TOOL = "sign-upload";
 
-/**
- * The Upload API origins the upload app may post a file to: the default
- * region, Europe and Asia Pacific. The upload app's CSP lists them as
- * connectDomains (extensions.ts), and the app refuses any other host, which
- * the chat would block anyway.
- */
+/** The Upload API origins the upload app may post a file to: the default region, Europe and Asia Pacific. */
 export const UPLOAD_API_ORIGINS: readonly string[] = [
   "https://api.cloudinary.com",
   "https://api-eu.cloudinary.com",
@@ -54,11 +24,6 @@ const DEFAULT_API_HOST = "api.cloudinary.com";
 const MAX_UPLOADS = 20;
 
 // The parameters the picker uses, and no others.
-// Strict: anything else is refused. public_id, overwrite and unique_filename
-// are left out on purpose (see above; the picker names an asset by its file
-// name, Cloudinary adds random characters to it, and so an upload never
-// replaces an asset). file goes in the upload itself, resource_type is part
-// of the upload URL, and api_key and signature are added by this tool.
 const uploadSchema = z.strictObject({
   asset_folder: z.string().optional(),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
@@ -70,12 +35,7 @@ const uploadSchema = z.strictObject({
 
 type SignableUpload = z.infer<typeof uploadSchema>;
 
-/**
- * The parameters to sign and send, all as text: a list is joined with
- * commas and a boolean is "true" or "false", as Cloudinary signs them. An
- * empty value is left out, as the SDKs leave it out of the signature.
- * `timestamp` is the current time in seconds.
- */
+/** The parameters to sign and send, all as text: a list is joined with commas and a boolean is "true" or "false", as Cloudinary signs them. */
 export function uploadParams(
   upload: SignableUpload,
   timestamp: number,
@@ -91,10 +51,7 @@ export function uploadParams(
   return params;
 }
 
-/**
- * The host of the Upload API for this server: the one the API calls use
- * (the region or custom server set on the command line), else the default.
- */
+/** The host of the Upload API for this server: the one the API calls use (the region or custom server set on the command line), else the default. */
 function uploadApiHost(client: CloudinaryAssetMgmtCore): string {
   try {
     return serverURLFromOptions(client._options)?.host || DEFAULT_API_HOST;
@@ -126,8 +83,7 @@ export const tool$signUpload: ToolDefinition<typeof signArgs> = {
     // The call changes nothing, but what it signs adds files to the account.
     readOnlyHint: false,
   },
-  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's
-  // tool list and lets only this server's app call it.
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's tool list and lets only this server's app call it.
   _meta: { ui: { visibility: ["app"] } },
   tool: async (client, args) => {
     let creds: Awaited<ReturnType<typeof signingCredentials>>;

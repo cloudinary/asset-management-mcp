@@ -21,11 +21,7 @@ export const serverInfo: Omit<Implementation, "name" | "version"> = {
   })),
 };
 
-// When the server lists upload-from-device, a file on the user's device
-// goes through it in both modes: it opens a view where the user picks the
-// files, and upload-asset refuses local paths (apps/local-file-guard.ts).
-// Without it (upload app off, --tool, dynamic mode) local mode reads a
-// file:// path and a hosted server cannot reach the file at all.
+// When the server lists upload-from-device, a file on the user's device goes through it in both modes: it opens a view where the user picks the files, and upload-asset refuses local paths (apps/local-file-guard.ts).
 function uploadGuidance(uploadFromDevice: boolean): string {
   const hosted = isRemoteMCP();
   const localFile = uploadFromDevice
@@ -39,8 +35,7 @@ function uploadGuidance(uploadFromDevice: boolean): string {
     + (hosted ? " Paths inside the assistant's own sandbox are not reachable." : "");
 }
 
-// The tools that can show their result in a view, in the order the
-// instructions name them. upload-from-device has its own line above.
+// The tools that can show their result in a view, in the order the instructions name them. upload-from-device has its own line above.
 const VIEW_TOOLS = [
   "list-images",
   "list-videos",
@@ -55,8 +50,7 @@ const listed = (names: string[]): string =>
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-// Only for the tools whose app this server offers: with the apps turned off
-// (--mcp-apps) no result opens in a view, and the line is left out.
+// Only for the tools whose app this server offers: with the apps turned off (--mcp-apps) no result opens in a view, and the line is left out.
 function viewGuidance(viewTools: ReadonlySet<string>): string {
   const names = VIEW_TOOLS.filter((name) => viewTools.has(name));
   if (names.length === 0) return "";
@@ -83,13 +77,10 @@ ${uploadGuidance(opts.uploadFromDevice)}
 - Docs: https://cloudinary.com/documentation/llms.txt indexes all Cloudinary docs; append .md to a documentation URL for Markdown.`;
 }
 
-// What the server starts with (server.ts). registerMCPExtensions swaps in
-// the text for the tools the server really lists, with attachInstructions.
+// What the server starts with (server.ts).
 export const instructions = buildInstructions({ uploadFromDevice: true });
 
-// Answers initialize (and server/discover, its 2026-07-28 counterpart) with
-// these instructions. The generated server.ts passes the constructor a fixed
-// text, before it is known which tools get registered.
+// Answers initialize (and server/discover, its 2026-07-28 counterpart) with these instructions.
 export function attachInstructions(server: McpServer, text: string): void {
   for (const method of ["initialize", "server/discover"]) {
     server.server.use(method, async (request, ctx, next) => ({

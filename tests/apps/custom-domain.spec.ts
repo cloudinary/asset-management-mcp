@@ -1,6 +1,5 @@
-/**
+/*
  * Media on an account's own delivery domain loads from the shared host.
- * The links a user takes away keep the account's domain.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CLOUD, DELIVERY_BASES, DETAILS } from "./host/fixtures.mjs";

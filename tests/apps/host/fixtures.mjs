@@ -1,9 +1,5 @@
 /*
  * Fixed fake assets and the mock answers to the apps' tool calls.
- *
- * Every name, public ID and URL here is made up. The URLs point at the local
- * host server, which draws the thumbnails, so nothing is fetched from
- * Cloudinary and no account is needed.
  */
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
@@ -32,11 +28,7 @@ export const DEFAULT_ARGS = {
   "upload-from-device": {},
 };
 
-// Where the test host points the assets' URLs for delivery=<key>, instead of
-// itself: Cloudinary's shared CDN (res.cloudinary.com/<cloud>/...), a private
-// CDN host (<cloud>-res.cloudinary.com/...) or a custom domain. Each names its
-// own cloud, so a test can tell where a cloud name came from. The browser
-// never reaches them: the tests answer those requests.
+// Where the test host points the assets' URLs for delivery=<key>, instead of itself: Cloudinary's shared CDN (res.cloudinary.com/<cloud>/...), a private CDN host (<cloud>-res.cloudinary.com/...) or a custom domain.
 export const DELIVERY_BASES = {
   shared: "https://res.cloudinary.com/shared-cdn-shop/",
   private: "https://private-cdn-shop-res.cloudinary.com/",
@@ -106,8 +98,7 @@ function catalogAssets() {
   return out;
 }
 
-// Assets outside the catalog. They show up only when a next-page call drops
-// the original filters, which is how the real API answers a lone cursor.
+// Assets outside the catalog.
 function otherAssets() {
   return ["Archived banner 2019", "Archived banner 2020", "Old logo draft", "Old logo final"].map((name, k) =>
     asset(40 + k, {
@@ -273,8 +264,7 @@ function savedAsset({ fileName, mime, resourceType, type, folder, displayName, p
 
 const tagList = (tags) => Array.isArray(tags) ? tags : (tags ? String(tags).split(",").map((t) => t.trim()) : []);
 
-// Answers upload-asset the way Cloudinary does, from the arguments alone:
-// nothing is stored and no file is fetched.
+// Answers upload-asset the way Cloudinary does, from the arguments alone: nothing is stored and no file is fetched.
 function mockUpload(args, origin) {
   const req = args.upload_request || {};
   if (typeof req.file !== "string" || !req.file) {
@@ -305,9 +295,7 @@ function mockUpload(args, origin) {
 }
 
 // ── Direct upload from the file picker ─────────────────────────────
-// The picker asks sign-upload for a signature, then posts the file to the
-// Upload API. The test host's mock of the Upload API checks the signature
-// the way Cloudinary does, with this made-up key and secret.
+// The picker asks sign-upload for a signature, then posts the file to the Upload API.
 export const SIGN_UPLOAD_TOOL = "sign-upload";
 export const UPLOAD_API_KEY = "614335564976464";
 const UPLOAD_API_SECRET = "mock-secret-of-the-test-host";
@@ -317,32 +305,14 @@ const NOT_SIGNABLE = ["file", "resource_type", "api_key", "signature"];
 // What Cloudinary leaves out of the text it signs.
 const NOT_SIGNED = ["file", "cloud_name", "resource_type", "api_key", "signature"];
 
-// The text Cloudinary signs and its SHA-1 signature
-// (https://cloudinary.com/documentation/authentication_signatures).
+// The text Cloudinary signs and its SHA-1 signature (https://cloudinary.com/documentation/authentication_signatures).
 export function uploadSignature(params) {
   const toSign = Object.keys(params).filter((k) => !NOT_SIGNED.includes(k)).sort()
     .map((k) => `${k}=${params[k]}`).join("&");
   return { toSign, signature: createHash("sha1").update(toSign + UPLOAD_API_SECRET).digest("hex") };
 }
 
-/*
- * Answers sign-upload. `shape` picks the answer, so a test can try what a
- * server may send:
- *   ""             { uploads: [...] } in the JSON text (the local server's shape)
- *   structured     { credentials: [...] } in structuredContent, plain text beside it
- *   list-query     a bare list in the text, upload_params as a query string
- *   data-json      { data: [...] }, upload_params as a JSON string
- *   hosted         a bare list in the text and no structuredContent, entries
- *                  without host (Cloudinary's hosted sign-upload)
- *   hosted-empty-host    the same, with host ""
- *   hosted-foreign-host  the same, with a host the upload app may not reach
- *   eu             host api-eu.cloudinary.com
- *   foreign-host   a host the upload app may not reach
- *   bad-signature  a signature the Upload API refuses
- *   unreadable     an answer without credentials
- *   fails          an error result
- *   missing        the error of a server that has no sign-upload
- */
+/* Answers sign-upload. */
 function mockSignUpload(args, shape) {
   if (shape === "missing") {
     return { isError: true, content: [{ type: "text", text: `MCP error -32602: Tool ${SIGN_UPLOAD_TOOL} not found` }] };
@@ -394,8 +364,7 @@ function mockSignUpload(args, shape) {
 // A file whose name has this in it is refused by the mock Upload API.
 export const REFUSED_FILE_MARK = "corrupt";
 
-// A file whose name starts with one of these is refused by the mock Upload
-// API with this status and message, worded as Cloudinary's SDK docs quote it.
+// A file whose name starts with one of these is refused by the mock Upload API with this status and message, worded as Cloudinary's SDK docs quote it.
 export const UPLOAD_API_REFUSALS = {
   "too-big-": [400, "File size too large. Got 12582912. Maximum is 10485760."],
   "rate-limited-": [420, "Rate limit exceeded"],
@@ -404,11 +373,7 @@ export const UPLOAD_API_REFUSALS = {
   "stale-": [400, "Stale request - reported time is 2026-12-21 08:00:00 +0000 which is more than 1 hour ago"],
 };
 
-/**
- * Answers a POST to the Upload API (/v1_1/<cloud>/<resource_type>/upload)
- * the way Cloudinary does: the signature must cover every field but the
- * file, the API key and the signature. `form` is the parsed multipart body.
- */
+/** Answers a POST to the Upload API (/v1_1/<cloud>/<resource_type>/upload) the way Cloudinary does: the signature must cover every field but the file, the API key and the signature. */
 export function mockUploadApi({ cloud, resourceType, form, origin }) {
   const fail = (status, message) => ({ status, body: { error: { message } } });
   if (cloud !== CLOUD) return fail(401, `Invalid cloud_name ${cloud}`);
@@ -443,9 +408,7 @@ export function mockUploadApi({ cloud, resourceType, form, origin }) {
   return { status: 200, body: asset };
 }
 
-// Assets under an embargo, found only by a search for their tag. Two need an
-// access token, one has a token rule next to an open anonymous window, and
-// one is public.
+// Assets under an embargo, found only by a search for their tag.
 function embargoAssets() {
   const base = { format: "jpg", width: 1600, height: 1200, tags: [EMBARGO_TAG], access_mode: "public" };
   return [
@@ -467,11 +430,7 @@ export const ALL_ASSETS = [...CATALOG, ...OTHERS];
 export const EMBARGO = embargoAssets();
 
 // ── The account changes after the gallery opened ───────────────────
-// With options.changed, the mock answers as if, since the first call, one
-// catalog asset was uploaded (it sorts first: it is the newest) and one was
-// deleted. A next page that starts before the deleted asset then starts one
-// asset earlier than its cursor meant, as the real API does after an upload,
-// and a Refresh shows the change.
+// With options.changed, the mock answers as if, since the first call, one catalog asset was uploaded (it sorts first: it is the newest) and one was deleted.
 export const UPLOADED_LATER = asset(70, {
   public_id: `${CATALOG_TAG}/linen-table-runner`,
   display_name: "Linen table runner",
@@ -500,8 +459,7 @@ function withOrigin(a, origin) {
 }
 
 // ── ZIP download of several assets ─────────────────────────────────
-// The server's three answers (archive-download.ts), picked by what is in the
-// selection so a test chooses one by what it selects.
+// The server's three answers (archive-download.ts), picked by what is in the selection so a test chooses one by what it selects.
 export const ARCHIVE_TOOL = "get-archive-download";
 export const ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
 // A signed link: the kind of text that must stay out of the chat and the clipboard.
@@ -536,12 +494,7 @@ function mockArchiveDownload(args) {
   return answer({ status: "download" }, ARCHIVE_SIGNED_URL);
 }
 
-/**
- * Answers a tools/call the way the server would, from the fixtures.
- * options.sign picks the shape of the sign-upload answer (mockSignUpload).
- * options.changed answers from the account as it is after UPLOADED_LATER and
- * DELETED_LATER.
- */
+/** Answers a tools/call the way the server would, from the fixtures. options.sign picks the shape of the sign-upload answer (mockSignUpload). options.changed answers from the account as it is after UPLOADED_LATER and DELETED_LATER. */
 const ALWAYS_RETURNED = ["public_id", "asset_id", "asset_folder", "created_at", "status", "type", "resource_type"];
 
 export function mockToolCall(name, args, origin, options = {}) {
@@ -574,8 +527,7 @@ export function mockToolCall(name, args, origin, options = {}) {
 
   const size = p.max_results ?? (isSearch ? 50 : 10);
   const offset = p.next_cursor ? decodeCursor(p.next_cursor) : 0;
-  // A search that names its fields gets those and the ones the Search API
-  // always returns. secure_url is not one of them.
+  // A search that names its fields gets those and the ones the Search API always returns. secure_url is not one of them.
   const picked = isSearch && typeof p.fields === "string" && p.fields.trim()
     ? new Set([...ALWAYS_RETURNED, ...p.fields.split(",").map((f) => f.trim())])
     : null;

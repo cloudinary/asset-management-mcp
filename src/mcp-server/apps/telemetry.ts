@@ -1,12 +1,5 @@
 /*
  * Usage analytics settings for the MCP Apps.
- *
- * The apps send anonymous usage events (which app, which action, on which
- * host) to Cloudinary. This module decides whether they may, and bakes the
- * few values the app needs into the served HTML, the same way the tool name
- * is baked in.
- *
- * Turn it off with CLOUDINARY_MCP_TELEMETRY=off or DO_NOT_TRACK=1.
  */
 
 import { isRemoteMCP } from "../../hooks/runtimeMode.js";
@@ -48,10 +41,7 @@ function cloudNameFromEnv(env: Record<string, string | undefined>): string {
   }
 }
 
-/**
- * The cloud name this server works with, or "" when it has none of its own
- * (a hosted server, which serves many accounts).
- */
+/** The cloud name this server is set up with, or "". */
 export function configuredCloudName(
   serverCloudName?: string,
   env: Record<string, string | undefined> = process.env,
@@ -59,11 +49,7 @@ export function configuredCloudName(
   return (serverCloudName ?? "").trim() || cloudNameFromEnv(env);
 }
 
-/**
- * serverCloudName is the cloud name the server was started with (for example
- * the --cloud-name flag). It wins over the environment, as it does for API
- * calls.
- */
+/** serverCloudName is the cloud name the server was started with (for example the --cloud-name flag). */
 export function resolveAppTelemetry(
   serverCloudName?: string,
   env: Record<string, string | undefined> = process.env,
@@ -85,12 +71,7 @@ export function injectTelemetry(html: string, telemetry: AppTelemetry): string {
   return html.replace("</head>", `${inject}</head>`);
 }
 
-/**
- * Bake the server's cloud name into the served HTML as
- * `window.__MCP_CLOUD_NAME__`. The gallery builds an asset's delivery URL
- * with it when a result leaves the URL out (a search with `fields`). It is
- * written whether usage analytics is on or off, and it is sent nowhere.
- */
+/** Bake the server's cloud name into the served HTML as `window.__MCP_CLOUD_NAME__`. */
 export function injectCloudName(html: string, cloudName: string): string {
   if (!/^[a-z0-9_-]{1,64}$/.test(cloudName)) return html;
   const inject = `<script>window.__MCP_CLOUD_NAME__=${JSON.stringify(cloudName)};</script>`;

@@ -1,14 +1,5 @@
 /*
- * The report of unexpected script errors, shared by the three apps
- * (SHARED_JS_TELEMETRY in src/mcp-server/apps/app-shared.ts). A script error
- * that no code of the app caught is sent as one analytics event,
- * error_code "unexpected", with the error type and where it happened, never
- * the message: a message can hold a customer's file name.
- *
- * The tests throw in the app frame themselves, from functions with known
- * names, the way a bug in a timer or a handler would. Every message holds the
- * word "secret", which no event may hold. Mock data only (host/fixtures.mjs):
- * events are caught in the page and never sent.
+ * The report of unexpected script errors, shared by the three apps (SHARED_JS_TELEMETRY in src/mcp-server/apps/app-shared.ts).
  */
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { DETAILS } from "./host/fixtures.mjs";
