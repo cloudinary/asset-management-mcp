@@ -21,6 +21,7 @@
     "check": "npm run lint",
     "lint": "eslint --cache --max-warnings=0 src",
     "test:apps": "npm run build && playwright test -c tests/apps",
+    "test:unit": "bun test tests/unit",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

@@ -252,13 +252,23 @@ Precedence: CLI flag > environment variable > built-in default.
 
 In local mode (API key and secret), the gallery shows a thumbnail, and the asset details screen a larger preview, for an asset of the `authenticated` delivery type through a signed URL. The server builds and signs that URL on your machine, the API secret never reaches the app, and each thumbnail or preview counts as a transformation in your account.
 
-The `upload-from-device` tool opens the upload app as a file picker, for files on your own device (up to 100 MB each). For each file, the app asks the server's `sign-upload` tool to sign the upload, then sends the file straight from the chat to the Cloudinary Upload API (`https://api.cloudinary.com`, or `api-eu` / `api-ap` for those regions). The file never passes through the MCP server. In local mode the server signs with your API secret on your machine, and the secret never reaches the app. The upload app lists the three Upload API origins in its CSP (`connectDomains`), so the host lets it reach them.
+The `upload-from-device` tool opens the upload app as a file picker, for files on your own device (up to 100 MB each). For each file, the app asks the server's `sign-upload` tool to sign the upload, then sends the file straight from the chat to the Cloudinary Upload API. The file never passes through the MCP server. The app lists the Upload API addresses in its CSP (`connectDomains`), so the host lets it reach them: the three production ones (`https://api.cloudinary.com`, `api-eu` and `api-ap`) and the one set with `--server-url`.
 
-While the server lists `upload-from-device`, a file on your device goes through it, in local and hosted mode. `upload-asset` takes remote sources only (HTTPS and HTTP URLs, S3 and Google Storage buckets, FTP, and data URIs). On a host that shows MCP Apps, it refuses a local path or `file://` URL before sending anything and tells the model to call `upload-from-device`. With the upload app off, on a host without MCP Apps, or in dynamic mode, local mode still uploads a `file://` path with `upload-asset`.
+How a file on your device is uploaded depends on the server:
+
+| Server | You give a path | You give no path |
+|--------|-----------------|------------------|
+| Local, with an API key and secret | `upload-asset` reads the file and uploads it | The file picker opens, or the assistant asks for the path |
+| Local, with OAuth | The assistant asks for a public link | The same |
+| Hosted | The file picker opens, or the assistant asks for a public link | The same |
+
+The server lists the picker only where it can open and upload: with the `asset-upload` app on, not in dynamic mode, on a hosted server that has a `sign-upload` tool or a local one with an API key and secret, and not to a client that says it doesn't show MCP Apps. Where `upload-asset` can't read a path, it refuses it before sending anything and names the ways that work.
+
+Several selected assets download from the gallery as one ZIP. This needs an API key and secret; with OAuth, download the files one at a time. A selection too large for a download link is stored in your account for a few minutes as an `authenticated` ZIP, which opens only through a signed link, and then deleted. If the server stops before that, the ZIP stays in your account.
 
 #### Usage analytics
 
-The asset gallery, asset details and asset upload apps send anonymous usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail.
+The asset gallery, asset details and asset upload apps send usage events to Cloudinary (`https://analytics-api.cloudinary.com`), so we can see which actions people use and where the apps fail. The events carry your cloud name, so they show which account they come from. This is on by default.
 
 Each event holds:
 
@@ -282,6 +292,10 @@ To turn it off, set either variable before you start the server:
 CLOUDINARY_MCP_TELEMETRY=off npx @cloudinary/asset-management-mcp start
 DO_NOT_TRACK=1 npx @cloudinary/asset-management-mcp start
 ```
+
+`CLOUDINARY_MCP_TELEMETRY` also takes `false`, `0`, `no`, `none` and `disabled`; `DO_NOT_TRACK` also takes `true`, `yes` and `on`. On a hosted server only its operator can set them: the people who use it can't turn the events off.
+
+A server that uses another API address than Cloudinary's production ones (`--server-url`) sends no events.
 
 When it is off, the apps send no events and do not ask the host for access to the analytics server. The upload app still asks for access to the Upload API, which its file picker needs.
 
@@ -486,7 +500,14 @@ npm run build
 npm start
 ```
 
-### Browser Tests for the MCP Apps
+### Tests for the MCP Apps
+
+The tests in `tests/unit` open the server in memory and check what it tells each kind of client, how it signs, and how a stored ZIP is deleted. They run from source, need one build first, and send no request:
+
+```bash
+npm run test:unit
+```
+
 
 The tests in `tests/apps` open the built asset gallery and asset details apps in a local fake chat host and drive it with [Playwright](https://playwright.dev). They use fixed mock assets, so they need no Cloudinary account, and no request leaves your machine: analytics events are caught in the page and never sent, and a file the upload picker posts to the Upload API is answered by a mock in the test host.
 
@@ -528,11 +549,14 @@ asset-management-mcp/
 │   │       ├── asset-details-app.ts  # Single-asset detail UI
 │   │       ├── asset-upload-app.ts   # Upload UI and file picker
 │   │       ├── upload-from-device.ts # Tool that opens the file picker
-│   │       ├── local-file-guard.ts   # Sends local files from upload-asset to the picker
+│   │       ├── picker.ts             # Where the file picker is listed, and what it answers
+│   │       ├── upload-routes.ts      # How a local file is uploaded on each connection, and the text that says it
+│   │       ├── local-file-guard.ts   # Refuses a path that upload-asset can't read
 │   │       └── sign-upload.ts        # Signs the picker's uploads (local mode)
 │   ├── funcs/              # API function implementations
 │   └── models/             # Type definitions
 ├── tests/apps/             # Browser tests for the MCP Apps (manual)
+├── tests/unit/             # Tests of the server side of the apps (manual)
 ├── .github/
 │   └── workflows/          # CI/CD workflows
 └── .speakeasy/             # Speakeasy configuration

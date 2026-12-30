@@ -144,7 +144,7 @@ upload-asset
 
 Expect: Successful upload. Verifies the `file://` to base64 conversion in the auth hook.
 
-Run it from a client that doesn't show MCP Apps (like `sanity-test-runner.mjs`), or start the server with `--mcp-apps none`. On a host that shows MCP Apps, `upload-asset` refuses local paths and points to `upload-from-device`.
+Run it on a local server with an API key and secret. With OAuth, or on a hosted server, `upload-asset` refuses a local path and names the ways that work.
 
 ### 2.3 create-folder
 
