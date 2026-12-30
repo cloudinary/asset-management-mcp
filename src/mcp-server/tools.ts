@@ -14,6 +14,11 @@ import {
   withViewId,
 } from "./apps/tool-hooks.js";
 import { isAppOnlyTool } from "./apps/app-only-guard.js";
+import {
+  SIGN_UPLOAD_TOOL,
+  UPLOAD_FROM_DEVICE_TOOL,
+} from "./apps/upload-from-device.js";
+import { appUriPrefix } from "./apps/uri.js";
 import { ConsoleLogger } from "./console-logger.js";
 import { MCPServerFlags } from "./flags.js";
 import { normalizeArgs, withInputCompat } from "./input-compat.js";
@@ -149,10 +154,12 @@ export async function formatResult(
  * tool whose result it shows (it has a ui.resourceUri: the list, search and
  * details tools) and its own app-only tools. A tool that can delete or
  * overwrite is for the model only even when an app shows its result
- * (upload-asset).
+ * (upload-asset). A hosted server's sign-upload is for the model and for the
+ * file picker, so it is not marked while the upload app is on.
  */
 export function listedToolMeta(
   tool: {
+    name: string;
     annotations: { destructiveHint: boolean };
     _meta?: Record<string, unknown> | undefined;
   },
@@ -163,8 +170,11 @@ export function listedToolMeta(
     : undefined;
   const shownByApp = typeof (tool._meta?.["ui"] as { resourceUri?: unknown }
     | undefined)?.resourceUri === "string";
+  const signsForPicker = tool.name === SIGN_UPLOAD_TOOL
+    && enabledUris.includes(appUriPrefix("asset-upload"));
   if (
-    isAppOnlyTool(tool._meta)
+    signsForPicker
+    || isAppOnlyTool(tool._meta)
     || (shownByApp && !tool.annotations.destructiveHint)
   ) {
     return meta ? { _meta: meta } : {};
@@ -238,8 +248,12 @@ export function createRegisterTool(
     }
 
     // In dynamic mode every tool is reached through execute_tool, which the
-    // model calls. A tool that only an app may call is left out of it.
-    if (dynamic && isAppOnlyTool(tool._meta)) {
+    // model calls. A tool that only an app may call is left out of it, and so
+    // is the file picker, whose view would not open.
+    if (
+      dynamic
+      && (isAppOnlyTool(tool._meta) || tool.name === UPLOAD_FROM_DEVICE_TOOL)
+    ) {
       return;
     }
 

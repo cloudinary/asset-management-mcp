@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect } from "@playwright/test";
+import { test, expect, type TestInfo } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -21,12 +21,13 @@ const UI_CAPABILITY = {
 const UPLOAD_TOOL = "upload-asset";
 const PICKER_TOOL = "upload-from-device";
 
-const REFUSAL = "This is a file on the user's device. "
-  + "Call upload-from-device: it opens a view where the user picks the files, and the view uploads them. "
-  + "Do not retry upload-asset with this path.";
-const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's device";
+// What the model is told when the server can't read the user's files.
+// This package alone signs nothing on a hosted server; tests/unit/upload-routes.test.ts adds the signer of a deployment.
+const HOSTED_TEXT = "This server can't read files on the user's device, and this replaces any other advice about them: ask the user for a public link and pass it to upload-asset.";
+const OAUTH_TEXT = "With this sign-in the server can't read files on the user's device: ask the user for a public link and pass it to upload-asset.";
+const PATH_TEXT = "pass its path to upload-asset: file:// and then the path exactly as it is, not URL-encoded";
 
-// The generated text the server rewrites.
+// The generated text the server replaces.
 const GENERATED_LOCAL_PATH_LINE =
   "- Local file paths (SDKs/MCP server only). For MCP server path MUST start with file://";
 const GENERATED_FILE_FIELD_LOCAL_ITEM = "- Local file path starting with file://.";
@@ -66,8 +67,13 @@ test.beforeAll(async () => {
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch { /* not JSON */ }
     received.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? ""), body });
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ asset_id: "a1", public_id: "spring-catalog/red-sneaker", format: "jpg" }));
+    const { file = "" } = body as { file?: string };
+    // The API refuses a path.
+    const refused = /^(?:\/|[a-z]:\\)/i.test(file);
+    res.writeHead(refused ? 400 : 200, { "content-type": "application/json" });
+    res.end(JSON.stringify(refused
+      ? { error: { message: `Unsupported source URL: ${file}` } }
+      : { asset_id: "a1", public_id: "spring-catalog/red-sneaker", format: "jpg" }));
   });
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
   apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
@@ -140,63 +146,97 @@ async function listedUploadTool(client: Client) {
   };
 }
 
-test("the generated upload-asset texts still hold the lines the server rewrites", async () => {
-  // Upload app off: the tool is listed exactly as generated.
-  const { client } = await connect({ args: ["--mcp-apps", "none"] });
-  const { names, description, fileField } = await listedUploadTool(client);
-  expect(names).not.toContain(PICKER_TOOL);
-  expect(description).toContain(GENERATED_LOCAL_PATH_LINE + "\n");
-  expect(description).toContain("- FTP addresses\n");
-  expect(fileField).toContain(GENERATED_FILE_FIELD_LOCAL_ITEM + "\n");
+// Uploads a photo by its path and expects the API to get its content.
+async function expectPathUpload(testInfo: TestInfo, options: Options) {
+  const photo = testInfo.outputPath("red sneaker 100%25.png");
+  const bytes = Buffer.from("not really a png");
+  await writeFile(photo, bytes);
+  const { client, sent } = await connect(options);
+  const { isError, text } = await upload(client, `file://${photo}`);
+  expect(isError, text).toBe(false);
+  expect(sent().map((r) => r.body.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
+}
+
+// Expects every local reference to be refused with a text, and nothing sent.
+async function expectRefused(options: Options, refusal: string) {
+  const { client, sent } = await connect(options);
+  for (const file of LOCAL_REFERENCES) {
+    const { isError, text } = await upload(client, file);
+    expect(isError, file).toBe(true);
+    expect(text, file).toBe(refusal);
+  }
+  expect(sent()).toEqual([]);
+}
+
+// ── A local server with an API key reads the path it is given ──
+
+const APPS_OFF = ["--mcp-apps", "asset-gallery,asset-details"];
+for (const [label, options] of [
+  ["a chat with views", {}],
+  ["a chat without views", { apps: false }],
+  ["the upload app off", { args: APPS_OFF }],
+  ["--tool upload-asset alone", { args: ["--tool", UPLOAD_TOOL] }],
+] as [string, Options][]) {
+  test(`local mode, API key, ${label}: a file:// path is read and uploaded`, async ({}, testInfo) => {
+    await expectPathUpload(testInfo, options);
+  });
+}
+
+test("local mode, API key: a path without file:// goes to the API, and its refusal comes back with the right form", async () => {
+  const { client, sent } = await connect();
+  for (const file of ["/Users/maya/Pictures/red sneaker.png", "C:\\Users\\maya\\Pictures\\red-sneaker.png"]) {
+    const { isError, text } = await upload(client, file);
+    expect(isError, file).toBe(true);
+    expect(text, file).toContain("Unsupported source URL");
+    expect(text, file).toContain(`Pass it as file://${file}`);
+  }
+  expect(sent()).toHaveLength(2);
 });
+
+test("dynamic mode: upload-asset through execute_tool reads a file:// path", async ({}, testInfo) => {
+  const photo = testInfo.outputPath("red-sneaker.png");
+  const bytes = Buffer.from("png-ish");
+  await writeFile(photo, bytes);
+  const { client, sent } = await connect({ args: ["--mode", "dynamic"] });
+  const result = await client.callTool({
+    name: "execute_tool",
+    arguments: { name: UPLOAD_TOOL, arguments: { resource_type: "image", upload_request: { file: `file://${photo}` } } },
+  });
+  expect(result.isError === true, JSON.stringify(result.content)).toBe(false);
+  expect(sent().map((r) => r.body.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
+});
+
+// ── Where the server can't read the file, it says so and sends nothing ──
+
+for (const [label, options, refusal] of [
+  ["local mode, OAuth", { oauth: true }, OAUTH_TEXT],
+  ["hosted mode, API key", { hosted: true }, HOSTED_TEXT],
+  ["hosted mode, API key, a chat without views", { hosted: true, apps: false }, HOSTED_TEXT],
+  ["hosted mode, API key, the upload app off", { hosted: true, args: APPS_OFF }, HOSTED_TEXT],
+] as [string, Options, string][]) {
+  test(`${label}: a local file reference is refused and nothing is sent`, async () => {
+    await expectRefused(options, refusal);
+  });
+}
+
+test("dynamic mode, OAuth: a local file reference is refused behind execute_tool too", async () => {
+  const { client, sent } = await connect({ oauth: true, args: ["--mode", "dynamic"] });
+  const result = await client.callTool({
+    name: "execute_tool",
+    arguments: { name: UPLOAD_TOOL, arguments: { resource_type: "image", upload_request: { file: LOCAL_REFERENCES[0] } } },
+  });
+  expect(result.isError).toBe(true);
+  expect((result.content as TextItem[]).map((c) => c.text)).toEqual([OAUTH_TEXT]);
+  expect(sent()).toEqual([]);
+});
+
+// ── Every server ──
 
 for (const hosted of [false, true]) {
   const mode = hosted ? "hosted" : "local";
 
-  test(`${mode} mode: upload-asset's description and file field send a local file to upload-from-device`, async () => {
-    const { client: plain } = await connect({ hosted, args: ["--mcp-apps", "none"] });
-    const generated = await listedUploadTool(plain);
-    const { client } = await connect({ hosted });
-    const { names, description, fileField } = await listedUploadTool(client);
-    expect(names).toContain(PICKER_TOOL);
-
-    for (const [label, text] of [["description", description], ["file field", fileField]] as const) {
-      expect(text, label).not.toContain("file://");
-      expect(text, label).not.toMatch(/local file path/i);
-      expect(text, label).toContain(`For a file on the user's device, call ${PICKER_TOOL}`);
-    }
-
-    // Every other line is still there, in the same order.
-    const keep = (text: string, drop: string) => text.split("\n")
-      .filter((l) => l !== drop && l !== "" && !l.startsWith("Replying to the user:"));
-    const rest = (text: string, lines: string[]) => {
-      let at = 0;
-      for (const line of lines) {
-        at = text.indexOf(line, at);
-        if (at < 0) return line;
-        at += line.length;
-      }
-      return null;
-    };
-    expect(rest(description, keep(generated.description, GENERATED_LOCAL_PATH_LINE)), "missing line").toBeNull();
-    expect(rest(fileField, keep(generated.fileField, GENERATED_FILE_FIELD_LOCAL_ITEM)), "missing line").toBeNull();
-
-    // A second listing is the same, not rewritten twice.
-    expect((await listedUploadTool(client)).description).toBe(description);
-  });
-
   for (const oauth of [false, true]) {
     const auth = oauth ? "OAuth" : "API key";
-
-    test(`${mode} mode, ${auth}: a local file reference is refused and nothing is sent`, async () => {
-      const { client, sent } = await connect({ hosted, oauth });
-      for (const file of LOCAL_REFERENCES) {
-        const { isError, text } = await upload(client, file);
-        expect(isError, file).toBe(true);
-        expect(text, file).toBe(REFUSAL);
-      }
-      expect(sent()).toEqual([]);
-    });
 
     test(`${mode} mode, ${auth}: remote sources and data URIs go through unchanged`, async () => {
       const { client, sent } = await connect({ hosted, oauth });
@@ -210,97 +250,29 @@ for (const hosted of [false, true]) {
     });
   }
 
-  test(`${mode} mode: the instructions send a local file to upload-from-device`, async () => {
-    const { client } = await connect({ hosted });
-    const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain(`For a file on the user's device, always call ${PICKER_TOOL}`);
-    expect(instructions).not.toContain("file://");
-  });
-}
+  for (const [label, args] of [["", []], [", the upload app off", APPS_OFF]] as const) {
+    test(`${mode} mode${label}: the instructions, the description and the file field say the same about a local file`, async () => {
+      const { client } = await connect({ hosted, args: [...args] });
+      const { names, description, fileField } = await listedUploadTool(client);
+      const picker = args.length === 0 && !hosted;
+      expect(names.includes(PICKER_TOOL)).toBe(picker);
 
-// ── Where the picker cannot open, nothing changes ──
-
-test("local mode, a client without MCP Apps: a file:// path is read and uploaded, as upload-from-device tells it", async ({}, testInfo) => {
-  const photo = testInfo.outputPath("red-sneaker.png");
-  const bytes = Buffer.from("not really a png");
-  await writeFile(photo, bytes);
-  const { client, sent } = await connect({ apps: false });
-  const { isError, text } = await upload(client, `file://${photo}`);
-  expect(isError, text).toBe(false);
-  expect(sent().map((r) => r.body.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
-});
-
-test("hosted mode, a client without MCP Apps: a file:// path gets the hosted server's error, naming no tool", async () => {
-  const { client, sent } = await connect({ hosted: true, apps: false });
-  const { isError, text } = await upload(client, "file:///Users/maya/Desktop/red-sneaker.png");
-  expect(isError).toBe(true);
-  expect(text).toContain(HOSTED_HOOK_ERROR);
-  expect(text).not.toContain(PICKER_TOOL);
-  expect(sent()).toEqual([]);
-});
-
-test.describe("Upload app off", () => {
-  const appsOff = ["--mcp-apps", "asset-gallery,asset-details"];
-
-  test("local mode: upload-asset reads a file:// path as before, and a bare path goes to the API as before", async ({}, testInfo) => {
-    const photo = testInfo.outputPath("red-sneaker.png");
-    const bytes = Buffer.from("still not a png");
-    await writeFile(photo, bytes);
-    const { client, sent } = await connect({ args: appsOff });
-    expect((await upload(client, `file://${photo}`)).isError).toBe(false);
-    expect((await upload(client, "red-sneaker.png")).isError).toBe(false);
-    expect(sent().map((r) => r.body.file)).toEqual([
-      `data:application/octet-stream;base64,${bytes.toString("base64")}`,
-      "red-sneaker.png",
-    ]);
-  });
-
-  test("hosted mode: a file:// path gets the hosted server's error", async () => {
-    const { client, sent } = await connect({ hosted: true, args: appsOff });
-    const { isError, text } = await upload(client, "file:///Users/maya/Desktop/red-sneaker.png");
-    expect(isError).toBe(true);
-    expect(text).toContain(HOSTED_HOOK_ERROR);
-    expect(sent()).toEqual([]);
-  });
-
-  for (const hosted of [false, true]) {
-    const mode = hosted ? "hosted" : "local";
-    test(`${mode} mode: the instructions don't name upload-from-device`, async () => {
-      const { client } = await connect({ hosted, args: appsOff });
       const instructions = client.getInstructions() ?? "";
-      expect(instructions).not.toContain(PICKER_TOOL);
-      if (hosted) {
-        expect(instructions).toContain("This server cannot read files on the user's device");
-        expect(instructions).not.toContain("file://");
-      } else {
-        expect(instructions).toContain("For a local file, pass its path as file:///absolute/path.");
+      for (const text of [instructions, description]) {
+        expect(text).toContain(hosted ? HOSTED_TEXT : PATH_TEXT);
+        expect(text.includes(PICKER_TOOL)).toBe(picker);
+        expect(text.includes("file://")).toBe(!hosted);
       }
+      expect(fileField.includes("file://")).toBe(!hosted);
+      expect(fileField).toContain("- The FTP address of an existing file.");
+
+      // The generated lines are gone, and the rest of the text is there.
+      expect(description).not.toContain(GENERATED_LOCAL_PATH_LINE);
+      expect(fileField).not.toContain(GENERATED_FILE_FIELD_LOCAL_ITEM);
+      expect(description).toContain("- FTP addresses\n");
+
+      // A second listing is the same, not rewritten twice.
+      expect((await listedUploadTool(client)).description).toBe(description);
     });
   }
-});
-
-test("--tool without upload-from-device: upload-asset keeps its generated texts and reads a file:// path", async ({}, testInfo) => {
-  const photo = testInfo.outputPath("red-sneaker.png");
-  const bytes = Buffer.from("a png in name only");
-  await writeFile(photo, bytes);
-  const { client, sent } = await connect({ args: ["--tool", UPLOAD_TOOL] });
-  const { names, description } = await listedUploadTool(client);
-  expect(names).toEqual([UPLOAD_TOOL]);
-  expect(description).toContain(GENERATED_LOCAL_PATH_LINE);
-  expect(client.getInstructions() ?? "").not.toContain(PICKER_TOOL);
-  expect((await upload(client, `file://${photo}`)).isError).toBe(false);
-  expect(sent().map((r) => r.body.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
-});
-
-test("dynamic mode: execute_tool opens no view, so upload-asset reads a file:// path", async ({}, testInfo) => {
-  const photo = testInfo.outputPath("red-sneaker.png");
-  const bytes = Buffer.from("png-ish");
-  await writeFile(photo, bytes);
-  const { client, sent } = await connect({ args: ["--mode", "dynamic"] });
-  const result = await client.callTool({
-    name: "execute_tool",
-    arguments: { name: UPLOAD_TOOL, arguments: { resource_type: "image", upload_request: { file: `file://${photo}` } } },
-  });
-  expect(result.isError === true, JSON.stringify(result.content)).toBe(false);
-  expect(sent().map((r) => r.body.file)).toEqual([`data:application/octet-stream;base64,${bytes.toString("base64")}`]);
-});
+}

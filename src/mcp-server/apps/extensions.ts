@@ -7,16 +7,17 @@ import { Register } from "../extensions.js";
 import { getAssetGalleryHtml } from "./asset-gallery-app.js";
 import { getAssetDetailsHtml } from "./asset-details-app.js";
 import { getAssetUploadHtml } from "./asset-upload-app.js";
+import type { CloudinaryAssetMgmtCore } from "../../core.js";
+import { ownApiOrigin, PRODUCTION_API_ORIGINS } from "../apiBase.js";
 import type { McpApp } from "./config.js";
 import {
   ANALYTICS_ORIGIN,
-  AppTelemetry,
+  type AppTelemetry,
   configuredCloudName,
   injectCloudName,
   injectTelemetry,
   resolveAppTelemetry,
 } from "./telemetry.js";
-import { UPLOAD_API_ORIGINS } from "./sign-upload.js";
 import { UPLOAD_FROM_DEVICE_TOOL } from "./upload-from-device.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
@@ -38,8 +39,8 @@ type AppSpec = {
   description: string;
   tools: readonly { tool: string; title: string }[];
   render: (toolName?: string) => string;
-  // Origins the app itself sends requests to, listed whatever the analytics setting.
-  connectDomains?: readonly string[];
+  // True for an app that sends files to the API by itself.
+  uploads?: boolean;
 };
 
 const APP_SPECS: readonly AppSpec[] = [
@@ -75,17 +76,21 @@ const APP_SPECS: readonly AppSpec[] = [
     ],
     render: getAssetUploadHtml,
     // The file picker posts each file straight to the Upload API.
-    connectDomains: UPLOAD_API_ORIGINS,
+    uploads: true,
   },
 ];
 
-/** The origins a host lets the app send requests to: the analytics origin when usage analytics is on, and the app's own origins (the Upload API for the upload app) always. */
+/** The origins a host lets the app send requests to: the analytics origin when usage analytics is on, and the API for the upload app. */
 export function cspConnectDomains(
   app: McpApp,
   telemetryEnabled: boolean,
+  ownApi?: string,
 ): string[] {
-  const own = APP_SPECS.find((spec) => spec.app === app)?.connectDomains ?? [];
-  return [...(telemetryEnabled ? [ANALYTICS_ORIGIN] : []), ...own];
+  const uploads = APP_SPECS.find((spec) => spec.app === app)?.uploads;
+  return [
+    ...(telemetryEnabled ? [ANALYTICS_ORIGIN] : []),
+    ...(uploads ? [...PRODUCTION_API_ORIGINS, ...(ownApi ? [ownApi] : [])] : []),
+  ];
 }
 
 // The tools whose result an enabled app shows to the user.
@@ -96,24 +101,40 @@ export function appToolNames(enabledApps: ReadonlySet<McpApp>): Set<string> {
   );
 }
 
+// The analytics settings of a connection: only an account of the production API is counted.
+function telemetryOf(client: CloudinaryAssetMgmtCore): AppTelemetry {
+  if (ownApiOrigin(client)) return { enabled: false };
+  return resolveAppTelemetry(client._options.cloud_name);
+}
+
+// Writes the API's origin into a page as `window.__MCP_API_ORIGIN__`, when it is not a production one.
+function injectApiOrigin(html: string, origin: string | undefined): string {
+  if (!origin) return html;
+  const inject = `<script>window.__MCP_API_ORIGIN__=${JSON.stringify(origin).replace(/</g, "\\u003c")};</script>`;
+  return html.replace("</head>", () => `${inject}</head>`);
+}
+
 function appResourceContent(
   app: McpApp,
   uri: URL,
-  html: string,
-  telemetry: AppTelemetry,
-  cloudName: string | undefined,
+  page: string,
+  client: CloudinaryAssetMgmtCore,
 ) {
+  const telemetry = telemetryOf(client);
+  const ownApi = ownApiOrigin(client);
+  const cloudName = configuredCloudName(client._options.cloud_name);
+  const html = injectTelemetry(injectApiOrigin(page, ownApi), telemetry);
   // A host blocks every request from the app to an origin that is not listed here.
-  const connectDomains = cspConnectDomains(app, telemetry.enabled);
+  const connectDomains = cspConnectDomains(app, telemetry.enabled, ownApi);
   return {
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: injectCloudName(injectTelemetry(html, telemetry), configuredCloudName(cloudName)),
+      text: injectCloudName(html, cloudName),
       _meta: {
         ui: {
           csp: {
-            resourceDomains: cspResourceDomains(configuredCloudName(cloudName)),
+            resourceDomains: cspResourceDomains(cloudName),
             ...(connectDomains.length ? { connectDomains } : {}),
           },
           permissions: { clipboardWrite: {} },
@@ -151,8 +172,7 @@ export function registerAppResources(
           spec.app,
           uri,
           spec.render(tool || undefined),
-          resolveAppTelemetry(client._options.cloud_name),
-          client._options.cloud_name,
+          client,
         );
       },
     });

@@ -280,7 +280,7 @@ test.describe("Restricted assets", () => {
     await page.route("**/call", async (route) => {
       const body = route.request().postDataJSON();
       if (body.name !== SIGN_TOOL) return route.fallback();
-      return route.fulfill({ json: { content: [{ type: "text", text: JSON.stringify({ urls: [signed] }) }] } });
+      return route.fulfill({ json: { content: [{ type: "text", text: '{"signed":1}' }], _meta: { "cloudinary/signedUrls": [signed] } } });
     });
     await page.route("https://res.cloudinary.com/**", (route) => route.fulfill({
       contentType: "image/svg+xml",

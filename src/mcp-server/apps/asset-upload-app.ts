@@ -15,9 +15,10 @@ import {
   SHARED_JS_TELEMETRY,
   SHARED_JS_DETAILS_VIEW,
 } from "./app-shared.js";
-import { SIGN_UPLOAD_TOOL, UPLOAD_API_ORIGINS } from "./sign-upload.js";
+import { PRODUCTION_API_ORIGINS } from "../apiBase.js";
 import {
   PICKER_MAX_FILE_MB,
+  SIGN_UPLOAD_TOOL,
   UPLOAD_FROM_DEVICE_TOOL,
 } from "./upload-from-device.js";
 import { injectToolName } from "./uri.js";
@@ -194,7 +195,9 @@ var PLAN_URL = "https://console.cloudinary.com/app/settings/account";
 var FILE_SIZE_LIMIT = /file size too large/i;
 // A signature that is too old, or made by a server whose clock is off.
 var STALE_REQUEST = /stale request/i;
-var PLAN_HINT = "Make the file smaller, or see your plan\\u2019s limits in the Console.";
+var PLAN_HINT = HAS_CONSOLE
+  ? "Make the file smaller, or see your plan\\u2019s limits in the Console."
+  : "Make the file smaller.";
 var WAIT_HINT = "Wait a minute and try again.";
 var STALE_HINT = "Try again, and if it fails the same way, check the clock on the computer that runs the server.";
 
@@ -213,7 +216,7 @@ function openPlan() {
 // The line after "The upload did not finish.", for the reasons above.
 function failedHelp(raw, reason) {
   if (reason === "too_large" && FILE_SIZE_LIMIT.test(String(raw || ""))) {
-    return { text: "The file is over Cloudinary\\u2019s size limit for one file. " + PLAN_HINT, plan: true };
+    return { text: "The file is over Cloudinary\\u2019s size limit for one file. " + PLAN_HINT, plan: HAS_CONSOLE };
   }
   if (reason === "rate_limited") return { text: "Cloudinary got too many requests. " + WAIT_HINT, plan: false };
   if (reason === "stale_request") return { text: "The upload\\u2019s signature had expired. " + STALE_HINT, plan: false };
@@ -274,9 +277,9 @@ var MAX_FILE_MB = ${PICKER_MAX_FILE_MB};
 var MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 var MAX_FILES_PER_PICK = 20;
 var SIGN_UPLOAD_TOOL = "${SIGN_UPLOAD_TOOL}";
-// The origins the upload app's CSP lists (connectDomains in extensions.ts).
-var UPLOAD_ORIGINS = ${JSON.stringify(UPLOAD_API_ORIGINS)};
-// The host to upload to when the signing answer names none.
+// The origins the upload app's CSP lists (cspConnectDomains in extensions.ts).
+var UPLOAD_ORIGINS = ${JSON.stringify(PRODUCTION_API_ORIGINS)}.concat(OWN_API_ORIGIN || []);
+// Where to upload when the signing answer names no address.
 var DEFAULT_UPLOAD_HOST = "api.cloudinary.com";
 // A large file on a slow line takes a while; past this it is given up on.
 var UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
@@ -473,9 +476,9 @@ function credentialText(v) {
   return "";
 }
 
-// The host the answer names, or DEFAULT_UPLOAD_HOST when it names none (no host field, or an empty one).
+// The API address the answer names, else its host, else DEFAULT_UPLOAD_HOST.
 function credentialHost(c) {
-  var given = [c.host, c.upload_host, c.api_host].filter(function(h) {
+  var given = [c.base_url, c.host, c.upload_host, c.api_host].filter(function(h) {
     return h != null && !(typeof h === "string" && !h.trim());
   })[0];
   return given == null ? DEFAULT_UPLOAD_HOST : credentialText(given);
@@ -523,14 +526,15 @@ function signedCredential(res) {
   return null;
 }
 
-// The origin the upload goes to. sign-upload gives a host name; a full origin is taken too.
-function uploadOrigin(host) {
-  var h = String(host || "").trim().replace(/\\/+$/, "");
+// The address the upload goes to, as { origin, base }, or null. A host name alone is taken as https.
+function uploadAddress(host) {
+  var h = String(host || "").trim();
   if (!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(h)) h = "https://" + h;
   try {
     var u = new URL(h);
-    return u.protocol + "//" + u.host;
-  } catch (e) { return ""; }
+    var origin = u.protocol + "//" + u.host;
+    return { origin: origin, base: origin + u.pathname.replace(/\\/+$/, "") };
+  } catch (e) { return null; }
 }
 
 /* ── What a row says when a file did not upload ── */
@@ -621,9 +625,9 @@ function signed(item, res, thrown) {
   if (res && res.isError) { signRefused(item, firstText(res)); return; }
   var cred = signedCredential(res);
   if (!cred) { uploadNotDone(item, "sign_unreadable", SIGN_UNREADABLE_TEXT); return; }
-  var origin = uploadOrigin(cred.host);
-  if (UPLOAD_ORIGINS.indexOf(origin) === -1) { uploadNotDone(item, "blocked_host", blockedHostText(cred.host)); return; }
-  postFile(item, cred, origin);
+  var address = uploadAddress(cred.host);
+  if (!address || UPLOAD_ORIGINS.indexOf(address.origin) === -1) { uploadNotDone(item, "blocked_host", blockedHostText(cred.host)); return; }
+  postFile(item, cred, address.base);
 }
 
 // One form field per signed parameter, as the server gave it.
@@ -635,7 +639,7 @@ function formValue(v) {
 }
 
 // Posts the file with every signed parameter, the API key and the signature.
-function postFile(item, cred, origin) {
+function postFile(item, cred, base) {
   var form = new FormData();
   Object.keys(cred.params).forEach(function(k) { form.append(k, formValue(cred.params[k])); });
   form.append("api_key", cred.apiKey);
@@ -655,7 +659,7 @@ function postFile(item, cred, origin) {
   xhr.onabort = failed;
   xhr.ontimeout = once(function() { uploadNotDone(item, "timeout", TIMEOUT_TEXT); });
   try {
-    xhr.open("POST", origin + "/v1_1/" + encodeURIComponent(cred.cloudName) + "/auto/upload");
+    xhr.open("POST", base + "/v1_1/" + encodeURIComponent(cred.cloudName) + "/auto/upload");
     xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.send(form);
   } catch (e) {
@@ -677,7 +681,7 @@ function uploadAnswered(item, status, text, cred) {
   var words = shown || "Cloudinary refused the upload (HTTP " + status + ").";
   // Cloudinary's words first, as a sentence, then what to do, for the documented cases.
   var lead = /[.!?\\u2026]$/.test(words) ? words + " " : words + ". ";
-  if (FILE_SIZE_LIMIT.test(shown)) { uploadNotDone(item, "too_large", lead + PLAN_HINT, true); return; }
+  if (FILE_SIZE_LIMIT.test(shown)) { uploadNotDone(item, "too_large", lead + PLAN_HINT, HAS_CONSOLE); return; }
   if (isRateLimit(shown, status)) { uploadNotDone(item, "rate_limited", lead + WAIT_HINT); return; }
   if (STALE_REQUEST.test(shown)) { uploadNotDone(item, "stale_request", lead + STALE_HINT); return; }
   uploadNotDone(item, /too large/i.test(shown) ? "too_large" : "cloudinary_refused", words);
@@ -747,6 +751,14 @@ function allSettled() {
   if (screen === "pick" && items.length === 1 && items[0].state === "done") {
     renderDone(items[0].result, "Upload more files");
   }
+}
+
+// The server said that this connection can't upload: every file would fail.
+var _pickerOff = false;
+function pickerOff() {
+  _pickerOff = true;
+  screen = "stopped";
+  show('<main class="upload" aria-label="Upload to Cloudinary"><p class="quiet" role="status">Files can\\u2019t be uploaded here. The assistant can say what to do instead.</p></main>');
 }
 
 function itemById(id) {
@@ -843,7 +855,11 @@ app.ontoolcancelled = function() {
 };
 
 app.ontoolresult = function(result) {
-  if (pickerMode) { resolveCloudName(result, null); return; }
+  if (pickerMode) {
+    if (result && result.isError) { pickerOff(); return; }
+    resolveCloudName(result, null);
+    return;
+  }
   var data = ingestResult(result);
   resolveCloudName(result, data);
   handleResult(data);
@@ -854,7 +870,7 @@ app.connect(undefined, { timeout: INIT_TIMEOUT_MS }).then(function() {
   // The host sends its theme and style variables in the ui/initialize result; apply them the same way as a later change.
   onHostContext(app.getHostContext() || {});
   setupResize(app, MIN_HEIGHT, contentHeight);
-  if (pickerMode) renderPick();
+  if (pickerMode && !_pickerOff) renderPick();
 }).catch(function(err) {
   showError("Connection Failed", err && err.message ? err.message : String(err));
 });

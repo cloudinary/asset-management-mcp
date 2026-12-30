@@ -725,6 +725,9 @@ function setupResize(app, minHeight, measure) {
 
 // ── JS: Asset links and access (all three apps) ─────────────────────
 export const SHARED_JS_ASSET_ACTIONS = /* js */ `
+// Set when the server uses another API than the production one (injectApiOrigin in extensions.ts). The production Console does not know its assets.
+var OWN_API_ORIGIN = typeof window.__MCP_API_ORIGIN__ === "string" ? window.__MCP_API_ORIGIN__ : "";
+var HAS_CONSOLE = !OWN_API_ORIGIN;
 function assetName(r) {
   return r.display_name || r.filename || r.public_id || "unknown";
 }
@@ -783,8 +786,18 @@ function linksRestricted(r) {
   return token && !open;
 }
 // Shown as the tooltip and read as the description of a greyed link action.
-var LINKS_OFF_REASON = "This asset has restricted access. Open it in the Console.";
+var LINKS_OFF_REASON = "This asset has restricted access." + (HAS_CONSOLE ? " Open it in the Console." : "");
 var LINKS_OFF_ATTRS = ' aria-disabled="true" aria-describedby="links-off-reason" title="' + LINKS_OFF_REASON + '"';
+
+var SIGN_TOOL = "get-signed-thumbnails";
+
+// The links of a get-signed-thumbnails result, "" for an asset the server did not sign.
+function signedUrls(res) {
+  var urls = res && !res.isError && res._meta && res._meta["cloudinary/signedUrls"];
+  return (Array.isArray(urls) ? urls : []).map(function(u) {
+    return typeof u === "string" && u.indexOf("https://") === 0 ? u : "";
+  });
+}
 
 // True when a preview of the asset needs a signature that only the server can make (the get-signed-thumbnails tool).
 function needsSignedThumb(r) {
@@ -793,7 +806,7 @@ function needsSignedThumb(r) {
 `;
 
 // ── JS: Usage analytics (all three apps) ────────────────────────────
-// Anonymous usage events: which action ran, on which host.
+// Usage events: which action ran, on which host, and the account's cloud name.
 export const SHARED_JS_TELEMETRY = /* js */ `
 var TELEMETRY = (window.__MCP_TELEMETRY__ && window.__MCP_TELEMETRY__.enabled) ? window.__MCP_TELEMETRY__ : null;
 var ANALYTICS_URL = "https://analytics-api.cloudinary.com/";
@@ -1229,7 +1242,6 @@ video.preview-media { background: #000; }
 // ── JS: The asset details view (details app, upload app's result) ─────
 // Needs the other SHARED_JS parts, an app global, a LOG_PREFIX and a #details-toast element.
 export const SHARED_JS_DETAILS_VIEW = /* js */ `
-var SIGN_TOOL = "get-signed-thumbnails";
 var current = null;             // the asset on screen
 
 function icon(svg) { return svg.replace("<svg ", '<svg class="ic" aria-hidden="true" '); }
@@ -1308,7 +1320,7 @@ function previewUrl(r) {
 }
 
 function lockHtml() {
-  var note = current && (current.asset_id || current.public_id)
+  var note = HAS_CONSOLE && current && (current.asset_id || current.public_id)
     ? "No preview here. Open it in the Console to see it."
     : "No preview here.";
   return '<div class="lock">' + icon(IC.lock) +
@@ -1384,9 +1396,7 @@ function signPreview(r) {
       }]
     },
   }, { timeout: TOOL_CALL_TIMEOUT_MS }).then(function(res) {
-    var data = ingestResult(res);
-    var u = data && Array.isArray(data.urls) ? data.urls[0] : null;
-    return typeof u === "string" && u.indexOf("https://") === 0 ? u : "";
+    return signedUrls(res)[0] || "";
   }, function(e) {
     console.warn(LOG_PREFIX, "signed preview failed:", e && e.message ? e.message : e);
     return "";
@@ -1878,7 +1888,7 @@ function detailsViewHtml(r, before, label) {
   h += '<h1 class="name">' + esc(name) + '</h1>';
   h += '<p class="sub">' + esc(subtitle(r)) + '</p>';
   h += '</div><div class="head-actions">';
-  if (r.asset_id || r.public_id) h += '<button class="btn btn-primary" id="open-console">Open in Console</button>';
+  if (HAS_CONSOLE && (r.asset_id || r.public_id)) h += '<button class="btn btn-primary" id="open-console">Open in Console</button>';
   h += '<button class="btn btn-icon" id="more-btn" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">' + icon(IC.more) + '</button>';
   h += '</div></header>';
   h += '<div class="top"><div class="preview" id="preview">' + previewHtml(r) + '</div>';

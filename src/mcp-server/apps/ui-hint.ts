@@ -7,13 +7,7 @@ import {
   type McpServer,
   type ServerContext,
 } from "@modelcontextprotocol/server";
-import { isRemoteMCP } from "../../hooks/runtimeMode.js";
-import {
-  PICKER_OPEN_TEXT,
-  PICKER_UNKNOWN_TEXT_HOSTED,
-  PICKER_UNKNOWN_TEXT_LOCAL,
-  UPLOAD_FROM_DEVICE_TOOL,
-} from "./upload-from-device.js";
+import { UPLOAD_FROM_DEVICE_TOOL } from "./upload-from-device.js";
 import { MCP_APP_MIME_TYPE } from "./uri.js";
 
 // The key a client uses in `capabilities.extensions` to declare MCP Apps.
@@ -55,12 +49,6 @@ export function withAppShownHint<R extends object>(result: R): R {
   return { ...result, content: [...content, { type: "text", text: APP_SHOWN_HINT }] };
 }
 
-// Replaces the text of upload-from-device.
-export function withPickerText<R extends object>(result: R, text: string): R {
-  if ((result as { isError?: unknown }).isError === true) return result;
-  return { ...result, content: [{ type: "text", text }] };
-}
-
 export function attachAppShownHint(
   server: McpServer,
   appTools: ReadonlySet<string>,
@@ -69,19 +57,8 @@ export function attachAppShownHint(
   server.server.use("tools/call", async (request, ctx, next) => {
     const result = await next(request, ctx);
     const name = (request.params as { name?: unknown } | undefined)?.name;
-    if (typeof name !== "string" || !appTools.has(name)) return result;
-    const support = clientAppSupport(server, ctx);
-    if (name === UPLOAD_FROM_DEVICE_TOOL) {
-      if (support === "yes") return withPickerText(result, PICKER_OPEN_TEXT);
-      if (support === "unknown") {
-        return withPickerText(
-          result,
-          isRemoteMCP() ? PICKER_UNKNOWN_TEXT_HOSTED : PICKER_UNKNOWN_TEXT_LOCAL,
-        );
-      }
-      // "no": the tool's own text for a client that cannot show the picker.
-      return result;
-    }
-    return support === "yes" ? withAppShownHint(result) : result;
+    // The picker says by itself what is open.
+    if (typeof name !== "string" || !appTools.has(name) || name === UPLOAD_FROM_DEVICE_TOOL) return result;
+    return clientAppSupport(server, ctx) === "yes" ? withAppShownHint(result) : result;
   });
 }

@@ -59,7 +59,6 @@ const APP_CALLS: [string, Record<string, unknown>][] = [
   ["search-assets", { request: {} }],
   ["get-asset-details", { asset_id: "a1" }],
   ["upload-asset", { resource_type: "image", upload_request: { file: "https://example.com/red-sneaker.jpg" } }],
-  ["upload-from-device", {}],
 ];
 const MISSING_ASSET = "missing-asset";
 // A hosted server needs a cloud name for the API's paths.
@@ -252,11 +251,9 @@ test.describe("Hosted server", () => {
   test("a token without a usable cloud name adds nothing, and the calls still work", async () => {
     for (const [label, token] of UNUSABLE) {
       const client = await hostedClient(token);
-      for (const name of ["list-images", "upload-from-device"]) {
-        const result = await call(client, name, {});
-        expect(result.isError === true, `${label}, ${name}: ${result.content[0]?.text}`).toBe(false);
-        expect(result._meta?.[META_KEY], `${label}, ${name}`).toBeUndefined();
-      }
+      const result = await call(client, "list-images", {});
+      expect(result.isError === true, `${label}: ${result.content[0]?.text}`).toBe(false);
+      expect(result._meta?.[META_KEY], label).toBeUndefined();
     }
   });
 
@@ -314,7 +311,9 @@ test("local mode with an API key: no cloud name next to the result, and the HTML
     expect(result.isError === true).toBe(false);
     expect(Object.keys(result._meta ?? {})).toEqual(["viewUUID"]);
     const html = (await client.readResource({ uri: "ui://cloudinary/asset-gallery/list-images.html" })).contents[0] as { text: string };
-    expect(html.text).toContain('"cloudName":"demo-local"');
+    expect(html.text).toContain('window.__MCP_CLOUD_NAME__="demo-local"');
+    // This API is not the production one, so the page sends no events.
+    expect(html.text).toContain('window.__MCP_TELEMETRY__={"enabled":false}');
   } finally {
     await new Promise((resolve) => localApi.close(resolve));
   }

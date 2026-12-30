@@ -16,7 +16,8 @@ export type AppTelemetry =
     appVersion: string;
   };
 
-const OFF_VALUES = new Set(["off", "false", "0", "no"]);
+const OFF_VALUES = new Set(["off", "false", "0", "no", "none", "disabled"]);
+const DO_NOT_TRACK_VALUES = new Set(["1", "true", "yes", "on"]);
 
 export function telemetryEnabled(
   env: Record<string, string | undefined> = process.env,
@@ -24,8 +25,7 @@ export function telemetryEnabled(
   const setting = (env["CLOUDINARY_MCP_TELEMETRY"] ?? "").trim().toLowerCase();
   if (OFF_VALUES.has(setting)) return false;
   const dnt = (env["DO_NOT_TRACK"] ?? "").trim().toLowerCase();
-  if (dnt === "1" || dnt === "true") return false;
-  return true;
+  return !DO_NOT_TRACK_VALUES.has(dnt);
 }
 
 /** The cloud name only. The API key and secret never leave this function. */
@@ -41,12 +41,15 @@ function cloudNameFromEnv(env: Record<string, string | undefined>): string {
   }
 }
 
-/** The cloud name this server is set up with, or "". */
+const CLOUD_NAME_PATTERN = /^[a-z0-9_-]{1,64}$/;
+
+/** The cloud name this server is set up with, or "" when there is none or the setting holds something else. */
 export function configuredCloudName(
   serverCloudName?: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return (serverCloudName ?? "").trim() || cloudNameFromEnv(env);
+  const cloudName = (serverCloudName ?? "").trim() || cloudNameFromEnv(env);
+  return CLOUD_NAME_PATTERN.test(cloudName) ? cloudName : "";
 }
 
 /** serverCloudName is the cloud name the server was started with (for example the --cloud-name flag). */
@@ -73,7 +76,7 @@ export function injectTelemetry(html: string, telemetry: AppTelemetry): string {
 
 /** Bake the server's cloud name into the served HTML as `window.__MCP_CLOUD_NAME__`. */
 export function injectCloudName(html: string, cloudName: string): string {
-  if (!/^[a-z0-9_-]{1,64}$/.test(cloudName)) return html;
+  if (!CLOUD_NAME_PATTERN.test(cloudName)) return html;
   const inject = `<script>window.__MCP_CLOUD_NAME__=${JSON.stringify(cloudName)};</script>`;
   return html.replace("</head>", `${inject}</head>`);
 }

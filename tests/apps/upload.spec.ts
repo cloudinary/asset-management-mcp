@@ -186,7 +186,7 @@ test.describe("Restricted uploads", () => {
     const signed = `https://res.cloudinary.com/example-shop/image/authenticated/s--TESTSIG1--/c_limit,w_1000,h_1000,f_auto,q_auto/v${UPLOAD_VERSION}/${publicId}.png`;
     await page.route("**/call", async (route) => {
       if (route.request().postDataJSON().name !== SIGN_TOOL) return route.fallback();
-      return route.fulfill({ json: { content: [{ type: "text", text: JSON.stringify({ urls: [signed] }) }] } });
+      return route.fulfill({ json: { content: [{ type: "text", text: '{"signed":1}' }], _meta: { "cloudinary/signedUrls": [signed] } } });
     });
     await page.route("https://res.cloudinary.com/**", (route) => route.fulfill({
       contentType: "image/svg+xml",
@@ -692,6 +692,17 @@ test.describe("File picker (opened by upload-from-device)", () => {
   });
 });
 
+test("a connection that can't upload: the picker says so and offers nothing to press", async ({ page }) => {
+  await page.route("**/call", (route) => {
+    if (route.request().postDataJSON().name !== PICKER_TOOL) return route.fallback();
+    return route.fulfill({ json: { isError: true, content: [{ type: "text", text: "The file picker can't upload on this connection, so nothing was uploaded." }] } });
+  });
+  await page.goto("/?" + new URLSearchParams({ tool: PICKER_TOOL, result: "send" }));
+  const app = page.locator("#app").contentFrame();
+  await expect(app.locator("main")).toHaveText("Files can’t be uploaded here. The assistant can say what to do instead.");
+  await expect(app.locator("button, input")).toHaveCount(0);
+});
+
 test.describe("The upload-from-device and sign-upload tools on the server", () => {
   const serverBin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../bin/mcp-server.js");
   const UI_CAPABILITY = {
@@ -733,60 +744,68 @@ test.describe("The upload-from-device and sign-upload tools on the server", () =
     return { isError: result.isError === true, content: result.content as { type: string; text: string }[] };
   }
 
-  for (const hosted of [false, true]) {
-    const mode = hosted ? "hosted" : "local";
+  test("local mode: the tool is listed for the model, with the upload app as its view", async () => {
+    const client = await connect({ capabilities: UI_CAPABILITY });
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === PICKER_TOOL);
+    expect(tool, "upload-from-device is listed").toBeTruthy();
+    expect(tool!.inputSchema.required ?? []).toEqual([]);
+    expect(Object.keys(tool!.inputSchema.properties ?? {}).sort()).toEqual(["asset_folder", "tags"]);
+    const ui = (tool!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
+    expect(ui.resourceUri).toBe("ui://cloudinary/asset-upload/upload-from-device.html");
+    // Not app-only: the model must be able to call it.
+    expect(ui.visibility).toBeUndefined();
+  });
 
-    test(`${mode} mode: the tool is listed for the model, with the upload app as its view`, async () => {
-      const client = await connect({ hosted });
-      const { tools } = await client.listTools();
-      const tool = tools.find((t) => t.name === PICKER_TOOL);
-      expect(tool, "upload-from-device is listed").toBeTruthy();
-      expect(tool!.inputSchema.required ?? []).toEqual([]);
-      expect(Object.keys(tool!.inputSchema.properties ?? {}).sort()).toEqual(["asset_folder", "tags"]);
-      const ui = (tool!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
-      expect(ui.resourceUri).toBe("ui://cloudinary/asset-upload/upload-from-device.html");
-      // Not app-only: the model must be able to call it.
-      expect(ui.visibility).toBeUndefined();
-    });
+  test("local mode: the instructions name the path and the tool for a file on the user's device", async () => {
+    const instructions = (await connect({ capabilities: UI_CAPABILITY })).getInstructions() ?? "";
+    expect(instructions).toContain("call upload-from-device, which opens a file picker in the chat");
+    expect(instructions).toContain("pass its path to upload-asset: file://");
+    // The picker's own helper, which the model does not see.
+    expect(instructions).not.toContain("sign-upload");
+  });
 
-    test(`${mode} mode: the instructions send a file on the user's device to the tool`, async () => {
-      const client = await connect({ hosted });
-      const instructions = client.getInstructions() ?? "";
-      expect(instructions).toContain("For a file on the user's device, always call upload-from-device");
-      expect(instructions).not.toContain("sign-upload");
-      expect(instructions).not.toContain("file:///");
-    });
-
-    test(`${mode} mode: a client with MCP Apps is told the picker is open and nothing was uploaded`, async () => {
-      const client = await connect({ hosted, capabilities: UI_CAPABILITY });
-      const { isError, content } = await callPicker(client, { asset_folder: "spring-catalog", tags: ["chairs"] });
-      expect(isError).toBe(false);
-      expect(content).toHaveLength(1);
-      expect(content[0]!.text).toContain("A file picker is now open");
-      expect(content[0]!.text).toContain("Nothing has been uploaded yet.");
-      expect(content[0]!.text).not.toContain("already sees this result");
-    });
-  }
+  test("local mode: a client with MCP Apps is told the picker is open and nothing was uploaded", async () => {
+    const client = await connect({ capabilities: UI_CAPABILITY });
+    const { isError, content } = await callPicker(client, { asset_folder: "spring-catalog", tags: ["chairs"] });
+    expect(isError).toBe(false);
+    expect(content).toHaveLength(1);
+    expect(content[0]!.text).toContain("A file picker is now open");
+    expect(content[0]!.text).toContain("Nothing has been uploaded yet.");
+    expect(content[0]!.text).not.toContain("already sees this result");
+  });
 
   test("local mode, a client without MCP Apps: fall back to upload-asset with a file:// path", async () => {
     const client = await connect();
     const { isError, content } = await callPicker(client);
     expect(isError).toBe(false);
     expect(content).toHaveLength(1);
-    expect(content[0]!.text).toContain("This client cannot show the file picker");
-    expect(content[0]!.text).toContain("upload-asset");
-    expect(content[0]!.text).toContain("file:///absolute/path");
+    expect(content[0]!.text).toContain("This client can't show the file picker");
+    expect(content[0]!.text).toContain("pass its path to upload-asset: file://");
   });
 
-  test("hosted mode, a client without MCP Apps: ask the user for a URL", async () => {
+  test("hosted mode, a client without MCP Apps: ask the user for a link", async () => {
     const client = await connect({ hosted: true });
     const { isError, content } = await callPicker(client);
     expect(isError).toBe(false);
     expect(content).toHaveLength(1);
-    expect(content[0]!.text).toContain("This client cannot show the file picker");
-    expect(content[0]!.text).toContain("public HTTPS URL");
+    expect(content[0]!.text).toContain("This client can't show the file picker");
+    expect(content[0]!.text).toContain("ask the user for a public link");
     expect(content[0]!.text).not.toContain("file://");
   });
+
+  for (const [label, options] of [
+    ["hosted mode, without the signer of a deployment", { hosted: true }],
+    ["local mode, without sign-upload", { args: ["--tool", UPLOAD_TOOL, "--tool", PICKER_TOOL] }],
+  ] as const) {
+    test(`${label}: the tool is not listed, and a call to it says that it can't upload`, async () => {
+      const client = await connect({ ...options, args: [...("args" in options ? options.args : [])], capabilities: UI_CAPABILITY });
+      expect((await client.listTools()).tools.map((t) => t.name)).not.toContain(PICKER_TOOL);
+      const { isError, content } = await callPicker(client);
+      expect(isError).toBe(true);
+      expect(content[0]!.text).toContain("The file picker can't upload on this connection, so nothing was uploaded.");
+    });
+  }
 
   test("with the upload app turned off neither tool is registered", async () => {
     const client = await connect({ args: ["--mcp-apps", "asset-details"] });
@@ -895,7 +914,9 @@ test.describe("The upload-from-device and sign-upload tools on the server", () =
       { ...asset, resource_type: "image", format: "MP3" },
       { ...asset, resource_type: "video", format: "mp4" },
     ] } });
-    const { urls } = JSON.parse((result.content as { text: string }[])[0]!.text);
+    const urls = result._meta!["cloudinary/signedUrls"] as string[];
+    // The model reads how many were signed, not the links.
+    expect((result.content as { text: string }[]).map((c) => c.text)).toEqual(['{"signed":2}']);
     expect(urls[0]).toMatch(/\/image\/authenticated\/s--[\w-]{8}--\/.+\.png$/);
     expect(urls[1]).toBeNull();
     expect(urls[2]).toBeNull();
@@ -907,7 +928,7 @@ test.describe("The upload-from-device and sign-upload tools on the server", () =
       { ...asset, resource_type: "image", format: "gif" },
       { ...asset, resource_type: "image", format: "pdf" },
     ] } });
-    const stills: string[] = JSON.parse((sneaky.content as { text: string }[])[0]!.text).urls;
+    const stills: string[] = sneaky._meta!["cloudinary/signedUrls"] as string[];
     expect(stills.map((u) => /,(f_\w+),q_auto\/v/.exec(u)?.[1])).toEqual(["f_jpg", "f_jpg", "f_png", "f_jpg"]);
     expect(stills.join()).not.toContain("f_auto");
     // A video is signed as a single frame (so_auto, f_jpg), never as a video.
@@ -941,8 +962,8 @@ test.describe("The upload-from-device and sign-upload tools on the server", () =
     expect(ts).toBeGreaterThanOrEqual(before);
     expect(ts).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
     expect(first.signature).toBe(referenceSignature(first.upload_params, TEST_SECRET));
-    expect(first).toMatchObject({ api_key: "test-key", cloud_name: "demo", host: "127.0.0.1:9" });
-    expect(Object.keys(first).sort()).toEqual(["api_key", "cloud_name", "host", "signature", "upload_params"]);
+    expect(first).toMatchObject({ api_key: "test-key", cloud_name: "demo", base_url: "http://127.0.0.1:9", host: "127.0.0.1:9" });
+    expect(Object.keys(first).sort()).toEqual(["api_key", "base_url", "cloud_name", "host", "signature", "upload_params"]);
     // use_filename is signed even when the caller leaves it out.
     expect(second.upload_params).toEqual({ filename_override: "care-notes.txt", use_filename: "true", timestamp: first.upload_params.timestamp });
     expect(second.signature).toBe(referenceSignature(second.upload_params, TEST_SECRET));

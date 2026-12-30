@@ -12,7 +12,7 @@ import type { McpApp } from "./apps/config.js";
 import { attachAppOnlyGuard } from "./apps/app-only-guard.js";
 import {
   ARCHIVE_DOWNLOAD_TOOL,
-  tool$getArchiveDownload,
+  archiveDownloadTool,
 } from "./apps/archive-download.js";
 import { appToolNames, registerAppResources } from "./apps/extensions.js";
 import { attachAppShownHint } from "./apps/ui-hint.js";
@@ -21,13 +21,16 @@ import {
   SIGNED_THUMBNAILS_TOOL,
   tool$getSignedThumbnails,
 } from "./apps/signed-thumbnails.js";
-import { SIGN_UPLOAD_TOOL, tool$signUpload } from "./apps/sign-upload.js";
-import { attachLocalFileGuard } from "./apps/local-file-guard.js";
+import { attachUploadRoutes } from "./apps/local-file-guard.js";
+import { attachPicker } from "./apps/picker.js";
+import { tool$signUpload } from "./apps/sign-upload.js";
 import {
+  SIGN_UPLOAD_TOOL,
   tool$uploadFromDevice,
-  UPLOAD_FROM_DEVICE_TOOL,
 } from "./apps/upload-from-device.js";
-import { attachInstructions, buildInstructions } from "./server-info.js";
+import type { UploadContext } from "./apps/upload-routes.js";
+import type { ConsoleLogger } from "./console-logger.js";
+import { attachInstructions } from "./server-info.js";
 import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
 
@@ -37,6 +40,8 @@ export function registerMCPExtensions(
   register: Register,
   mcpApps: McpApp[] = [],
   server?: McpServer,
+  // What the server knows about its connection, given together with the server.
+  connection?: Pick<UploadContext, "getClient" | "dynamicTools"> & { logger: ConsoleLogger },
 ): void {
   const enabledApps = new Set(mcpApps);
   registerAppResources(register, enabledApps);
@@ -50,7 +55,7 @@ export function registerMCPExtensions(
 
   // App-only tool behind the gallery's Download button for several assets.
   if (enabledApps.has("asset-gallery")) {
-    register.tool(tool$getArchiveDownload);
+    register.tool(archiveDownloadTool(connection?.logger ?? console));
   }
 
   // Model-visible tool that opens the upload app as a file picker, for a file on the user's device.
@@ -63,11 +68,15 @@ export function registerMCPExtensions(
     register.tool(tool$signUpload);
   }
 
-  if (server) {
-    // A client that shows no app gets no app-only tool: there the model would be the one to call it.
+  if (server && connection) {
+    // A client that shows no app gets no app-only tool: there the model would be the one to call it. A hosted server's sign-upload is for the model too.
     attachAppOnlyGuard(
       server,
-      new Set([SIGNED_THUMBNAILS_TOOL, ARCHIVE_DOWNLOAD_TOOL, SIGN_UPLOAD_TOOL]),
+      new Set([
+        SIGNED_THUMBNAILS_TOOL,
+        ARCHIVE_DOWNLOAD_TOOL,
+        ...(isRemoteMCP() ? [] : [SIGN_UPLOAD_TOOL]),
+      ]),
     );
 
     // Tell the model when an app already shows a tool result to the user.
@@ -81,16 +90,16 @@ export function registerMCPExtensions(
     // Ask for one inviting sentence with a next step after a result.
     attachReplyGuidance(server, viewTools);
 
-    // A file on the user's device goes through upload-from-device whenever the server lists it. register.tool leaves it out when --tool, the scopes or --tool-annotations exclude it, and in dynamic mode, so ask the server: toolInputSchemaJson is undefined for a tool it does not list (tests/apps/local-files.spec.ts covers --tool and dynamic).
-    const pickerListed =
-      server.toolInputSchemaJson(UPLOAD_FROM_DEVICE_TOOL) !== undefined;
-    attachInstructions(
+    // How a file on the user's device is uploaded depends on the connection.
+    const uploads: UploadContext = {
       server,
-      buildInstructions({ uploadFromDevice: pickerListed, viewTools }),
-    );
-    if (pickerListed) {
-      attachLocalFileGuard(server);
-    }
+      getClient: connection.getClient,
+      apps: enabledApps,
+      dynamicTools: connection.dynamicTools,
+    };
+    attachPicker(uploads);
+    attachUploadRoutes(uploads);
+    attachInstructions(uploads, viewTools);
 
     // Serve the Cloudinary skills
     attachSkills(server, loadBundledSkills);

@@ -19,26 +19,18 @@ const UI_CAPABILITY = {
 const MODERN = "2026-07-28";
 
 // ── The texts the model gets ───────────────────────────────────────
-const REFUSAL_KNOWN = "This is a file on the user's device. "
-  + "Call upload-from-device: it opens a view where the user picks the files, and the view uploads them. "
-  + "Do not retry upload-asset with this path.";
-const REFUSAL_UNKNOWN = "This is a file on the user's device, which this server cannot read. "
-  + "Call upload-from-device, and if no file picker view appears, ask the user for a public HTTPS URL of the file. "
-  + "Do not retry upload-asset with this path.";
+const ONLY_THESE = "Upload only a file the user named or one you made.";
+// This package alone signs nothing on a hosted server, so the picker can't upload there; tests/unit/upload-routes.test.ts adds the signer of a deployment.
+const REFUSAL = "This server can't read files on the user's device, and this replaces any other advice about them: ask the user for a public link and pass it to upload-asset.";
+const NO_SIGNING = "The file picker can't upload on this connection, so nothing was uploaded. " + REFUSAL;
 const PICKER_IF_SHOWN = "Nothing has been uploaded yet. "
-  + "If a file picker view is shown in the chat, it uploads the files the user chooses there by itself, so upload-asset is not needed for them. ";
-const PICKER_UNKNOWN_HOSTED = PICKER_IF_SHOWN
-  + "If no view is shown, this client cannot show it, and this server cannot read files on the user's device: "
-  + "ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
+  + "If a file picker is shown in the chat, it uploads the files the user chooses there by itself. If none is shown, upload the file another way. ";
 const PICKER_UNKNOWN_LOCAL = PICKER_IF_SHOWN
-  + "If no view is shown, this client cannot show it: upload the file with upload-asset and pass its path as file:///absolute/path. "
-  + "Ask the user for the path if you do not have it.";
-const PICKER_OPEN = "A file picker is now open in an interactive Cloudinary view in the chat. Nothing has been uploaded yet. "
-  + "The view uploads the files the user chooses there by itself, so upload-asset is not needed for them.";
-const NO_PICKER_HOSTED = "This client cannot show the file picker, and this server cannot read files on the user's device, so nothing was uploaded. "
-  + "Ask the user for a public HTTPS URL of the file and pass it to upload-asset.";
+  + "For a file on the user's device, pass its path to upload-asset: file:// and then the path exactly as it is, not URL-encoded, "
+  + "such as file:///Users/maya/my photo.png or file://C:\\Users\\maya\\photo.png. "
+  + `If you don't have the path, ask the user for it. ${ONLY_THESE}`;
+const NO_PICKER_HOSTED = "This client can't show the file picker, so nothing was uploaded. " + REFUSAL;
 const HINT = "The user sees this result in an interactive Cloudinary view in the chat.";
-const HOSTED_HOOK_ERROR = "this hosted server can't read files on the user's device";
 
 const LOCAL_REFERENCES = [
   "file:///Users/maya/Desktop/spring-catalog/red-sneaker.png",
@@ -204,13 +196,13 @@ test.describe("Hosted server", () => {
 
   test.describe("an older client: its capabilities are unknown", () => {
     for (const [label, capabilities] of [["MCP Apps", UI_CAPABILITY], ["no MCP Apps", {}]] as const) {
-      test(`declared ${label} in initialize: a local file reference is refused with the text for both kinds of client, and nothing reaches the API`, async () => {
+      test(`declared ${label} in initialize: a local file reference is refused with every way that is left, and nothing reaches the API`, async () => {
         const { cloud, sent } = newCloud();
         const { call } = await legacyClient(cloud, capabilities);
         for (const file of LOCAL_REFERENCES) {
           const result = await call("upload-asset", uploadArgs(file));
           expect(result.isError, file).toBe(true);
-          expect(texts(result), file).toEqual([REFUSAL_UNKNOWN]);
+          expect(texts(result), file).toEqual([REFUSAL]);
         }
         expect(sent()).toEqual([]);
       });
@@ -226,14 +218,12 @@ test.describe("Hosted server", () => {
       expect(sent().map((r) => r.file)).toEqual(REMOTE_SOURCES);
     });
 
-    test("upload-from-device says what to do with a view and without one, and claims no open picker", async () => {
+    test("upload-from-device, which nothing signs for here, says that it can't upload and names what works", async () => {
       const { cloud } = newCloud();
       const { call } = await legacyClient(cloud, UI_CAPABILITY);
       const result = await call("upload-from-device", { asset_folder: "spring-catalog" });
-      expect(result.isError === true).toBe(false);
-      expect(texts(result)).toEqual([PICKER_UNKNOWN_HOSTED]);
-      expect(texts(result)[0]).not.toContain("is now open");
-      expect(texts(result)[0]).not.toContain("file://");
+      expect(result.isError).toBe(true);
+      expect(texts(result)).toEqual([NO_SIGNING]);
     });
 
     test("list-images gets the data alone, without the note", async () => {
@@ -245,16 +235,16 @@ test.describe("Hosted server", () => {
     });
   });
 
-  test("a 2026-07-28 client that declares MCP Apps: picker open, today's refusal, and the note", async () => {
+  test("a 2026-07-28 client that declares MCP Apps: a local path refused, and the note", async () => {
     const { cloud, sent } = newCloud();
     const call = (name: string, args: object) => modernCall(oauth(cloud), UI_CAPABILITY, name, args);
 
-    expect(texts(await call("upload-from-device", {}))).toEqual([PICKER_OPEN]);
+    expect(texts(await call("upload-from-device", {}))).toEqual([NO_SIGNING]);
 
     for (const file of LOCAL_REFERENCES) {
       const result = await call("upload-asset", uploadArgs(file));
       expect(result.isError, file).toBe(true);
-      expect(texts(result), file).toEqual([REFUSAL_KNOWN]);
+      expect(texts(result), file).toEqual([REFUSAL]);
     }
     expect(sent()).toEqual([]);
 
@@ -268,18 +258,18 @@ test.describe("Hosted server", () => {
     expect(list.content[1]!.text).toBe(HINT);
   });
 
-  test("a 2026-07-28 client without MCP Apps: no picker, no note, and the guard lets a local path through to today's handling", async () => {
+  test("a 2026-07-28 client without MCP Apps: no picker, no note, and a local path refused without naming the picker", async () => {
     const { cloud, sent } = newCloud();
     const call = (name: string, args: object, headers = oauth(cloud)) => modernCall(headers, {}, name, args);
 
     expect(texts(await call("upload-from-device", {}))).toEqual([NO_PICKER_HOSTED]);
     expect(texts(await call("list-images", {}))).toEqual([API_REPLY]);
 
-    // With an API key the server's own check answers a file:// path, and nothing is sent.
-    const result = await call("upload-asset", uploadArgs(LOCAL_REFERENCES[0]!), apiKey(cloud));
-    expect(result.isError).toBe(true);
-    expect(texts(result).join("\n")).toContain(HOSTED_HOOK_ERROR);
-    expect(texts(result).join("\n")).not.toContain("This is a file on the user's device");
+    for (const headers of [oauth(cloud), apiKey(cloud)]) {
+      const result = await call("upload-asset", uploadArgs(LOCAL_REFERENCES[0]!), headers);
+      expect(result.isError).toBe(true);
+      expect(texts(result)).toEqual([REFUSAL]);
+    }
     expect(sent().filter((r) => r.url.includes("/upload"))).toEqual([]);
   });
 });

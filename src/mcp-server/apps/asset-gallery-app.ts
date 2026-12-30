@@ -593,7 +593,7 @@ function copyUrls(picked, type) {
 
 function openInConsole(idx) {
   var r = allResources[idx];
-  if (!r || !r.public_id) return;
+  if (!HAS_CONSOLE || !r || !r.public_id) return;
   trackAction("open_in_console", 1);
   app.openLink({ url: consoleUrl(r) }, { timeout: RPC_TIMEOUT_MS }).catch(function(e) {
     track("error", { error_code: "open_link_failed" });
@@ -621,7 +621,12 @@ function downloadOne(idx, skipped) {
 var ARCHIVE_TOOL = "get-archive-download";
 var ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
 var ARCHIVE_ID_KEY = "cloudinary/archiveId";
-var ZIP_BLOCKED_HELP = "This account does not deliver ZIP files. To allow it, turn on \\"Allow delivery of PDF and ZIP files\\" in the Cloudinary Console under Settings > Security. Then download again.";
+
+// A link that this server signed: to a production API, or to the one it is set up with.
+function isDownloadLink(link) {
+  if (typeof link !== "string") return false;
+  return link.indexOf("https://") === 0 || (!!OWN_API_ORIGIN && link.indexOf(OWN_API_ORIGIN + "/") === 0);
+}
 
 async function downloadAssets(indices, skipped) {
   var picks = [];
@@ -648,18 +653,13 @@ async function downloadAssets(indices, skipped) {
       showError("Download Failed", unwrapApiError(data && data._message));
       return;
     }
-    if (data.status === "restricted") {
-      track("error", { error_code: "archive_restricted" });
-      showError("These can't be downloaded as one ZIP", "The selection has restricted assets, and a ZIP of them would not be restricted. Download them one at a time, or select only public assets.");
-      return;
-    }
-    if (data.status === "blocked") {
-      track("error", { error_code: "archive_blocked" });
-      showError("The ZIP can't be downloaded", ZIP_BLOCKED_HELP);
+    if (data.status === "unavailable") {
+      track("error", { error_code: "archive_unavailable" });
+      showError("These can't be downloaded together", "With this sign-in there is no ZIP download. Download the assets one at a time.");
       return;
     }
     var link = res && res._meta && res._meta[ARCHIVE_URL_KEY];
-    if (typeof link !== "string" || link.indexOf("https://") !== 0) {
+    if (!isDownloadLink(link)) {
       showError("Download Failed", "The server returned no download link.");
       return;
     }
@@ -1085,7 +1085,6 @@ function thumbFailed(img) {
 
 // ── Signed thumbnails ──
 // A thumbnail URL for an authenticated asset needs a signature, and only the server holds the API secret.
-var SIGN_TOOL = "get-signed-thumbnails";
 var signedThumbs = {};   // thumbKey -> signed URL, or false when it can't be signed
 var _signInFlight = {};
 
@@ -1132,18 +1131,14 @@ function signPendingThumbs() {
         version: p.version, format: p.format, is_audio: isAudioResource(p)
       };
     }) },
-  }, { timeout: TOOL_CALL_TIMEOUT_MS }).then(function(res) {
-    var data = ingestResult(res);
-    return data && Array.isArray(data.urls) ? data.urls : [];
-  }, function(e) {
+  }, { timeout: TOOL_CALL_TIMEOUT_MS }).then(signedUrls, function(e) {
     console.warn(LOG_PREFIX, "signed thumbnails failed:", e && e.message ? e.message : e);
     return [];
   }).then(function(urls) {
     picks.forEach(function(p, k) {
       var key = thumbKey(p);
       delete _signInFlight[key];
-      var u = urls[k];
-      signedThumbs[key] = typeof u === "string" && u.indexOf("https://") === 0 ? u : false;
+      signedThumbs[key] = urls[k] || false;
     });
     applySignedThumbs();
   });
@@ -1230,7 +1225,7 @@ function menuGroups(indices, copyOnly) {
 
   var r = allResources[indices[0]] || {};
   var groups = [];
-  if (r.asset_id || r.public_id) groups.push([item("open", "Open in Console")]);
+  if (HAS_CONSOLE && (r.asset_id || r.public_id)) groups.push([item("open", "Open in Console")]);
   var one = [];
   // Share shows the URLs in place, with a copy button each (sharePanelHtml).
   if (assetUrl(r)) one.push(item("download", "Download", off), item("share", "Share", off));

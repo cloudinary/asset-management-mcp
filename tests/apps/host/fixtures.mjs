@@ -466,8 +466,11 @@ export const ARCHIVE_URL_KEY = "cloudinary/archiveUrl";
 export const ARCHIVE_SIGNED_URL =
   `https://api.cloudinary.com/v1_1/${CLOUD}/all/generate_archive?mode=download&signature=test-signature&api_key=test-key`;
 export const ARCHIVE_STORED_ID = "mcp-gallery-archive-1767225600000.zip";
-// Selecting this asset stands for an account that does not deliver ZIP files.
-export const ARCHIVE_BLOCKED_BY = `${CATALOG_TAG}/linen-tote-bag`;
+// The signed link of a stored ZIP.
+export const ARCHIVE_STORED_URL =
+  `https://api.cloudinary.com/v1_1/${CLOUD}/raw/download?type=authenticated&public_id=${ARCHIVE_STORED_ID}&signature=test-signature&api_key=test-key`;
+// Selecting this asset stands for a server that can't sign a link.
+export const ARCHIVE_UNAVAILABLE_BY = `${CATALOG_TAG}/linen-tote-bag`;
 // Selecting this one stands for a ZIP that had to be stored in the account.
 export const ARCHIVE_STORED_BY = `${CATALOG_TAG}/spring-price-list.csv`;
 // And this one for a server that fails.
@@ -483,13 +486,9 @@ function mockArchiveDownload(args) {
   if (ids.includes(ARCHIVE_FAILS_BY)) {
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { message: "Archive is too large" } }) }] };
   }
-  if (ids.includes(ARCHIVE_BLOCKED_BY)) return answer({ status: "blocked" });
+  if (ids.includes(ARCHIVE_UNAVAILABLE_BY)) return answer({ status: "unavailable" });
   if (ids.includes(ARCHIVE_STORED_BY)) {
-    return answer(
-      { status: "stored" },
-      `https://res.cloudinary.com/${CLOUD}/raw/upload/v1767225600/${ARCHIVE_STORED_ID}`,
-      ARCHIVE_STORED_ID,
-    );
+    return answer({ status: "stored" }, ARCHIVE_STORED_URL, ARCHIVE_STORED_ID);
   }
   return answer({ status: "download" }, ARCHIVE_SIGNED_URL);
 }

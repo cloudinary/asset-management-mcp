@@ -3,22 +3,11 @@
  */
 
 import { z } from "zod";
-import { serverURLFromOptions } from "../../lib/config.js";
-import type { CloudinaryAssetMgmtCore } from "../../core.js";
+import { apiBaseOf } from "../apiBase.js";
 import type { ToolDefinition } from "../tools.js";
 import { apiSignature } from "./archive-download.js";
 import { signingCredentials } from "./signed-thumbnails.js";
-
-export const SIGN_UPLOAD_TOOL = "sign-upload";
-
-/** The Upload API origins the upload app may post a file to: the default region, Europe and Asia Pacific. */
-export const UPLOAD_API_ORIGINS: readonly string[] = [
-  "https://api.cloudinary.com",
-  "https://api-eu.cloudinary.com",
-  "https://api-ap.cloudinary.com",
-];
-
-const DEFAULT_API_HOST = "api.cloudinary.com";
+import { SIGN_UPLOAD_TOOL } from "./upload-from-device.js";
 
 // The picker signs one file per call; this leaves room for a whole pick.
 const MAX_UPLOADS = 20;
@@ -51,15 +40,6 @@ export function uploadParams(
   return params;
 }
 
-/** The host of the Upload API for this server: the one the API calls use (the region or custom server set on the command line), else the default. */
-function uploadApiHost(client: CloudinaryAssetMgmtCore): string {
-  try {
-    return serverURLFromOptions(client._options)?.host || DEFAULT_API_HOST;
-  } catch {
-    return DEFAULT_API_HOST;
-  }
-}
-
 const signArgs = {
   uploads: z.array(uploadSchema).min(1).max(MAX_UPLOADS).describe(
     "One entry per file to upload: the upload parameters to sign. Never file, resource_type, api_key or signature.",
@@ -70,8 +50,8 @@ export const tool$signUpload: ToolDefinition<typeof signArgs> = {
   name: SIGN_UPLOAD_TOOL,
   description:
     "Used by the asset upload app only. Signs the parameters of uploads that the app sends straight to the Cloudinary Upload API. "
-    + "Returns one credential object per entry, in order: upload_params (send each one as a form field, unchanged, including timestamp), api_key, signature, host and cloud_name. "
-    + "The upload goes to https://<host>/v1_1/<cloud_name>/auto/upload. The API secret stays on this server.",
+    + "Returns one credential object per entry, in order: upload_params (send each one as a form field, unchanged, including timestamp), api_key, signature, base_url, host and cloud_name. "
+    + "The upload goes to <base_url>/v1_1/<cloud_name>/auto/upload. The API secret stays on this server.",
   // Same scopes as upload-asset: what it signs adds files to the account.
   scopes: ["librarian", "builder"],
   args: signArgs,
@@ -92,7 +72,7 @@ export const tool$signUpload: ToolDefinition<typeof signArgs> = {
     } catch {
       creds = null;
     }
-    if (!creds || !creds.apiKey) {
+    if (!creds) {
       return {
         content: [{
           type: "text",
@@ -102,7 +82,7 @@ export const tool$signUpload: ToolDefinition<typeof signArgs> = {
       };
     }
     const { cloudName, apiKey, apiSecret } = creds;
-    const host = uploadApiHost(client);
+    const baseUrl = apiBaseOf(client);
     const timestamp = Math.floor(Date.now() / 1000);
     const uploads = args.uploads.map((upload) => {
       const params = uploadParams(upload, timestamp);
@@ -110,7 +90,8 @@ export const tool$signUpload: ToolDefinition<typeof signArgs> = {
         upload_params: params,
         api_key: apiKey,
         signature: apiSignature(params, apiSecret),
-        host,
+        base_url: baseUrl,
+        host: new URL(baseUrl).host,
         cloud_name: cloudName,
       };
     });

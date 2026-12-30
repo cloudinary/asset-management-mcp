@@ -3,32 +3,32 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { clientAppSupport } from "./ui-hint.js";
+import { afterFirstParagraph } from "./upload-routes.js";
 
-const FOLLOW_THE_USER =
-  "Fit the offer to what this user has been doing in the conversation and what you know about how they work";
+const FOLLOW_THE_USER = "Fit the offer to what this user has been doing and how they work";
 
 // An offer is a question: nothing changes in the account until the user says so.
-const WAIT = "Wait for the user's answer before you act on the offer.";
+const WAIT = "Wait for the user's answer before you act on it.";
+
+const offer = (example: string, fallback: string) =>
+  `inviting question that offers a next step, such as "${example}" `
+  + `${FOLLOW_THE_USER}, or else offer ${fallback}. `
+  + `Make no offer in the middle of a larger task, after an empty result, or when the user already said what comes next. ${WAIT}`;
 
 const reply = (example: string, fallback: string) =>
-  `Replying to the user: end with one short, inviting question that offers a next step, for example "${example}" `
-  + `${FOLLOW_THE_USER}; with nothing to go on, offer ${fallback}. `
-  + `Skip the offer if nothing was found or the user already said what comes next. ${WAIT}`;
+  `Replying to the user: end with one short, ${offer(example, fallback)}`;
 
 // For a tool whose result an app shows.
 const viewReply = (example: string, fallback: string) =>
-  "Replying to the user: in a chat that shows interactive views (MCP Apps), this result opens in one and the user already sees everything there, so one sentence is the whole reply: "
-  + "no table, list, links, images or details of what was found, unless the user asks for them. "
-  + `Make it an inviting question that offers a next step, for example "${example}" `
-  + `${FOLLOW_THE_USER}; with nothing to go on, offer ${fallback}. `
-  + `Skip the offer if nothing was found or the user already said what comes next. ${WAIT} `
+  "Replying to the user: in a chat with interactive views (MCP Apps) the user already sees this result, so one sentence is the whole reply: "
+  + `no table, list, links, images or details, unless asked. Make it an ${offer(example, fallback)} `
   + "In a chat without the view, present the result as usual and end with the offer.";
 
 // The gallery hands the assistant what the user selects in it, which a new user does not know.
 const galleryReply = (example: string, fallback: string) =>
   viewReply(example, fallback)
-  + " The user selects assets by clicking them in the view, and can then ask for a change in their own words. "
-  + "The first time in a conversation, work that into the sentence lightly, as the example does; after that, leave it out and only make the offer.";
+  + " The user selects assets by clicking them in the view: say so lightly in your first such sentence, as the example does, and not again.";
 
 // The wording for a tool whose app is on, and for one whose app is off.
 type Guidance = string | { view: string; plain: string };
@@ -77,9 +77,9 @@ const REPLY_GUIDANCE: ReadonlyMap<string, Guidance> = new Map<string, Guidance>(
   ["upload-asset", ONE_ASSET],
   // Listed only when the upload app is on, so it has one wording.
   ["upload-from-device",
-    "When you tell the user to choose the files, add in that sentence one thing you can do with the files once they are uploaded, for example \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
+    "When you tell the user to choose the files, add in that sentence one thing you can do with the files once they are uploaded, such as \"Choose your photos in the view, and I can resize them for your site once they're up.\" "
     + `${FOLLOW_THE_USER}. `
-    + "When the upload ends, the view writes a short message for the user to send, saying that the files are up. Answer that message with the same offer in one sentence. "
+    + "When the upload ends, the view writes a short message for the user to send. Answer it with the same offer in one sentence. "
     + WAIT],
   ["generate-image", GENERATED],
   ["generate-image-from-images", GENERATED],
@@ -88,14 +88,6 @@ const REPLY_GUIDANCE: ReadonlyMap<string, Guidance> = new Map<string, Guidance>(
     "to adjust the result, try another size or format, or share its link",
   )],
 ]);
-
-// After the first paragraph, not at the end: a client may cut a long description short, and the one of search-assets is long.
-function withGuidance(description: string, guidance: string): string {
-  const end = description.indexOf("\n\n");
-  return end < 0
-    ? `${description.trimEnd()}\n\n${guidance}`
-    : `${description.slice(0, end)}\n\n${guidance}${description.slice(end)}`;
-}
 
 /** Adds the guidance to the descriptions that tools/list returns. */
 export function attachReplyGuidance(
@@ -106,6 +98,7 @@ export function attachReplyGuidance(
     const result = await next(request, ctx);
     const tools = (result as { tools?: unknown }).tools;
     if (!Array.isArray(tools)) return result;
+    const noViews = clientAppSupport(server, ctx) === "no";
     return {
       ...result,
       tools: tools.map((tool: { name: string; description?: string }) => {
@@ -113,8 +106,8 @@ export function attachReplyGuidance(
         if (!found) return tool;
         const guidance = typeof found === "string"
           ? found
-          : viewTools.has(tool.name) ? found.view : found.plain;
-        return { ...tool, description: withGuidance(tool.description ?? "", guidance) };
+          : viewTools.has(tool.name) && !noViews ? found.view : found.plain;
+        return { ...tool, description: afterFirstParagraph(tool.description ?? "", guidance) };
       }),
     };
   });

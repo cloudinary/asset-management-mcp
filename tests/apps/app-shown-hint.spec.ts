@@ -128,7 +128,7 @@ test("a tool whose app is turned off gets no note", async () => {
 });
 
 test("the server instructions word the rule as a condition", async () => {
-  const client = await connect({});
+  const client = await connect(UI_CAPABILITY);
   const instructions = client.getInstructions() ?? "";
   expect(instructions).toContain("on a host that supports MCP Apps");
   expect(instructions).toContain("When the view is shown, the user already sees everything in it, so do not repeat the result");
@@ -136,7 +136,7 @@ test("the server instructions word the rule as a condition", async () => {
 });
 
 test("the descriptions ask for one inviting sentence with a next step, early enough for a client that cuts them", async () => {
-  const client = await connect({});
+  const client = await connect(UI_CAPABILITY);
   const { tools } = await client.listTools();
   const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
   for (const name of ["list-images", "list-videos", "list-files", "search-assets", "get-asset-details", "upload-asset"]) {
@@ -169,7 +169,7 @@ test("with the apps turned off, nothing says that a result opens in a view", asy
     expect(description(name), name).not.toContain("interactive view");
     expect(description(name), name).not.toContain("in the view");
     expect(description(name), name).toContain("end with one short, inviting question that offers a next step");
-    expect(description(name), name).toContain("Wait for the user's answer before you act on the offer.");
+    expect(description(name), name).toContain("Wait for the user's answer before you act on it.");
   }
 });
 
@@ -185,12 +185,28 @@ test("with one app on, only its tools are told about the view", async () => {
   expect(instructions).toContain("on a host that supports MCP Apps, get-asset-details can show their result");
   const { tools } = await client.listTools();
   const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
-  expect(description("get-asset-details")).toContain("this result opens in one");
-  expect(description("list-images")).not.toContain("this result opens in one");
+  expect(description("get-asset-details")).toContain("the user already sees this result");
+  expect(description("list-images")).not.toContain("the user already sees this result");
+});
+
+test("a client without views is told of none, and still offers a next step", async () => {
+  const client = await connect({});
+  const instructions = client.getInstructions() ?? "";
+  expect(instructions).not.toContain("Interactive views");
+  expect(instructions).toContain("- Next steps: ");
+  expect(instructions).toContain("This chat can't show a file picker, so don't call upload-from-device, even if it is listed.");
+  const { tools } = await client.listTools();
+  expect(tools.map((t) => t.name)).not.toContain("upload-from-device");
+  for (const name of ["list-images", "search-assets", "get-asset-details", "upload-asset"]) {
+    const description = tools.find((t) => t.name === name)!.description!;
+    expect(description, name).not.toContain("in the view");
+    expect(description, name).toContain("end with one short, inviting question that offers a next step");
+  }
 });
 
 test("the server instructions ask for a next step and fit in Claude Code's 4,096 characters", async () => {
-  const instructions = (await connect({})).getInstructions() ?? "";
+  expect(((await connect({})).getInstructions() ?? "").length).toBeLessThan(4096);
+  const instructions = (await connect(UI_CAPABILITY)).getInstructions() ?? "";
   expect(instructions).toContain("The whole reply is one short, inviting sentence that offers a next step.");
   expect(instructions).toContain("- Next steps: ");
   expect(instructions.length).toBeLessThan(4096);

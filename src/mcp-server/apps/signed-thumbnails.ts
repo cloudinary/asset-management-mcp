@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CloudinaryAssetMgmtCore } from "../../core.js";
 import { CloudConfig } from "../../hooks/cloudConfig.js";
+import { env } from "../../lib/env.js";
 import type { ToolDefinition } from "../tools.js";
 
 export const SIGNED_THUMBNAILS_TOOL = "get-signed-thumbnails";
@@ -127,19 +128,52 @@ export function signedThumbnailUrl(
   return `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/${asset.resource_type}/authenticated/s--${sig}--/${path}`;
 }
 
-/** The cloud name, API key and API secret, with the same precedence as CloudinaryAuthHook: an OAuth token wins (and has no secret), then the server's own credentials override the environment. */
-export async function signingCredentials(
-  client: CloudinaryAssetMgmtCore,
-): Promise<{ cloudName: string; apiKey: string; apiSecret: string } | null> {
+// Reads what the client signs in with, in the order of CloudinaryAuthHook: a request's own credentials override the environment's.
+async function readCredentials(client: CloudinaryAssetMgmtCore) {
   const config = new CloudConfig();
   const source = client._options.security;
   const security = typeof source === "function" ? await source() : source;
-  if (security?.oauth2) return null;
-  const apiSecret = security?.cloudinaryAuth?.api_secret || config.apiSecret;
-  const apiKey = security?.cloudinaryAuth?.api_key || config.apiKey;
-  const cloudName = client._options.cloud_name || config.cloudName;
-  if (!apiSecret || !cloudName) return null;
-  return { cloudName, apiKey, apiSecret };
+  // A service that wraps this server may spell the names in camel case.
+  const auth = security?.cloudinaryAuth as
+    | { api_key?: string; api_secret?: string; apiKey?: string; apiSecret?: string }
+    | undefined;
+  return {
+    oauth: Boolean(security?.oauth2),
+    apiKey: auth?.apiKey || auth?.api_key || config.apiKey,
+    apiSecret: auth?.apiSecret || auth?.api_secret || config.apiSecret,
+    cloudName: client._options.cloud_name || config.cloudName,
+  };
+}
+
+/** The credentials to sign with, or null when they are incomplete. An OAuth token wins over them, and has no secret. */
+export async function signingCredentials(
+  client: CloudinaryAssetMgmtCore,
+): Promise<{ cloudName: string; apiKey: string; apiSecret: string } | null> {
+  const { oauth, cloudName, apiKey, apiSecret } = await readCredentials(client);
+  return oauth || !apiKey || !apiSecret || !cloudName ? null : { cloudName, apiKey, apiSecret };
+}
+
+export type SignIn = {
+  kind: "key" | "oauth" | "none";
+  // What has to be set before the client can sign in.
+  missing: string[];
+};
+
+/** How the client signs in to Cloudinary. */
+export async function signInOf(client: CloudinaryAssetMgmtCore): Promise<SignIn> {
+  const { oauth, cloudName, apiKey, apiSecret } = await readCredentials(client);
+  if (!oauth && cloudName && apiKey && apiSecret) return { kind: "key", missing: [] };
+  if (oauth || env().CLOUDINARY_OAUTH2) {
+    return cloudName ? { kind: "oauth", missing: [] } : { kind: "none", missing: ["cloud name"] };
+  }
+  return {
+    kind: "none",
+    missing: [
+      ...(cloudName ? [] : ["cloud name"]),
+      ...(apiKey ? [] : ["API key"]),
+      ...(apiSecret ? [] : ["API secret"]),
+    ],
+  };
 }
 
 const signArgs = {
@@ -151,10 +185,13 @@ const signArgs = {
   ),
 };
 
+/** Where the links are in the tool result's _meta. */
+export const SIGNED_URLS_META_KEY = "cloudinary/signedUrls";
+
 export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
   name: SIGNED_THUMBNAILS_TOOL,
   description:
-    "Used by the asset gallery, asset details and asset upload apps only. Returns signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
+    "Used by the asset gallery, asset details and asset upload apps only. Hands the app signed thumbnail or preview URLs for assets of the authenticated delivery type, in the order given, with null for an asset it cannot sign.",
   // Same scope as the tools whose results it previews.
   scopes: ["librarian"],
   args: signArgs,
@@ -189,6 +226,10 @@ export const tool$getSignedThumbnails: ToolDefinition<typeof signArgs> = {
     const urls = args.assets.map((a) =>
       signedThumbnailUrl(a, cloudName, apiSecret, variant)
     );
-    return { content: [{ type: "text", text: JSON.stringify({ urls }) }] };
+    // The links are for the app alone: the model could read them in the content.
+    return {
+      content: [{ type: "text", text: JSON.stringify({ signed: urls.filter(Boolean).length }) }],
+      _meta: { [SIGNED_URLS_META_KEY]: urls },
+    };
   },
 };

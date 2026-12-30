@@ -6,6 +6,7 @@ import {
   ALL_ASSETS,
   ARCHIVE_SIGNED_URL,
   ARCHIVE_STORED_ID,
+  ARCHIVE_STORED_URL,
   ARCHIVE_TOOL,
   DEFAULT_ARGS,
   DELETED_LATER,
@@ -836,9 +837,7 @@ test.describe("Download several assets", () => {
     await expect(app.locator('#gallery-toast[role="status"]')).toHaveText(
       "Downloading 2 assets as a ZIP",
     );
-    expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([
-      "https://res.cloudinary.com/example-shop/raw/upload/v1767225600/" + ARCHIVE_STORED_ID,
-    ]);
+    expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url)).toEqual([ARCHIVE_STORED_URL]);
     // The server learns that the download started, so it can count from there.
     await expect.poll(async () =>
       (await hostMessages(page, "tools/call"))
@@ -849,17 +848,15 @@ test.describe("Download several assets", () => {
       .toEqual({ download_started: ARCHIVE_STORED_ID });
   });
 
-  test("an account that does not deliver ZIP files gets the reason and the fix, not a success", async ({ page }) => {
+  test("a server that can't sign a link says to download one at a time, not a success", async ({ page }) => {
     const app = await openGallery(page);
     await select(app, ["Blue ceramic mug", "Linen tote bag"]);
     await app.locator("#bar-download").click();
 
     const error = app.locator("#error-toast");
-    await expect(error.locator(".error-toast-title")).toHaveText("The ZIP can't be downloaded");
+    await expect(error.locator(".error-toast-title")).toHaveText("These can't be downloaded together");
     await expect(error.locator(".error-toast-msg")).toHaveText(
-      "This account does not deliver ZIP files. "
-        + 'To allow it, turn on "Allow delivery of PDF and ZIP files" in the Cloudinary Console under Settings > Security. '
-        + "Then download again.",
+      "With this sign-in there is no ZIP download. Download the assets one at a time.",
     );
     // No link that would fail, and no word of success.
     expect(await hostMessages(page, "ui/open-link")).toEqual([]);
@@ -868,7 +865,38 @@ test.describe("Download several assets", () => {
     await expect(app.locator("#bar-download")).toBeEnabled();
     await expect(app.locator("#bar-download")).toContainText("Download");
     const events = await analyticsEvents(page);
-    expect(events.map((e) => e._name)).toContain("mcp_app_gallery_error_archive_blocked");
+    expect(events.map((e) => e._name)).toContain("mcp_app_gallery_error_archive_unavailable");
+  });
+
+  test("only a link this server could have signed is opened", async ({ page }) => {
+    const answers: [string, string, boolean][] = [
+      ["", "http://127.0.0.1:8080/v1_1/example-shop/all/generate_archive?signature=test", false],
+      ["http://127.0.0.1:8080", "http://127.0.0.1:8080/v1_1/example-shop/all/generate_archive?signature=test", true],
+      ["http://127.0.0.1:8080", "http://127.0.0.1:8080.example.com/a.zip", false],
+      ["http://127.0.0.1:8080", "javascript:alert(1)", false],
+    ];
+    for (const [apiOrigin, url, opens] of answers) {
+      await page.unrouteAll();
+      await page.route("**/app?**", async (route) => {
+        const response = await route.fetch();
+        const html = (await response.text()).replace("<head>", () =>
+          `<head><script>window.__MCP_API_ORIGIN__=${JSON.stringify(apiOrigin)};</script>`);
+        await route.fulfill({ response, body: html });
+      });
+      await page.route("**/call", (route) => {
+        if (route.request().postDataJSON().name !== ARCHIVE_TOOL) return route.fallback();
+        return route.fulfill({ json: { content: [{ type: "text", text: '{"status":"download"}' }], _meta: { "cloudinary/archiveUrl": url } } });
+      });
+      const app = await openGallery(page);
+      await select(app, ["Blue ceramic mug", "Walnut chair spin"]);
+      await app.locator("#bar-download").click();
+      if (opens) {
+        await expect(app.locator('#gallery-toast[role="status"]')).toHaveText("Downloading 2 assets as a ZIP");
+      } else {
+        await expect(app.locator("#error-toast .error-toast-msg")).toHaveText("The server returned no download link.");
+      }
+      expect((await hostMessages(page, "ui/open-link")).map((m) => m.params.url), url).toEqual(opens ? [url] : []);
+    }
   });
 
   test("a server error is shown and nothing opens", async ({ page }) => {
