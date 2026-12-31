@@ -11,3 +11,6 @@
 
 /eslint.config.mjs
 /__tests__
+/tests
+/src/mcp-server/apps/client
+/esm/mcp-server/apps/client

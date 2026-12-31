@@ -144,6 +144,8 @@ upload-asset
 
 Expect: Successful upload. Verifies the `file://` to base64 conversion in the auth hook.
 
+Run it on a local server with an API key and secret. With OAuth, or on a hosted server, `upload-asset` refuses a local path and names the ways that work.
+
 ### 2.3 create-folder
 
 ```sh

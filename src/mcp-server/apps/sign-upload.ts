@@ -1,0 +1,100 @@
+/*
+ * App-only tool behind the upload app's file picker, for local mode: it signs the parameters of an upload that the app sends straight to the Cloudinary Upload API.
+ */
+
+import { z } from "zod";
+import { apiBaseOf } from "../apiBase.js";
+import type { ToolDefinition } from "../tools.js";
+import { apiSignature } from "./archive-download.js";
+import { signingCredentials } from "./signed-thumbnails.js";
+import { SIGN_UPLOAD_TOOL } from "./upload-from-device.js";
+
+// The picker signs one file per call; this leaves room for a whole pick.
+const MAX_UPLOADS = 20;
+
+// The parameters the picker uses, and no others.
+const uploadSchema = z.strictObject({
+  asset_folder: z.string().optional(),
+  tags: z.union([z.string(), z.array(z.string())]).optional(),
+  // Always signed as true; the picker sends it, and false is refused.
+  use_filename: z.literal(true).optional(),
+  display_name: z.string().optional(),
+  filename_override: z.string().min(1),
+});
+
+type SignableUpload = z.infer<typeof uploadSchema>;
+
+/** The parameters to sign and send, all as text: a list is joined with commas and a boolean is "true" or "false", as Cloudinary signs them. */
+export function uploadParams(
+  upload: SignableUpload,
+  timestamp: number,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const [key, value] of Object.entries(upload)) {
+    if (value === undefined || value === null) continue;
+    const text = Array.isArray(value) ? value.join(",") : String(value);
+    if (text !== "") params[key] = text;
+  }
+  params["use_filename"] = "true";
+  params["timestamp"] = String(timestamp);
+  return params;
+}
+
+const signArgs = {
+  uploads: z.array(uploadSchema).min(1).max(MAX_UPLOADS).describe(
+    "One entry per file to upload: the upload parameters to sign. Never file, resource_type, api_key or signature.",
+  ),
+};
+
+export const tool$signUpload: ToolDefinition<typeof signArgs> = {
+  name: SIGN_UPLOAD_TOOL,
+  description:
+    "Used by the asset upload app only. Signs the parameters of uploads that the app sends straight to the Cloudinary Upload API. "
+    + "Returns one credential object per entry, in order: upload_params (send each one as a form field, unchanged, including timestamp), api_key, signature, base_url, host and cloud_name. "
+    + "The upload goes to <base_url>/v1_1/<cloud_name>/auto/upload. The API secret stays on this server.",
+  // Same scopes as upload-asset: what it signs adds files to the account.
+  scopes: ["librarian", "builder"],
+  args: signArgs,
+  annotations: {
+    title: "Sign Upload",
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+    // The call changes nothing, but what it signs adds files to the account.
+    readOnlyHint: false,
+  },
+  // MCP Apps (2026-01-26): a host keeps an app-only tool out of the model's tool list and lets only this server's app call it.
+  _meta: { ui: { visibility: ["app"] } },
+  tool: async (client, args) => {
+    let creds: Awaited<ReturnType<typeof signingCredentials>>;
+    try {
+      creds = await signingCredentials(client);
+    } catch {
+      creds = null;
+    }
+    if (!creds) {
+      return {
+        content: [{
+          type: "text",
+          text: "Signing an upload needs the API key and secret on this server.",
+        }],
+        isError: true,
+      };
+    }
+    const { cloudName, apiKey, apiSecret } = creds;
+    const baseUrl = apiBaseOf(client);
+    const timestamp = Math.floor(Date.now() / 1000);
+    const uploads = args.uploads.map((upload) => {
+      const params = uploadParams(upload, timestamp);
+      return {
+        upload_params: params,
+        api_key: apiKey,
+        signature: apiSignature(params, apiSecret),
+        base_url: baseUrl,
+        host: new URL(baseUrl).host,
+        cloud_name: cloudName,
+      };
+    });
+    return { content: [{ type: "text", text: JSON.stringify({ uploads }) }] };
+  },
+};

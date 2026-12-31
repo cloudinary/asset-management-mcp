@@ -179,7 +179,11 @@ export function createMCPServer(deps: {
     registerDynamicTools(deps.logger, server, getClient, toolMap, scopes);
   }
 
-  registerMCPExtensions(register satisfies Register, deps.mcpApps, server);
+  registerMCPExtensions(register satisfies Register, deps.mcpApps, server, {
+    getClient,
+    logger: deps.logger,
+    dynamicTools: deps.dynamic ? toolMap : undefined,
+  });
 
   return { server, tools };
 }

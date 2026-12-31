@@ -9,7 +9,29 @@ import { formatResult } from "./tools.js";
 import { assetsExplicitAsset } from "../funcs/assetsExplicitAsset.js";
 import { ResourceType$zodSchema } from "../models/resourcetype.js";
 import type { McpApp } from "./apps/config.js";
-import { registerAppResources } from "./apps/extensions.js";
+import { attachAppOnlyGuard } from "./apps/app-only-guard.js";
+import {
+  ARCHIVE_DOWNLOAD_TOOL,
+  archiveDownloadTool,
+} from "./apps/archive-download.js";
+import { appToolNames, registerAppResources } from "./apps/extensions.js";
+import { attachAppShownHint } from "./apps/ui-hint.js";
+import { attachReplyGuidance } from "./apps/next-steps.js";
+import {
+  SIGNED_THUMBNAILS_TOOL,
+  tool$getSignedThumbnails,
+} from "./apps/signed-thumbnails.js";
+import { attachUploadRoutes } from "./apps/local-file-guard.js";
+import { attachPicker } from "./apps/picker.js";
+import { tool$signUpload } from "./apps/sign-upload.js";
+import {
+  SIGN_UPLOAD_TOOL,
+  tool$uploadFromDevice,
+} from "./apps/upload-from-device.js";
+import type { UploadContext } from "./apps/upload-routes.js";
+import type { ConsoleLogger } from "./console-logger.js";
+import { attachInstructions } from "./server-info.js";
+import { isRemoteMCP } from "../hooks/runtimeMode.js";
 import { attachSkills, loadBundledSkills } from "./skills.js";
 
 const TX_RULES_URL = "https://cloudinary.com/documentation/cloudinary_transformation_rules.md";
@@ -18,11 +40,68 @@ export function registerMCPExtensions(
   register: Register,
   mcpApps: McpApp[] = [],
   server?: McpServer,
+  // What the server knows about its connection, given together with the server.
+  connection?: Pick<UploadContext, "getClient" | "dynamicTools"> & { logger: ConsoleLogger },
 ): void {
-  registerAppResources(register, new Set(mcpApps));
+  const enabledApps = new Set(mcpApps);
+  registerAppResources(register, enabledApps);
 
-  // Serve the Cloudinary skills
-  if (server) {
+  // App-only tool for the gallery's thumbnails and the preview of the details screen and of the upload screen's result.
+  const appsThatSign = enabledApps.has("asset-gallery") ||
+    enabledApps.has("asset-details") || enabledApps.has("asset-upload");
+  if (appsThatSign && !isRemoteMCP()) {
+    register.tool(tool$getSignedThumbnails);
+  }
+
+  // App-only tool behind the gallery's Download button for several assets.
+  if (enabledApps.has("asset-gallery")) {
+    register.tool(archiveDownloadTool(connection?.logger ?? console));
+  }
+
+  // Model-visible tool that opens the upload app as a file picker, for a file on the user's device.
+  if (enabledApps.has("asset-upload")) {
+    register.tool(tool$uploadFromDevice);
+  }
+
+  // App-only tool that signs the picker's uploads, which go straight from the app to the Upload API.
+  if (enabledApps.has("asset-upload") && !isRemoteMCP()) {
+    register.tool(tool$signUpload);
+  }
+
+  if (server && connection) {
+    // A client that shows no app gets no app-only tool: there the model would be the one to call it. A hosted server's sign-upload is for the model too.
+    attachAppOnlyGuard(
+      server,
+      new Set([
+        SIGNED_THUMBNAILS_TOOL,
+        ARCHIVE_DOWNLOAD_TOOL,
+        ...(isRemoteMCP() ? [] : [SIGN_UPLOAD_TOOL]),
+      ]),
+    );
+
+    // Tell the model when an app already shows a tool result to the user.
+    const viewTools = new Set(
+      [...appToolNames(enabledApps)].filter((name) =>
+        server.toolInputSchemaJson(name) !== undefined
+      ),
+    );
+    attachAppShownHint(server, viewTools);
+
+    // Ask for one inviting sentence with a next step after a result.
+    attachReplyGuidance(server, viewTools);
+
+    // How a file on the user's device is uploaded depends on the connection.
+    const uploads: UploadContext = {
+      server,
+      getClient: connection.getClient,
+      apps: enabledApps,
+      dynamicTools: connection.dynamicTools,
+    };
+    attachPicker(uploads);
+    attachUploadRoutes(uploads);
+    attachInstructions(uploads, viewTools);
+
+    // Serve the Cloudinary skills
     attachSkills(server, loadBundledSkills);
   }
 

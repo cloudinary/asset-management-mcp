@@ -1,11 +1,5 @@
 /*
- * Registers MCP App UI resource templates (gallery, details, upload) on the
- * server. Each template handles all per-tool variants and bakes the tool name
- * into the served HTML so the app knows which tool it represents — without
- * relying on _meta surviving the host's tool-result pipeline.
- *
- * Each registration is gated on the set of enabled apps so users can opt in
- * per app via --mcp-apps or CLOUDINARY_MCP_APPS.
+ * Registers MCP App UI resource templates (gallery, details, upload) on the server.
  */
 
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -13,13 +7,31 @@ import { Register } from "../extensions.js";
 import { getAssetGalleryHtml } from "./asset-gallery-app.js";
 import { getAssetDetailsHtml } from "./asset-details-app.js";
 import { getAssetUploadHtml } from "./asset-upload-app.js";
+import type { CloudinaryAssetMgmtCore } from "../../core.js";
+import { ownApiOrigin, PRODUCTION_API_ORIGINS } from "../apiBase.js";
 import type { McpApp } from "./config.js";
+import {
+  ANALYTICS_ORIGIN,
+  type AppTelemetry,
+  configuredCloudName,
+  injectCloudName,
+  injectTelemetry,
+  resolveAppTelemetry,
+} from "./telemetry.js";
+import { UPLOAD_FROM_DEVICE_TOOL } from "./upload-from-device.js";
 import { appUri, appUriTemplate, MCP_APP_MIME_TYPE } from "./uri.js";
 
-const CSP_RESOURCE_DOMAINS = [
-  "https://res.cloudinary.com",
-  "https://*.cloudinary.com",
-];
+// Exact hosts, not *.cloudinary.com.
+const SHARED_DELIVERY_ORIGIN = "https://res.cloudinary.com";
+
+export function cspResourceDomains(cloudName: string | undefined): string[] {
+  const name = (cloudName ?? "").trim().toLowerCase();
+  // A cloud name that is not a valid hostname label adds no host.
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(name)) {
+    return [SHARED_DELIVERY_ORIGIN];
+  }
+  return [SHARED_DELIVERY_ORIGIN, `https://${name}-res.cloudinary.com`];
+}
 
 type AppSpec = {
   app: McpApp;
@@ -27,6 +39,8 @@ type AppSpec = {
   description: string;
   tools: readonly { tool: string; title: string }[];
   render: (toolName?: string) => string;
+  // True for an app that sends files to the API by itself.
+  uploads?: boolean;
 };
 
 const APP_SPECS: readonly AppSpec[] = [
@@ -55,20 +69,74 @@ const APP_SPECS: readonly AppSpec[] = [
     name: "Asset Upload",
     description:
       "Interactive upload interface for uploading assets to Cloudinary",
-    tools: [{ tool: "upload-asset", title: "Upload Asset" }],
+    tools: [
+      { tool: "upload-asset", title: "Upload Asset" },
+      // The same app, opened as a file picker.
+      { tool: UPLOAD_FROM_DEVICE_TOOL, title: "Upload From Device" },
+    ],
     render: getAssetUploadHtml,
+    // The file picker posts each file straight to the Upload API.
+    uploads: true,
   },
 ];
 
-function appResourceContent(uri: URL, html: string) {
+/** The origins a host lets the app send requests to: the analytics origin when usage analytics is on, and the API for the upload app. */
+export function cspConnectDomains(
+  app: McpApp,
+  telemetryEnabled: boolean,
+  ownApi?: string,
+): string[] {
+  const uploads = APP_SPECS.find((spec) => spec.app === app)?.uploads;
+  return [
+    ...(telemetryEnabled ? [ANALYTICS_ORIGIN] : []),
+    ...(uploads ? [...PRODUCTION_API_ORIGINS, ...(ownApi ? [ownApi] : [])] : []),
+  ];
+}
+
+// The tools whose result an enabled app shows to the user.
+export function appToolNames(enabledApps: ReadonlySet<McpApp>): Set<string> {
+  return new Set(
+    APP_SPECS.filter((spec) => enabledApps.has(spec.app))
+      .flatMap((spec) => spec.tools.map(({ tool }) => tool)),
+  );
+}
+
+// The analytics settings of a connection: only an account of the production API is counted.
+function telemetryOf(client: CloudinaryAssetMgmtCore): AppTelemetry {
+  if (ownApiOrigin(client)) return { enabled: false };
+  return resolveAppTelemetry(client._options.cloud_name);
+}
+
+// Writes the API's origin into a page as `window.__MCP_API_ORIGIN__`, when it is not a production one.
+function injectApiOrigin(html: string, origin: string | undefined): string {
+  if (!origin) return html;
+  const inject = `<script>window.__MCP_API_ORIGIN__=${JSON.stringify(origin).replace(/</g, "\\u003c")};</script>`;
+  return html.replace("</head>", () => `${inject}</head>`);
+}
+
+function appResourceContent(
+  app: McpApp,
+  uri: URL,
+  page: string,
+  client: CloudinaryAssetMgmtCore,
+) {
+  const telemetry = telemetryOf(client);
+  const ownApi = ownApiOrigin(client);
+  const cloudName = configuredCloudName(client._options.cloud_name);
+  const html = injectTelemetry(injectApiOrigin(page, ownApi), telemetry);
+  // A host blocks every request from the app to an origin that is not listed here.
+  const connectDomains = cspConnectDomains(app, telemetry.enabled, ownApi);
   return {
     contents: [{
       uri: uri.toString(),
       mimeType: MCP_APP_MIME_TYPE,
-      text: html,
+      text: injectCloudName(html, cloudName),
       _meta: {
         ui: {
-          csp: { resourceDomains: CSP_RESOURCE_DOMAINS },
+          csp: {
+            resourceDomains: cspResourceDomains(cloudName),
+            ...(connectDomains.length ? { connectDomains } : {}),
+          },
           permissions: { clipboardWrite: {} },
         },
       },
@@ -98,9 +166,14 @@ export function registerAppResources(
         }),
       }),
       scopes: [],
-      read: async (_client, uri, vars, _extra) => {
+      read: async (client, uri, vars, _extra) => {
         const tool = String(vars["tool"] ?? "");
-        return appResourceContent(uri, spec.render(tool || undefined));
+        return appResourceContent(
+          spec.app,
+          uri,
+          spec.render(tool || undefined),
+          client,
+        );
       },
     });
   }

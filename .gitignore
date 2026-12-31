@@ -13,7 +13,10 @@ bun.lock
 /bin
 /dist
 /src/mcp-server/skills-data.ts
+/src/mcp-server/apps/app-sdk-bundle.ts
 /esm
 /node_modules
 .DS_Store
 *.mp4
+/tests/apps/test-results
+/tests/apps/playwright-report
