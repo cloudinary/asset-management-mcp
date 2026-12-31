@@ -267,6 +267,9 @@ var RPC_TIMEOUT_MS = 15000;
 var TOOL_CALL_TIMEOUT_MS = 30000;
 var INIT_TIMEOUT_MS = 10000;
 
+// Where the views of one server hear that another one opened.
+var VIEWS_CHANNEL = "cld-mcp-gallery";
+
 // The apps report their own height (setupResize) and register no tools of their own, so the SDK's automatic resize and WebMCP bridge stay off.
 function createApp(info, capabilities) {
   var a = new McpApp(info, capabilities || {}, { autoResize: false, webMcpBridge: false });

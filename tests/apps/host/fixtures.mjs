@@ -506,7 +506,7 @@ export function mockToolCall(name, args, origin, options = {}) {
     return { content: [{ type: "text", text: "A file picker is now open in an interactive Cloudinary view in the chat." }] };
   }
   if (name === "get-asset-details") {
-    const found = Object.values(DETAILS).find((a) => a.asset_id === args.asset_id);
+    const found = [...Object.values(DETAILS), ...ALL_ASSETS].find((a) => a.asset_id === args.asset_id);
     if (!found) return { isError: true, content: [{ type: "text", text: `Resource not found - ${args.asset_id}` }] };
     return { content: [{ type: "text", text: JSON.stringify(withOrigin(found, origin)) }] };
   }

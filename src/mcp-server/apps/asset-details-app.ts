@@ -51,6 +51,16 @@ function renderPage(r) {
 
 attachDetailsEvents();
 
+// Tells a gallery that only looked this asset up that its details are open now (asset-gallery-app.ts).
+function announceDetails(assetId) {
+  if (typeof assetId !== "string") return;
+  try {
+    var channel = new BroadcastChannel(VIEWS_CHANNEL);
+    channel.postMessage({ type: "details", t: Date.now(), asset_id: assetId });
+    channel.close();
+  } catch (e) { /* the views can't reach each other here */ }
+}
+
 // ── Host messages ──
 function showFetchPrompt() {
   var root = document.getElementById("app");
@@ -103,7 +113,11 @@ app.ontoolcancelled = function(params) {
 app.ontoolresult = function(result) {
   var data = ingestResult(result);
   resolveCloudName(result, data);
-  if (data && !data._error && !data._truncated && !data._parseError) { renderPage(data); return; }
+  if (data && !data._error && !data._truncated && !data._parseError) {
+    renderPage(data);
+    announceDetails(data.asset_id);
+    return;
+  }
   if (data && data._error) { showPersistentError("Error", data._message || JSON.stringify(data)); return; }
   console.warn(LOG_PREFIX, "host result unusable:", data && data._message ? data._message.substring(0, 200) : "null");
   showFetchPrompt();

@@ -1976,23 +1976,29 @@ function showFirstPage(data) {
   singleView.closeMenu();
   render(); attachEvents();
   if (_restoring) restorePages();
-  // Every way a first page arrives (the host's result, Fetch Directly) takes part in the step-aside of an empty view, below.
-  noteFirstSeen(allResources.length === 0);
+  // Every way a first page arrives (the host's result, Fetch Directly) takes part in the step-aside below.
+  noteFirstSeen(allResources.length <= 1);
   if (allResources.length) announceResults();
-  else if (_savedHidden) stepAside();
+  if (_savedHidden) stepAside();
 }
 
-// ── An empty result that a later search replaced ──
+// ── A result that a later view replaced ──
 // An assistant that finds nothing often searches again at once, and the chat then shows "No assets found." above the real results.
+// One that needs an asset's ID lists that asset before it opens the details, and the chat then shows the same asset twice.
 var SEEN_STORE = "cld-mcp-gallery-seen";
 var SEEN_TTL_MS = 24 * 60 * 60 * 1000;
 var SUPERSEDE_WINDOW_MS = 2 * 60 * 1000;
+var LOOKUP_WINDOW_MS = 30 * 1000;  // short, so that details the user asks for later leave the gallery in place
 var _firstSeen = 0;        // when this view first got its result
 var _savedHidden = false;  // it stepped aside before a reload
 var _superseded = false;
 var _announced = false;
+var _touched = false;      // the user clicked or typed in this view, so it stays
 var _channel = null;
-try { _channel = new BroadcastChannel("cld-mcp-gallery"); } catch (e) { _channel = null; }
+try { _channel = new BroadcastChannel(VIEWS_CHANNEL); } catch (e) { _channel = null; }
+["pointerdown", "keydown"].forEach(function(type) {
+  document.addEventListener(type, function() { _touched = true; }, true);
+});
 
 function readSeen() {
   try {
@@ -2011,9 +2017,9 @@ function writeSeen(all) {
   } catch (e) { /* no storage here: the order lasts until a reload */ }
 }
 
-function noteFirstSeen(isEmpty) {
+function noteFirstSeen(mayStepAside) {
   if (_firstSeen) return;
-  if (!isEmpty) { _firstSeen = Date.now(); return; }
+  if (!mayStepAside) { _firstSeen = Date.now(); return; }
   var all = readSeen();
   var mine = _viewId ? all[_viewId] : null;
   if (mine && typeof mine.t === "number") {
@@ -2044,13 +2050,19 @@ function stepAside() {
   try { if (typeof app.requestTeardown === "function") app.requestTeardown(); } catch (e) { /* the host keeps the view */ }
 }
 
+// True when this view only looked up the asset whose details are open now.
+function wasLookup(assetId) {
+  return !_touched && allResources.length === 1 && !!assetId && allResources[0].asset_id === assetId;
+}
+
 if (_channel) {
   _channel.onmessage = function(ev) {
     var m = ev && ev.data;
-    if (!m || m.type !== "results" || typeof m.t !== "number") return;
-    if (!_emptyView || _superseded || !_firstSeen) return;
+    if (!m || typeof m.t !== "number" || _superseded || !_firstSeen) return;
     var gap = m.t - _firstSeen;
-    if (gap > 0 && gap <= SUPERSEDE_WINDOW_MS) stepAside();
+    if (gap <= 0) return;
+    if (m.type === "results" && _emptyView && gap <= SUPERSEDE_WINDOW_MS) stepAside();
+    if (m.type === "details" && gap <= LOOKUP_WINDOW_MS && wasLookup(m.asset_id)) stepAside();
   };
 }
 

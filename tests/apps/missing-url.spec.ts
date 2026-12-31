@@ -1,8 +1,8 @@
 /*
- * A search that names its own fields returns no secure_url, and a search that finds nothing leaves an empty view in the chat.
+ * A search that names its own fields returns no secure_url. A search that finds nothing, or only looks one asset up, leaves a view in the chat that a later one replaces.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { CLOUD } from "./host/fixtures.mjs";
+import { CLOUD, DETAILS } from "./host/fixtures.mjs";
 
 const PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
@@ -35,6 +35,13 @@ async function open(page: Page, params: Record<string, string>) {
   await page.goto("/?" + new URLSearchParams(params).toString());
   return page.locator("#app").contentFrame();
 }
+
+// The height the app last asked the host for.
+const lastHeight = (page: Page) => page.evaluate(() => {
+  const sizes = window.hostLog.filter((e: { method: string }) => e.method === "ui/notifications/size-changed");
+  const last = sizes[sizes.length - 1] as { params?: { height?: number } } | undefined;
+  return last?.params?.height ?? 999;
+});
 
 test.describe("A result without delivery URLs", () => {
   test("local server: the thumbnails come from the cloud name the server wrote into the page", async ({ page }) => {
@@ -89,12 +96,6 @@ test.describe("An empty result", () => {
   });
 
   const EMPTY = { tool: "list-images", args: JSON.stringify({ prefix: "no-such-folder/" }) };
-  const lastHeight = (page: Page) => page.evaluate(() => {
-    const sizes = window.hostLog.filter((e: { method: string }) => e.method === "ui/notifications/size-changed");
-    const last = sizes[sizes.length - 1] as { params?: { height?: number } } | undefined;
-    return last?.params?.height ?? 999;
-  });
-
   test("steps aside when a gallery with results opens right after it, and stays aside after a reload", async ({ page, context }) => {
     const empty = await open(page, EMPTY);
     await expect(empty.getByText("No assets found.")).toBeVisible();
@@ -124,5 +125,77 @@ test.describe("An empty result", () => {
     await expect(results.locator("#gallery-grid .card").first()).toBeVisible();
     await page.waitForTimeout(300);
     await expect(empty.getByText("No assets found.")).toBeVisible();
+  });
+});
+
+test.describe("A gallery that only looked one asset up", () => {
+  const MUG = "Blue ceramic mug";
+  const MUG_ID = "000000000000000000000000000a5500";
+  const openDetails = async (page: Page, assetId: string) => {
+    const details = await open(page, { tool: "get-asset-details", args: JSON.stringify({ asset_id: assetId }) });
+    await expect(details.locator("h1").first()).toBeVisible();
+    return details;
+  };
+
+  for (const [what, args] of [
+    ["the first of more", { max_results: 1 }],
+    ["the only one", { prefix: "spring-catalog/blue-ceramic-mug" }],
+  ] as const) {
+    test(`steps aside for the details of that asset, and stays aside after a reload: ${what}`, async ({ page, context }) => {
+      const gallery = await open(page, { tool: "list-images", args: JSON.stringify(args) });
+      await expect(gallery.getByText(MUG).first()).toBeVisible();
+
+      const details = await openDetails(await context.newPage(), MUG_ID);
+      await expect(gallery.getByText(MUG).first()).toBeHidden();
+      await expect.poll(() => lastHeight(page)).toBe(1);
+      await expect(details.locator("h1").first()).toBeVisible();
+
+      await page.evaluate(() => window.reloadApp());
+      await expect.poll(() => lastHeight(page)).toBe(1);
+      await expect(page.locator("#app").contentFrame().getByText(MUG).first()).toBeHidden();
+    });
+  }
+
+  test("stays for the details of another asset", async ({ page, context }) => {
+    const gallery = await open(page, { tool: "list-images", args: JSON.stringify({ max_results: 1 }) });
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+    await openDetails(await context.newPage(), DETAILS.rich.asset_id);
+    await page.waitForTimeout(300);
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+  });
+
+  test("stays when it shows several assets", async ({ page, context }) => {
+    const gallery = await open(page, { tool: "list-images", args: JSON.stringify({ max_results: 2 }) });
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+    await openDetails(await context.newPage(), MUG_ID);
+    await page.waitForTimeout(300);
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+  });
+
+  test("stays when the user already clicked in it", async ({ page, context }) => {
+    const gallery = await open(page, { tool: "list-images", args: JSON.stringify({ max_results: 1 }) });
+    await gallery.locator("#gallery-grid .card").first().click();
+    await openDetails(await context.newPage(), MUG_ID);
+    await page.waitForTimeout(300);
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+  });
+
+  test("stays for details that open later", async ({ page, context }) => {
+    const gallery = await open(page, { tool: "list-images", args: JSON.stringify({ max_results: 1 }) });
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+
+    // Another view of the same server says that it opened, some seconds from now.
+    const other = await context.newPage();
+    const view = await open(other, { tool: "search-assets" });
+    await expect(view.locator("#gallery-grid .card").first()).toBeVisible();
+    const opened = (seconds: number) => view.locator("body").evaluate((_el, message) => {
+      new BroadcastChannel("cld-mcp-gallery").postMessage(message);
+    }, { type: "details", t: Date.now() + seconds * 1000, asset_id: MUG_ID });
+
+    await opened(40);
+    await page.waitForTimeout(300);
+    await expect(gallery.getByText(MUG).first()).toBeVisible();
+    await opened(20);
+    await expect(gallery.getByText(MUG).first()).toBeHidden();
   });
 });
